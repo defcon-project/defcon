@@ -8,8 +8,11 @@ Every DeFCoN Core release must satisfy this checklist.
 In the release pull request:
 
 * [ ] Set the version in `configure.ac` (`_CLIENT_VERSION_*`, with `_CLIENT_VERSION_IS_RELEASE` set to `true`).
-* [ ] Add a recent mainnet checkpoint to `checkpointData` and update the fork-recovery anchor
-  (`nForkRecoveryAnchorHeight`, `hashForkRecoveryAnchor`) in `src/chainparams.cpp`, both from current mainnet data.
+* [ ] Add a recent mainnet checkpoint to `checkpointData`, and set `nMinimumChainWork`, `defaultAssumeValid` and
+  `chainTxData` (`getchaintxstats`) from the same block, all from current mainnet data, in `src/chainparams.cpp`.
+  Leave the fork-recovery anchor (`nForkRecoveryAnchorHeight`, `hashForkRecoveryAnchor`) where it is: from
+  `nForkRecoveryActivationHeight` on, a chain whose tip is below the anchor is refused, so an anchor moved above that
+  height would make every block between the two invalid.
 * [ ] Collect the `doc/release-notes-*.md` fragments into `doc/release-notes.md`.
 * [ ] Check the platform table and official download link in `README.md`. Update the supported versions in `SECURITY.md`.
 
