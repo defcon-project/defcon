@@ -821,6 +821,7 @@ public:
     size_t GetRequestedObjectCount(NodeId nodeid) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     size_t RunReportPreverifyJobsForTest(size_t max) override;
     void SetDSLTokensForTest(NodeId nodeid, double tokens) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
+    void SetDSLChainHeightForTest(int height) override;
     bool IsInvInFilter(NodeId nodeid, const uint256& hash) const override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     void AskPeersForTransaction(const uint256& txid, bool is_masternode) override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
 private:
@@ -1464,6 +1465,11 @@ private:
      *  synchronously (no rewind under way), and on a masternode its own observation of this epoch finished on this
      *  base in the current generation. */
     DSLWindow DSLWaveWindow() const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** SF1-E1: whether the wave window may be open, by the tip height the synchronous notification keeps
+     *  (m_dsl_chain_height) and the positions DSLWaveWindow opens at; without cs_main. False only where that height
+     *  says no: a stale height that says no leaves a held copy in arrival order for a moment (as without the gate),
+     *  one that says yes leaves the answer to DSLWaveWindow. */
+    bool DSLWavePositionMayBeOpen() const;
     /** Gives the peer's queued reports at its scan cursor their pre-verification jobs, as far as the peer's stored
      *  budget covers and nothing shows their processing would stop short of the signature check. */
     void ScanDSLReports(CNode& pfrom, Peer& peer)
@@ -2596,6 +2602,11 @@ std::atomic<void (*)()> g_dsl_scan_test_hook{nullptr};
  *  store (the key free) and the offer; nullptr, the default, for none. */
 std::atomic<void (*)()> g_dsl_offer_test_hook{nullptr};
 
+/** Tests only (SetDSLGateTestHookForTest): called by the receive queue's gate at each of its holds of cs_main (1: the
+ *  window, 2: the window again for the decision), with the epoch that look read, which it may stand in for, and as it
+ *  asks for the send occupancy (3, no epoch); nullptr, the default, for none. */
+std::atomic<void (*)(int, uint32_t*)> g_dsl_gate_test_hook{nullptr};
+
 /** The pre-verifier's store key of a report (PreverifyJob::store_key): what the store keeps one report of. */
 uint256 DSLStoreKey(uint32_t epoch, const uint256& target, const uint256& sentinel)
 {
@@ -2611,6 +2622,7 @@ void SetDSLOvertakePolicyForTest(int8_t (*policy)(const CNetMessage&)) { g_dsl_o
 void SetDSLEmitTestHookForTest(void (*hook)()) { g_dsl_emit_test_hook = hook; }
 void SetDSLScanTestHookForTest(void (*hook)()) { g_dsl_scan_test_hook = hook; }
 void SetDSLOfferTestHookForTest(void (*hook)()) { g_dsl_offer_test_hook = hook; }
+void SetDSLGateTestHookForTest(void (*hook)(int, uint32_t*)) { g_dsl_gate_test_hook = hook; }
 
 PeerManagerImpl::PeerManagerImpl(const CChainParams& chainparams, CConnman& connman, AddrMan& addrman, BanMan* banman,
                                  ChainstateManager& chainman, CTxMemPool& pool,
@@ -2709,14 +2721,28 @@ PeerManagerImpl::DSLWindow PeerManagerImpl::DSLWaveWindow() const
     return window;
 }
 
+bool PeerManagerImpl::DSLWavePositionMayBeOpen() const
+{
+    const Consensus::Params& consensus = m_chainparams.GetConsensus();
+    const int height{m_dsl_chain_height.load(std::memory_order_relaxed)};
+    if (height < 0 || consensus.nDSLEpochInterval <= 0 || height < consensus.nDSLActivationHeight) return false;
+    const int interval{consensus.nDSLEpochInterval};
+    const int pos{height % interval};
+    // The positions of DSLWaveWindow.
+    return pos >= interval - interval / 4 && pos <= interval - interval / 8 - 2;
+}
+
 int8_t DSLOvertakePolicy(const CNetMessage& msg)
 {
     const std::string& type{msg.m_type};
     if (type == NetMsgType::TX || type == NetMsgType::ISDLOCK || type == NetMsgType::QSIGSESANN ||
         type == NetMsgType::QSIGSHARESINV || type == NetMsgType::QGETSIGSHARES || type == NetMsgType::QBSIGSHARES ||
-        type == NetMsgType::QSIGSHARE || type == NetMsgType::QSIGREC || type == NetMsgType::PONG) {
+        type == NetMsgType::QSIGSHARE || type == NetMsgType::QSIGREC) {
         return NetMessagePollGate::ALWAYS;
     }
+    // A pong goes ahead of an unverified report only (SF1-E1): its outcome depends on the ping the send turn in between
+    // may have replaced.
+    if (type == NetMsgType::PONG) return NetMessagePollGate::UNVERIFIED_ONLY;
     // By content: an inventory each of whose entries is a transaction, an InstantSend lock or a recovered signature,
     // and no longer than its own handler takes without a score (INV and GETDATA: MAX_INV_SZ; NOTFOUND: the objects
     // and blocks a peer may have in flight). An empty, longer or unreadable one never overtakes.
@@ -2755,7 +2781,11 @@ int8_t DSLOvertakePolicy(const CNetMessage& msg)
             return NetMessagePollGate::NEVER;
         }
     }
-    return type == NetMsgType::GETDATA ? NetMessagePollGate::IF_SEND_ROOM : NetMessagePollGate::ALWAYS;
+    // A GETDATA and a NOTFOUND go ahead of an unverified report only (SF1-E1): what they get, or find in flight, depends
+    // on the send turn in between.
+    if (type == NetMsgType::GETDATA) return NetMessagePollGate::IF_SEND_ROOM;
+    if (type == NetMsgType::NOTFOUND) return NetMessagePollGate::UNVERIFIED_ONLY;
+    return NetMessagePollGate::ALWAYS;
 }
 
 size_t PeerManagerImpl::RunReportPreverifyJobsForTest(size_t max)
@@ -2773,6 +2803,8 @@ void PeerManagerImpl::SetDSLTokensForTest(NodeId nodeid, double tokens)
     peer->m_dsl_token_bucket = tokens;
     peer->m_dsl_token_height = m_best_height;
 }
+
+void PeerManagerImpl::SetDSLChainHeightForTest(int height) { m_dsl_chain_height.store(height, std::memory_order_relaxed); }
 
 void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
 {
@@ -6953,7 +6985,8 @@ bool PeerManagerImpl::ChargeDSLMessageBudget(const CNode& pfrom, Peer& peer)
 /** SF1-C2 (sf1-c2 note 3.2): at most this many of a peer's queued reports are scanned in one ProcessMessages call, and
  *  at most one assignment not yet in the view is derived. */
 static constexpr size_t DSL_PREVERIFY_SCAN_MAX{16};
-/** A head report younger than this, with a job not finished, may be held or overtaken in the wave window. */
+/** A head report younger than this, with a job not finished, may be held or overtaken in the wave window. (A copy of a
+ *  held report the scan found may be overtaken at any age, and is never held: SF1-E1.) */
 static constexpr auto DSL_GATE_YOUNG{5s};
 
 void PeerManagerImpl::RefreshDSLView(uint32_t epoch, const CBlockIndex* base, const CDeterministicMNList& list)
@@ -7026,6 +7059,7 @@ void PeerManagerImpl::ScanDSLReports(CNode& pfrom, Peer& peer)
     size_t scanned{0};
     bool cold_derived{false};
     std::vector<std::pair<uint64_t, std::shared_ptr<NetMessagePrep>>> preps;
+    std::vector<HeldCopyMark> held_copies; // in queue order
     for (const auto& item : batch.items) {
         // What the ordinary path checks before the signature, cheapest first; a report it would stop short of the
         // signature for gets no job.
@@ -7051,8 +7085,24 @@ void PeerManagerImpl::ScanDSLReports(CNode& pfrom, Peer& peer)
         const bool in_view = active_base != nullptr && WITH_LOCK(m_dsl_view_mutex, return m_dsl_view &&
                                                                  m_dsl_view->epoch == wire->nEpoch &&
                                                                  m_dsl_view->base == active_base);
-        if (!in_view || m_dslman->Store().HaveIdenticalReport(*wire) ||
-            m_dslman->Store().HaveReport(wire->nEpoch, wire->targetProTxHash, wire->sentinelProTxHash)) {
+        if (!in_view) {
+            excluded();
+            continue;
+        }
+        // SF1-E1: byte for byte a report the store holds, on its base on the active chain: the ordinary path would drop
+        // it unread. Marked as such, with the store's generation of that answer, so that a gate lets the messages that
+        // may overtake a held copy go ahead of it for as long as the answer stands.
+        uint64_t held_generation{0};
+        const bool held_copy{m_dslman->Store().HaveIdenticalReport(*wire, held_generation)};
+        if (held_copy) {
+            held_copies.push_back({item.seq, held_generation, wire->nEpoch});
+            // Both counters together.
+            dsl::RecordPerfPair(perf_epoch, perf_base, dsl::PerfMetric::PREVERIFY_HELD_COPY,
+                                dsl::PerfMetric::PREVERIFY_EXCLUDED);
+            ++scanned;
+            continue;
+        }
+        if (m_dslman->Store().HaveReport(wire->nEpoch, wire->targetProTxHash, wire->sentinelProTxHash)) {
             excluded();
             continue;
         }
@@ -7136,7 +7186,7 @@ void PeerManagerImpl::ScanDSLReports(CNode& pfrom, Peer& peer)
             if (result == dsl::ReportPreverifier::OfferResult::STOPPED) break;
         }
     }
-    if (scanned > 0) pfrom.MarkReportsScanned(scanned, preps);
+    if (scanned > 0) pfrom.MarkReportsScanned(scanned, preps, held_copies);
 }
 
 template <typename T>
@@ -8271,9 +8321,10 @@ bool PeerManagerImpl::ProcessMessages(CNode* pfrom, std::atomic<bool>& interrupt
     // Don't bother if send buffer is too full to respond anyway
     if (pfrom->fPauseSend) return false;
 
-    // SF1-C2 (sf1-c2 note 1-3): jobs for the peer's queued reports, then, if its head report's job has not finished,
-    // a snapshot for the gate. First the watermark and whether the head report may wait at all, which reads no
-    // content. Then the wave window, in a short hold of cs_main. Only if it is open, and without cs_main -- an
+    // SF1-C2 (sf1-c2 note 1-3): jobs for the peer's queued reports, then, if its head report's job has not finished
+    // (or, SF1-E1, the scan found it a copy of a held report, still held, another message that may give it way waits
+    // behind it, and the tip is at the wave's positions), a snapshot for the gate. First the watermark and whether
+    // the head report may wait at all, which reads no content. Then the wave window, in a short hold of cs_main. Only if it is open, and without cs_main -- an
     // inventory may be long, and validation must not wait for its reading -- the overtake policy's verdict on the head
     // of the other list, if that head was queued at the watermark (read under the queue's mutex, a leaf). Then, in one
     // more short hold of cs_main, the window again for the decision, with the send occupancy a GETDATA needs.
@@ -8282,21 +8333,40 @@ bool PeerManagerImpl::ProcessMessages(CNode* pfrom, std::atomic<bool>& interrupt
     DSLWindow window;
     if (m_preverifier != nullptr) {
         const uint64_t watermark{pfrom->QueueWatermark()};
-        if (pfrom->HeadReportMayWait(DSL_GATE_YOUNG)) {
+        // SF1-E1: a head report marked as a copy of a held one counts as such in the store's generation now only. It
+        // asks for a snapshot only at the wave's positions, read without cs_main (DSLWavePositionMayBeOpen).
+        const std::atomic<uint64_t>* const held_generation{m_dslman != nullptr ? &m_dslman->Store().GenerationCounter() : nullptr};
+        HeadReportWait wait{pfrom->HeadReportMayWait(DSL_GATE_YOUNG, held_generation)};
+        if (wait == HEAD_HELD_COPY && !DSLWavePositionMayBeOpen()) wait = HEAD_NO_WAIT;
+        if (wait != HEAD_NO_WAIT) {
             const auto test_policy = g_dsl_overtake_policy_for_test.load();
             int8_t (*const policy)(const CNetMessage&){test_policy != nullptr ? test_policy : DSLOvertakePolicy};
             gate.emplace();
             gate->watermark = watermark;
             gate->young = DSL_GATE_YOUNG;
             gate->classify = policy;
-            window = WITH_LOCK(cs_main, return DSLWaveWindow());
+            gate->held_generation = held_generation;
+            const auto gate_hook = g_dsl_gate_test_hook.load();
+            {
+                LOCK(cs_main);
+                window = DSLWaveWindow();
+                if (gate_hook) gate_hook(1, &window.epoch);
+            }
             const int8_t verdict{window.open ? pfrom->ClassifyMainHead(watermark, policy) : int8_t{-1}};
             if (verdict >= 0) {
                 LOCK(cs_main);
                 window = DSLWaveWindow();
-                if (window.open && verdict == NetMessagePollGate::IF_SEND_ROOM) gate->getdata_ok = m_connman.SendBelowHalfPause(*pfrom);
+                if (gate_hook) gate_hook(2, &window.epoch);
+                // A held copy gives way to no GETDATA: its send occupancy is not asked for.
+                if (window.open && verdict == NetMessagePollGate::IF_SEND_ROOM && wait == HEAD_UNVERIFIED) {
+                    if (gate_hook) gate_hook(3, nullptr);
+                    gate->getdata_ok = m_connman.SendBelowHalfPause(*pfrom);
+                }
             }
             gate->window_open = window.open;
+            // SF1-E1: a held copy's epoch base must be on the chain the decision's look saw (ProcessDSLMessage drops a
+            // copy unread only then): its epoch not above the one of that chain's tip.
+            gate->held_epoch_max = window.open ? int64_t{window.epoch} : -1;
             dsl::RecordPerf(window.epoch, window.base, dsl::PerfMetric::GATE_SNAPSHOT);
             // Once for each epoch, base and generation the window is seen open in.
             if (window.open) {
@@ -8339,9 +8409,12 @@ bool PeerManagerImpl::ProcessMessages(CNode* pfrom, std::atomic<bool>& interrupt
         if (msg.m_type == NetMsgType::PONG && msg.m_recv.size() >= sizeof(uint64_t)) {
             nonce = strprintf(" nonce=%016x", ReadLE64(UCharCast(msg.m_recv.data())));
         }
-        LogPrint(BCLog::NET, "DSL gate -- %s overtook report seq=%d job=%s%s, peer=%d\n", SanitizeString(msg.m_type),
-                 outcome.head_seq, outcome.head_state == NetMessagePrep::RUNNING ? "running" : "pending", nonce,
-                 pfrom->GetId());
+        // With the message's own sequence number and the snapshot's watermark: whatever the peer sent up to that was
+        // queued when the decision was taken.
+        LogPrint(BCLog::NET, "DSL gate -- %s overtook report seq=%d job=%s%s, peer=%d msg_seq=%d watermark=%d\n",
+                 SanitizeString(msg.m_type), outcome.head_seq,
+                 outcome.head_copy ? "copy" : outcome.head_state == NetMessagePrep::RUNNING ? "running" : "pending", nonce,
+                 pfrom->GetId(), msg.m_queue_seq, gate->watermark);
     }
 
     // A report taken: its wait in the queue, and its job, if it had one, no longer counts. The job's state says who

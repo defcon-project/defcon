@@ -10,6 +10,7 @@
 #include <uint256.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -84,6 +85,18 @@ public:
      * nothing. Never changes the store.
      */
     bool HaveIdenticalReport(const ReportWire& wire) const;
+    /**
+     * The same question, and with a true answer the store's generation (Generation()) read under the same lock: for as
+     * long as the generation is still that one, the answer stays true. (Only SetCurrentEpoch and DropEpoch can make a
+     * true answer false, and each moves the generation on first; a held report is never replaced.)
+     */
+    bool HaveIdenticalReport(const ReportWire& wire, uint64_t& generation) const;
+    /**
+     * Moves on, under the store's lock and before the change, whenever a true HaveIdenticalReport answer could turn
+     * false: DropEpoch, and SetCurrentEpoch when it moves the epoch back or drops a held report. Read without a lock.
+     */
+    uint64_t Generation() const { return m_generation.load(); }
+    const std::atomic<uint64_t>& GenerationCounter() const { return m_generation; }
 
     /** Advance the current epoch and drop everything older than the window. */
     void SetCurrentEpoch(uint32_t nEpoch);
@@ -139,10 +152,15 @@ private:
     std::map<Key, HeldReport> m_reports GUARDED_BY(m_mutex);
     uint32_t m_currentEpoch GUARDED_BY(m_mutex){0};
     const uint32_t m_keepEpochs;
+    //! Written under m_mutex, read without it (Generation()); never 0, which a caller may keep for "none".
+    std::atomic<uint64_t> m_generation{1};
     std::vector<std::weak_ptr<const InsertObserver>> m_insert_observers GUARDED_BY(m_mutex);
 
     // Every observer whose owner is still there hears of `report`; the others are forgotten.
     void NotifyInsert(const CPoSeServiceReport& report) EXCLUSIVE_LOCKS_REQUIRED(m_mutex);
+    // HaveIdenticalReport's answer, and with a true one, for a caller that asks (generation not null), the generation,
+    // both read in the caller's one hold of the lock.
+    bool IdenticalReportLocked(const ReportWire& wire, uint64_t* generation) const EXCLUSIVE_LOCKS_REQUIRED(m_mutex);
 
     // Sentinel assignments, memoised per retained epoch and target.
     //
@@ -177,6 +195,11 @@ private:
 
 /** Tests only: called by AddReport under the store's lock right after it holds a report (nullptr: none). */
 void SetStoreInsertTestHookForTest(void (*hook)());
+//! The store's questions a test hook hears of (SetStoreQueryTestHookForTest).
+enum class StoreQuery : uint8_t { EPOCH_IN_WINDOW, HAVE_REPORT, HAVE_IDENTICAL };
+/** Tests only: called by EpochInWindow, HaveReport and HaveIdenticalReport with the answer made and the store's lock let
+ *  go (nullptr: none). */
+void SetStoreQueryTestHookForTest(void (*hook)(StoreQuery));
 
 } // namespace dsl
 

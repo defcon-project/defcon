@@ -19,6 +19,16 @@ namespace {
 std::atomic<bool> enabled{false};
 std::atomic<int64_t> test_process_delay_ms{0};
 std::mutex metrics_mutex;
+//! Tests only: whether the holds of metrics_mutex are counted (CountPerfLockHoldsForTest), and their count, written
+//! under metrics_mutex.
+std::atomic<bool> count_holds{false};
+uint64_t lock_holds{0};
+std::unique_lock<std::mutex> HoldMetrics()
+{
+    std::unique_lock<std::mutex> lock{metrics_mutex};
+    if (count_holds.load(std::memory_order_relaxed)) ++lock_holds;
+    return lock;
+}
 PerfSnapshot metrics;
 thread_local std::optional<std::chrono::steady_clock::time_point> tip_event_queued;
 constexpr std::array<const char*, static_cast<size_t>(PerfMetric::COUNT)> names{
@@ -35,7 +45,8 @@ constexpr std::array<const char*, static_cast<size_t>(PerfMetric::COUNT)> names{
     "preverify_queue_full", "preverify_budget_short", "preverify_excluded", "preverify_cold_assign",
     "preverify_evicted", "preverify_dup_pending", "preverify_wait", "preverify_run", "preverify_bls",
     "gate_hold", "gate_snapshot", "gate_snapshot_stale", "msg_overtook", "overtake_wait", "wave_window_open",
-    "net_admit_cache_miss", "report_admit_lag"
+    "net_admit_cache_miss", "report_admit_lag",
+    "preverify_held_copy"
 };
 constexpr std::array<PerfMetric, PERF_LATENCY_METRICS> latency_metrics{
     PerfMetric::TIP_QUEUE, PerfMetric::PEERMAN_TIP_RUN, PerfMetric::DKG_TIP_START, PerfMetric::DSL_TICK_RUN,
@@ -91,11 +102,27 @@ void RecordPerf(uint32_t epoch, const uint256& base, PerfMetric metric, uint64_t
     if (!PerfEnabled()) return;
     const auto index = static_cast<size_t>(metric);
     if (index >= names.size()) return;
-    std::lock_guard<std::mutex> lock(metrics_mutex);
+    const auto lock{HoldMetrics()};
     PerfEpoch* slot = Slot(epoch, base);
     if (slot == nullptr) return;
     ++slot->values[index].count;
     slot->values[index].nanos += nanos;
+}
+
+void RecordPerfPair(uint32_t epoch, const uint256& base, PerfMetric first, PerfMetric second)
+{
+    if (!PerfEnabled()) return;
+    const auto one = static_cast<size_t>(first);
+    const auto two = static_cast<size_t>(second);
+    if (one >= names.size() || two >= names.size()) return;
+    const auto lock{HoldMetrics()};
+    PerfEpoch* slot = Slot(epoch, base);
+    if (slot == nullptr) {
+        ++metrics.overflow; // two counts lost, as two RecordPerf calls count them
+        return;
+    }
+    ++slot->values[one].count;
+    ++slot->values[two].count;
 }
 
 void RecordLatency(uint32_t epoch, const uint256& base, PerfMetric metric, uint32_t position, uint64_t nanos)
@@ -104,7 +131,7 @@ void RecordLatency(uint32_t epoch, const uint256& base, PerfMetric metric, uint3
     const auto index = static_cast<size_t>(metric);
     if (index >= names.size()) return;
     const auto latency = LatencyIndex(metric);
-    std::lock_guard<std::mutex> lock(metrics_mutex);
+    const auto lock{HoldMetrics()};
     PerfEpoch* slot = Slot(epoch, base);
     if (slot == nullptr) return;
     ++slot->values[index].count;
@@ -116,9 +143,16 @@ void RecordLatency(uint32_t epoch, const uint256& base, PerfMetric metric, uint3
     if (nanos >> (PERF_BUCKET_HIGH + 1) != 0) ++histogram.overflow;
 }
 
+void CountPerfLockHoldsForTest(bool count) { count_holds.store(count, std::memory_order_relaxed); }
+uint64_t PerfLockHoldsForTest()
+{
+    const std::lock_guard<std::mutex> lock{metrics_mutex};
+    return lock_holds;
+}
+
 PerfSnapshot TakePerfSnapshot()
 {
-    std::lock_guard<std::mutex> lock(metrics_mutex);
+    const auto lock{HoldMetrics()};
     return std::exchange(metrics, PerfSnapshot{});
 }
 

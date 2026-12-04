@@ -41,8 +41,10 @@ BOOST_AUTO_TEST_CASE(disabled_and_bounded_by_epoch_and_base)
     // A full window still updates existing buckets; new keys cannot grow RAM.
     dsl::RecordPerf(0, uint256::ONE, dsl::PerfMetric::ACCEPTED, 11);
     dsl::RecordPerf(0, uint256::TWO, dsl::PerfMetric::ACCEPTED);
+    // A pair on a new key counts as two lost (SF1-E1).
+    dsl::RecordPerfPair(1, uint256::TWO, dsl::PerfMetric::PREVERIFY_HELD_COPY, dsl::PerfMetric::PREVERIFY_EXCLUDED);
     const auto snapshot = dsl::TakePerfSnapshot();
-    BOOST_CHECK_EQUAL(snapshot.overflow, 51u);
+    BOOST_CHECK_EQUAL(snapshot.overflow, 53u);
     BOOST_CHECK_EQUAL(std::count_if(snapshot.epochs.begin(), snapshot.epochs.end(),
                                   [](const auto& e) { return e.used; }), dsl::PERF_EPOCH_SLOTS);
     const auto& value = snapshot.epochs[0].values[static_cast<size_t>(dsl::PerfMetric::ACCEPTED)];

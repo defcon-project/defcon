@@ -17,9 +17,16 @@ namespace dsl {
 namespace {
 //! Tests only (SetStoreInsertTestHookForTest): called by AddReport under the lock right after it holds a report.
 std::atomic<void (*)()> g_insert_test_hook{nullptr};
+//! Tests only (SetStoreQueryTestHookForTest): called by the three questions with the answer made and the lock let go.
+std::atomic<void (*)(StoreQuery)> g_query_test_hook{nullptr};
+void Asked(StoreQuery query)
+{
+    if (const auto hook = g_query_test_hook.load()) hook(query);
+}
 } // namespace
 
 void SetStoreInsertTestHookForTest(void (*hook)()) { g_insert_test_hook = hook; }
+void SetStoreQueryTestHookForTest(void (*hook)(StoreQuery)) { g_query_test_hook = hook; }
 
 uint32_t CServiceReportStore::OldestKeptEpoch() const
 {
@@ -36,9 +43,14 @@ bool CServiceReportStore::ReportAgedOut(uint32_t nEpoch) const
 
 bool CServiceReportStore::EpochInWindow(uint32_t nEpoch) const
 {
-    LOCK(m_mutex);
     // The two tests AddReport begins with.
-    return nEpoch <= m_currentEpoch && nEpoch >= OldestKeptEpoch();
+    bool in_window;
+    {
+        LOCK(m_mutex);
+        in_window = nEpoch <= m_currentEpoch && nEpoch >= OldestKeptEpoch();
+    }
+    Asked(StoreQuery::EPOCH_IN_WINDOW);
+    return in_window;
 }
 
 bool CServiceReportStore::AddReport(const CPoSeServiceReport& report, const CDeterministicMNList& epochList,
@@ -167,13 +179,18 @@ std::vector<CPoSeServiceReport> CServiceReportStore::GetReportsForEpoch(uint32_t
 
 bool CServiceReportStore::HaveReport(uint32_t nEpoch, const uint256& target, const uint256& sentinel) const
 {
-    LOCK(m_mutex);
-    return m_reports.count(Key{nEpoch, target, sentinel}) > 0;
+    bool held;
+    {
+        LOCK(m_mutex);
+        held = m_reports.count(Key{nEpoch, target, sentinel}) > 0;
+    }
+    Asked(StoreQuery::HAVE_REPORT);
+    return held;
 }
 
-bool CServiceReportStore::HaveIdenticalReport(const ReportWire& wire) const
+bool CServiceReportStore::IdenticalReportLocked(const ReportWire& wire, uint64_t* generation) const
 {
-    LOCK(m_mutex);
+    AssertLockHeld(m_mutex);
     // Where AddReport would refuse for the window and never reach its duplicate
     // test, say nothing: the caller's ordinary path produces that refusal.
     if (wire.nEpoch > m_currentEpoch || wire.nEpoch < OldestKeptEpoch()) return false;
@@ -181,12 +198,45 @@ bool CServiceReportStore::HaveIdenticalReport(const ReportWire& wire) const
     if (it == m_reports.end()) return false;
     const HeldReport& held = it->second;
     if (held.report.status != wire.status) return false;
-    return std::equal(held.sig_bytes.begin(), held.sig_bytes.end(), wire.sig.begin(), wire.sig.end());
+    if (!std::equal(held.sig_bytes.begin(), held.sig_bytes.end(), wire.sig.begin(), wire.sig.end())) return false;
+    if (generation != nullptr) *generation = m_generation.load();
+    return true;
+}
+
+bool CServiceReportStore::HaveIdenticalReport(const ReportWire& wire) const
+{
+    bool identical;
+    {
+        LOCK(m_mutex);
+        identical = IdenticalReportLocked(wire, nullptr);
+    }
+    Asked(StoreQuery::HAVE_IDENTICAL);
+    return identical;
+}
+
+bool CServiceReportStore::HaveIdenticalReport(const ReportWire& wire, uint64_t& generation) const
+{
+    bool identical;
+    {
+        LOCK(m_mutex); // one hold for the match and its generation
+        identical = IdenticalReportLocked(wire, &generation);
+    }
+    Asked(StoreQuery::HAVE_IDENTICAL);
+    return identical;
 }
 
 void CServiceReportStore::SetCurrentEpoch(uint32_t nEpoch)
 {
     LOCK(m_mutex);
+    // The generation first, while nothing has changed yet: a move back can put a held report's epoch in the future (a
+    // true HaveIdenticalReport answer turns false), and the drop below forgets reports. A move forward that drops
+    // nothing changes no true answer.
+    {
+        const uint32_t next_oldest{nEpoch >= m_keepEpochs ? nEpoch - m_keepEpochs + 1 : 0};
+        if (nEpoch < m_currentEpoch || (!m_reports.empty() && std::get<0>(m_reports.begin()->first) < next_oldest)) {
+            ++m_generation;
+        }
+    }
     // A rewind may replace epoch bases. Refill lazily from the caller's new
     // chain view, without retaining assignments above the rewound tip.
     if (nEpoch < m_currentEpoch) m_assignCache.clear();
@@ -205,6 +255,7 @@ void CServiceReportStore::SetCurrentEpoch(uint32_t nEpoch)
 void CServiceReportStore::DropEpoch(uint32_t nEpoch)
 {
     LOCK(m_mutex);
+    ++m_generation; // before anything is forgotten (Generation())
     m_assignCache.erase(nEpoch);
     size_t dropped{0};
     for (auto it = m_reports.begin(); it != m_reports.end();) {

@@ -60,6 +60,9 @@ enum class PerfMetric : size_t {
     // A report admitted off the network whose signature check missed the cache, and a report's wait from its
     // arrival to the start of its processing (count and time).
     NET_ADMIT_CACHE_MISS, REPORT_ADMIT_LAG,
+    // SF1-E1: a report the scan found to be, byte for byte, a report the store holds (counted among
+    // PREVERIFY_EXCLUDED too), which a gate lets the messages that may overtake go ahead of.
+    PREVERIFY_HELD_COPY,
     COUNT
 };
 
@@ -110,9 +113,15 @@ struct PerfSnapshot {
 bool PerfEnabled();
 void SetPerfEnabled(bool enabled);
 void RecordPerf(uint32_t epoch, const uint256& base, PerfMetric metric, uint64_t nanos = 0);
+//! Two RecordPerf counts without time, recorded together.
+void RecordPerfPair(uint32_t epoch, const uint256& base, PerfMetric first, PerfMetric second);
 //! RecordPerf, and for a latency metric also the sample in the histogram of its DKG-cycle position.
 void RecordLatency(uint32_t epoch, const uint256& base, PerfMetric metric, uint32_t position, uint64_t nanos);
 PerfSnapshot TakePerfSnapshot(); // reads and resets the bounded measurement window
+//! Tests only: from now on (true) or no longer (false), count each time the measurements' lock is taken.
+void CountPerfLockHoldsForTest(bool count);
+//! Tests only: how many times the measurements' lock has been taken while counted.
+uint64_t PerfLockHoldsForTest();
 //! Called once per epoch transition; formatting outside locks. Besides the one summary line per epoch it
 //! writes one "DSL perf hist" line per latency metric and non-empty position, which
 //! contrib/devtools/dsl_perf_pct.py turns into percentiles.

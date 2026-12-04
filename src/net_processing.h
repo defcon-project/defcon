@@ -87,7 +87,8 @@ enum class GetDataResponse {
  *  ahead of a Sentinel report whose pre-verification has not finished, in the wave window: a transaction, an
  *  InstantSend lock, the signing-session messages, a pong, and an inventory (INV, NOTFOUND; GETDATA only while the
  *  connection's send queue has room) all of whose entries are transactions, InstantSend locks or recovered
- *  signatures. Reads only the message. */
+ *  signatures. Ahead of a report the scan found to be a copy of a held one (SF1-E1) only those that are ALWAYS: not a
+ *  pong, a NOTFOUND (UNVERIFIED_ONLY) or a GETDATA (IF_SEND_ROOM). Reads only the message. */
 int8_t DSLOvertakePolicy(const CNetMessage& msg);
 
 /** Tests only: the report pre-verifier of each PeerManager made from now on -- 1 a thread of its own (the default), 0
@@ -104,6 +105,10 @@ void SetDSLScanTestHookForTest(void (*hook)());
 /** Tests only: called by the scan with the store's lock held, between its last look at the store (the key free) and
  *  the offer (nullptr: none). */
 void SetDSLOfferTestHookForTest(void (*hook)());
+/** Tests only: called by the receive queue's gate at each of its holds of cs_main (1: the window, 2: the window again
+ *  for the decision), with the epoch that look read, which it may stand in for, and as it asks for the connection's
+ *  send occupancy (3, epoch nullptr) (nullptr: none). */
+void SetDSLGateTestHookForTest(void (*hook)(int step, uint32_t* epoch));
 
 class PeerManager : public CValidationInterface, public NetEventsInterface
 {
@@ -220,6 +225,9 @@ public:
     virtual size_t RunReportPreverifyJobsForTest(size_t max) = 0;
     /** Tests only: the peer's stored Sentinel message budget, as if it had just been refilled at the best height. */
     virtual void SetDSLTokensForTest(NodeId nodeid, double tokens) = 0;
+    /** Tests only: the height the gate's look at the wave's positions reads without cs_main, until the next tip
+     *  notification sets it again. */
+    virtual void SetDSLChainHeightForTest(int height) = 0;
 };
 
 #endif // BITCOIN_NET_PROCESSING_H
