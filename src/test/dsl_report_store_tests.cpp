@@ -536,6 +536,68 @@ BOOST_AUTO_TEST_CASE(a_held_report_is_recognised_only_inside_the_epoch_window)
     BOOST_CHECK(store.HaveIdenticalReport(PeekOf(bytes)));
 }
 
+// The store's generation after each store operation the test makes, and
+// HaveIdenticalReport's result with it (SF1-E1): an operation that can turn a
+// true result false moves the generation, one that cannot leaves it.
+BOOST_AUTO_TEST_CASE(the_generation_moves_whenever_a_held_answer_could_turn_false)
+{
+    auto fx = MakeFixture(30);
+    Consensus::Params params;
+    const uint256 target = TaggedHash(3, 0, "protx");
+    const auto sentinels = dsl::CalcSentinelsForMN(fx.list, target, fx.epoch, 7);
+    dsl::CServiceReportStore store(/*keepEpochs=*/8);
+    const uint64_t initial{store.Generation()};
+    BOOST_CHECK_NE(initial, 0u);
+    store.SetCurrentEpoch(500); // forward, nothing held: no move
+    const uint64_t first{store.Generation()};
+    BOOST_CHECK_EQUAL(first, initial);
+    const auto report = SignedReport(500, target, sentinels[0], dsl::ServiceStatus::MISSED, fx.opKeys[sentinels[0]]);
+    const auto bytes = WireOf(report);
+    const uint64_t untouched{0xdeadbeef};
+    uint64_t generation{untouched};
+    BOOST_CHECK(!store.HaveIdenticalReport(PeekOf(bytes), generation));
+    BOOST_CHECK_EQUAL(generation, untouched); // untouched by a false answer
+    BOOST_REQUIRE(store.AddReport(report, BaseList(fx.list, fx.epoch), fx.epoch, params));
+    BOOST_CHECK_EQUAL(store.Generation(), first); // a report held: nothing turns false
+    BOOST_REQUIRE(store.HaveIdenticalReport(PeekOf(bytes), generation));
+    BOOST_CHECK_EQUAL(generation, first);
+
+    // A move forward that keeps the report cannot turn the answer false: no move.
+    store.SetCurrentEpoch(507);
+    BOOST_CHECK_EQUAL(store.Generation(), first);
+    BOOST_CHECK(store.HaveIdenticalReport(PeekOf(bytes), generation));
+    BOOST_CHECK_EQUAL(generation, first);
+
+    // A move back (the report's epoch would be in the future): moves, and the answer is false.
+    store.SetCurrentEpoch(499);
+    const uint64_t second{store.Generation()};
+    BOOST_CHECK_GT(second, first);
+    BOOST_CHECK(!store.HaveIdenticalReport(PeekOf(bytes)));
+    // Forward again: no move, and the answer is true in the new generation.
+    store.SetCurrentEpoch(500);
+    BOOST_CHECK_EQUAL(store.Generation(), second);
+    BOOST_REQUIRE(store.HaveIdenticalReport(PeekOf(bytes), generation));
+    BOOST_CHECK_EQUAL(generation, second);
+
+    // A move forward that ages the report out: moves, and the report is gone.
+    store.SetCurrentEpoch(508);
+    const uint64_t third{store.Generation()};
+    BOOST_CHECK_GT(third, second);
+    BOOST_CHECK_EQUAL(store.Size(), 0u);
+
+    // A dropped epoch: moves, whatever it held.
+    store.SetCurrentEpoch(500);
+    BOOST_CHECK_GT(store.Generation(), third); // a move back
+    const uint64_t fourth{store.Generation()};
+    BOOST_REQUIRE(store.AddReport(report, BaseList(fx.list, fx.epoch), fx.epoch, params));
+    store.DropEpoch(501); // holds nothing
+    const uint64_t fifth{store.Generation()};
+    BOOST_CHECK_GT(fifth, fourth);
+    store.DropEpoch(500);
+    BOOST_CHECK_GT(store.Generation(), fifth);
+    BOOST_CHECK(!store.HaveIdenticalReport(PeekOf(bytes)));
+}
+
 // The check runs on the message thread beside changes made on the validation
 // thread: nothing it reads may be torn, and nothing it does may disturb them.
 BOOST_AUTO_TEST_CASE(recognising_a_held_report_is_safe_beside_changes_to_the_store)

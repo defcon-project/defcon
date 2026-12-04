@@ -9,6 +9,7 @@
 #include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
 #include <evo/deterministicmns.h>
 #include <evo/dmnstate.h>
 #include <evo/evodb.h>
@@ -24,9 +25,11 @@
 #include <net.h>
 #include <net_processing.h>
 #include <netfulfilledman.h>
+#include <primitives/transaction.h>
 #include <protocol.h>
 #include <script/script.h>
 #include <streams.h>
+#include <test/util/logging.h>
 #include <test/util/mining.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
@@ -52,6 +55,7 @@
 #include <set>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -757,16 +761,18 @@ BOOST_AUTO_TEST_CASE(the_overtake_policy)
 {
     for (const char* type : {NetMsgType::TX, NetMsgType::ISDLOCK, NetMsgType::QSIGSESANN, NetMsgType::QSIGSHARESINV,
                              NetMsgType::QGETSIGSHARES, NetMsgType::QBSIGSHARES, NetMsgType::QSIGSHARE,
-                             NetMsgType::QSIGREC, NetMsgType::PONG}) {
+                             NetMsgType::QSIGREC}) {
         BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(type)), NetMessagePollGate::ALWAYS);
     }
+    // A pong overtakes an unverified report only (SF1-E1: not a copy of a held one).
+    BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::PONG)), NetMessagePollGate::UNVERIFIED_ONLY);
     for (const char* type : {NetMsgType::PING, NetMsgType::BLOCK, NetMsgType::HEADERS, NetMsgType::CMPCTBLOCK,
                              NetMsgType::POSERESPONSE, NetMsgType::POSECOMMIT, NetMsgType::ADDR}) {
         BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(type)), NetMessagePollGate::NEVER);
     }
     const auto is = Inventory({MSG_TX, MSG_ISDLOCK, MSG_QUORUM_RECOVERED_SIG});
     BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::INV, is)), NetMessagePollGate::ALWAYS);
-    BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::NOTFOUND, is)), NetMessagePollGate::ALWAYS);
+    BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::NOTFOUND, is)), NetMessagePollGate::UNVERIFIED_ONLY);
     BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::GETDATA, is)), NetMessagePollGate::IF_SEND_ROOM);
     // A mixed, empty, unreadable or oversized inventory never overtakes.
     const auto mixed = Inventory({MSG_TX, MSG_BLOCK});
@@ -782,7 +788,7 @@ BOOST_AUTO_TEST_CASE(the_overtake_policy)
                       NetMessagePollGate::NEVER);
     // Each inventory type at its own handler's limit: NOTFOUND takes 116 entries without a score, the 117th scores.
     const auto txs = [](size_t n) { return Inventory(std::vector<uint32_t>(n, MSG_TX)); };
-    BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::NOTFOUND, txs(116))), NetMessagePollGate::ALWAYS);
+    BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::NOTFOUND, txs(116))), NetMessagePollGate::UNVERIFIED_ONLY);
     BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::NOTFOUND, txs(117))), NetMessagePollGate::NEVER);
     BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::INV, txs(117))), NetMessagePollGate::ALWAYS);
     BOOST_CHECK_EQUAL(DSLOvertakePolicy(Message(NetMsgType::GETDATA, txs(117))), NetMessagePollGate::IF_SEND_ROOM);
@@ -838,6 +844,9 @@ BOOST_AUTO_TEST_SUITE_END()
 
 // ---- the receive queue ----
 
+// A HeadReportWait value is compared, not printed, in a failed check.
+BOOST_TEST_DONT_PRINT_LOG_VALUE(HeadReportWait)
+
 namespace {
 struct QueueSetup : TestingSetup {
     ConnmanTestMsg connman{0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman};
@@ -875,6 +884,21 @@ struct QueueSetup : TestingSetup {
         node->MarkReportsScanned(batch.items.size(), preps);
         return job;
     }
+    //! The store generation the tests give the gate and the marks (SF1-E1).
+    std::atomic<uint64_t> held_gen{1};
+    //! The epoch of the chain given to the gate, and of the held copies marked here (SF1-E1).
+    int64_t chain_epoch{10};
+    static constexpr uint32_t COPY_EPOCH{10};
+    //! A report marked as a byte-for-byte copy of a held report (SF1-E1), in the generation now and of epoch
+    //! `epoch`: no preparation.
+    void PushHeldCopy(size_t size = 3, uint32_t epoch = COPY_EPOCH)
+    {
+        Push(NetMsgType::POSEREPORT, std::vector<unsigned char>(size, 0x42));
+        const auto batch = node->PeekUnscannedReports(16, size);
+        BOOST_REQUIRE(!batch.items.empty());
+        node->MarkReportsScanned(batch.items.size(), {}, {{batch.items.back().seq, held_gen.load(), epoch}});
+    }
+    HeadReportWait MayWait() const { return node->HeadReportMayWait(5s, &held_gen); }
     NetMessagePollGate Gate(bool open, bool getdata_ok = false) const
     {
         NetMessagePollGate gate;
@@ -883,6 +907,8 @@ struct QueueSetup : TestingSetup {
         gate.getdata_ok = getdata_ok;
         gate.young = 5s;
         gate.classify = DSLOvertakePolicy;
+        gate.held_generation = &held_gen;
+        gate.held_epoch_max = open ? chain_epoch : -1;
         return gate;
     }
     //! The type of the message taken, or "" if none.
@@ -3080,6 +3106,1371 @@ BOOST_FIXTURE_TEST_CASE(under_blocksonly_only_a_connection_allowed_to_relay_gets
     BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_EXCLUDED] + tally[PerfMetric::PREVERIFY_BUDGET_SHORT], 0U);
     Process(*peer_a);
     BOOST_CHECK(peer_a->fDisconnect);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// SF1-E1: in the wave window the gate lets the messages that may always overtake (a transaction, an InstantSend lock,
+// the signing-session messages, an inventory of those) go ahead of a head report marked as a copy of a held report --
+// at any age, never holding the copy, and only while the store is still in the generation of the mark and the chain
+// reaches the copy's epoch. A pong, a NOTFOUND and a GETDATA, which may go ahead of an unverified report, do not go
+// ahead of a copy.
+BOOST_AUTO_TEST_SUITE(dsl_held_copy_gate_tests)
+
+BOOST_FIXTURE_TEST_CASE(in_the_window_an_instantsend_message_overtakes_a_held_copy_at_any_age, QueueSetup)
+{
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    // Long past the age an unverified report may be overtaken at.
+    Advance(10s);
+    NetMessagePollOutcome outcome;
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::TX);
+    BOOST_CHECK(outcome.overtook);
+    BOOST_CHECK(outcome.head_copy);
+    // With nothing behind it the copy is taken, never held.
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.gate_held);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK(outcome.head_copy);
+
+    // The control: an unmarked report without a job goes in arrival order.
+    PushReport(std::nullopt);
+    Push(NetMsgType::TX);
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK(!outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_ready_report_behind_a_held_copy_waits_only_while_the_window_is_open, QueueSetup)
+{
+    // A copy, a ready report behind it (its job done), then two transactions.
+    const auto push_all = [&] {
+        PushHeldCopy();
+        PushReport(NetMessagePrep::DONE);
+        Push(NetMsgType::TX);
+        Push(NetMsgType::TX);
+    };
+    // The window open throughout: the transactions first, then the copy, then the ready report.
+    push_all();
+    NetMessagePollOutcome outcome;
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::TX);
+    BOOST_CHECK(outcome.overtook && outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::TX);
+    BOOST_CHECK(outcome.overtook && outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT); // the copy, no transaction left
+    BOOST_CHECK(!outcome.overtook && outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT); // the ready report
+    BOOST_CHECK(!outcome.overtook && !outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(), "");
+
+    // The window shuts after the first transaction: arrival order from there.
+    push_all();
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+    const auto shut = Gate(/*open=*/false);
+    for (const char* type : {NetMsgType::POSEREPORT, NetMsgType::POSEREPORT, NetMsgType::TX}) {
+        BOOST_CHECK_EQUAL(Next(&shut, &outcome), type);
+        BOOST_CHECK(!outcome.overtook);
+    }
+
+    // The control: the window shut throughout, arrival order (a gate made after these messages were queued).
+    push_all();
+    const auto shut_throughout = Gate(/*open=*/false);
+    for (const char* type : {NetMsgType::POSEREPORT, NetMsgType::POSEREPORT, NetMsgType::TX, NetMsgType::TX}) {
+        BOOST_CHECK_EQUAL(Next(&shut_throughout, &outcome), type);
+        BOOST_CHECK(!outcome.overtook);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(a_held_copy_is_taken_in_order_with_the_window_shut_or_nothing_that_may_overtake, QueueSetup)
+{
+    // The window shut.
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    const auto shut = Gate(/*open=*/false);
+    BOOST_CHECK_EQUAL(Next(&shut), NetMsgType::POSEREPORT);
+    BOOST_CHECK_EQUAL(Next(&shut), NetMsgType::TX);
+    // The window shut, the gate given the chain's epoch as well.
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    auto shut_with_epoch = Gate(/*open=*/false);
+    shut_with_epoch.held_epoch_max = chain_epoch;
+    BOOST_CHECK_EQUAL(Next(&shut_with_epoch), NetMsgType::POSEREPORT);
+    BOOST_CHECK_EQUAL(Next(&shut_with_epoch), NetMsgType::TX);
+    // Messages that may not overtake: a Sentinel message (the order among them stays), a block, a ping, an inventory of
+    // a block.
+    for (const auto& [type, payload] : std::vector<std::pair<std::string, std::vector<unsigned char>>>{
+             {NetMsgType::POSERESPONSE, {}}, {NetMsgType::BLOCK, {}}, {NetMsgType::PING, {1, 2, 3, 4, 5, 6, 7, 8}},
+             {NetMsgType::INV, Inventory({MSG_BLOCK})}}) {
+        PushHeldCopy();
+        Push(type, payload);
+        NetMessagePollOutcome outcome;
+        BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT);
+        BOOST_CHECK(!outcome.overtook);
+        BOOST_CHECK(outcome.head_copy);
+        BOOST_CHECK_EQUAL(NextOpen(), type);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(a_pong_a_notfound_and_a_getdata_overtake_an_unverified_report_but_not_a_held_copy, QueueSetup)
+{
+    const auto txs = Inventory({MSG_TX});
+    for (const auto& [type, payload] : std::vector<std::pair<std::string, std::vector<unsigned char>>>{
+             {NetMsgType::PONG, {1, 2, 3, 4, 5, 6, 7, 8}}, {NetMsgType::NOTFOUND, txs}, {NetMsgType::GETDATA, txs}}) {
+        BOOST_TEST_MESSAGE("behind it: " << type);
+        // Behind a held copy, with the window open and room to send: the copy first.
+        PushHeldCopy();
+        Push(type, payload);
+        const auto room = Gate(/*open=*/true, /*getdata_ok=*/true);
+        NetMessagePollOutcome outcome;
+        BOOST_CHECK_EQUAL(Next(&room, &outcome), NetMsgType::POSEREPORT);
+        BOOST_CHECK(outcome.head_copy);
+        BOOST_CHECK(!outcome.overtook);
+        BOOST_CHECK_EQUAL(NextOpen(), type);
+        // The message behind it given its verdict by the test: the copy goes first.
+        PushHeldCopy();
+        Push(type, payload);
+        BOOST_CHECK_EQUAL(MayWait(), HEAD_HELD_COPY); // no verdict yet
+        BOOST_CHECK_EQUAL(int{node->ClassifyMainHead(node->QueueWatermark(), DSLOvertakePolicy)},
+                          int{type == NetMsgType::GETDATA ? NetMessagePollGate::IF_SEND_ROOM : NetMessagePollGate::UNVERIFIED_ONLY});
+        BOOST_CHECK_EQUAL(MayWait(), HEAD_NO_WAIT);
+        BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::POSEREPORT);
+        BOOST_CHECK_EQUAL(NextOpen(), type);
+
+        // The control: behind a young unverified report the same message goes first (a GETDATA with room to send).
+        PushReport(NetMessagePrep::PENDING);
+        Push(type, payload);
+        const auto room_control = Gate(/*open=*/true, /*getdata_ok=*/true);
+        BOOST_CHECK_EQUAL(Next(&room_control, &outcome), type);
+        BOOST_CHECK(outcome.overtook);
+        BOOST_CHECK(!outcome.head_copy);
+        BOOST_CHECK_EQUAL(Next(), NetMsgType::POSEREPORT);
+
+        // The same message across two polls: behind the held copy it waits; behind the young unverified report
+        // next in line it goes first.
+        PushHeldCopy();
+        PushReport(NetMessagePrep::PENDING);
+        Push(type, payload);
+        const uint64_t main_seq{node->QueueWatermark()};
+        const auto room_first = Gate(/*open=*/true, /*getdata_ok=*/true);
+        BOOST_CHECK_EQUAL(Next(&room_first, &outcome), NetMsgType::POSEREPORT);
+        BOOST_CHECK(outcome.head_copy);
+        BOOST_CHECK(!outcome.overtook);
+        BOOST_CHECK(!outcome.stale);
+        BOOST_CHECK_EQUAL(node->QueueWatermark(), main_seq);
+        BOOST_CHECK_EQUAL(int{node->ClassifyMainHead(node->QueueWatermark(), nullptr)},
+                          int{type == NetMsgType::GETDATA ? NetMessagePollGate::IF_SEND_ROOM : NetMessagePollGate::UNVERIFIED_ONLY});
+        const auto room_again = Gate(/*open=*/true, /*getdata_ok=*/true);
+        BOOST_CHECK_EQUAL(Next(&room_again, &outcome), type);
+        BOOST_CHECK(outcome.overtook);
+        BOOST_CHECK(!outcome.head_copy);
+        BOOST_CHECK_EQUAL(Next(), NetMsgType::POSEREPORT);
+    }
+    // A GETDATA without room to send does not go ahead of an unverified report either.
+    PushReport(NetMessagePrep::PENDING);
+    Push(NetMsgType::GETDATA, txs);
+    const auto no_room = Gate(/*open=*/true, /*getdata_ok=*/false);
+    NetMessagePollOutcome outcome;
+    BOOST_CHECK_EQUAL(Next(&no_room, &outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK_EQUAL(Next(), NetMsgType::GETDATA);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_mark_counts_only_in_the_store_generation_it_was_made_in, QueueSetup)
+{
+    // Marked, then the store moves on: the copy counts as unmarked.
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    ++held_gen;
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_NO_WAIT);
+    NetMessagePollOutcome outcome;
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK(!outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+    // A gate made and open, and the store moving on just before the poll: the copy counts as unmarked.
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_HELD_COPY);
+    const auto gate = Gate(/*open=*/true);
+    ++held_gen;
+    BOOST_CHECK_EQUAL(Next(&gate, &outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+    // A gate without the counter: the copy counts as unmarked.
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    auto blind = Gate(/*open=*/true);
+    blind.held_generation = nullptr;
+    BOOST_CHECK_EQUAL(Next(&blind, &outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+
+    // The control: marked in the generation now, it is overtaken -- also through a gate made before the poll.
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_HELD_COPY);
+    const auto made = Gate(/*open=*/true);
+    BOOST_CHECK_EQUAL(Next(&made, &outcome), NetMsgType::TX);
+    BOOST_CHECK(outcome.overtook && outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::POSEREPORT);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_mark_counts_only_on_a_chain_that_reaches_its_epoch, QueueSetup)
+{
+    NetMessagePollOutcome outcome;
+    // A copy of a report of epoch 11, the chain in epoch 10: the copy counts as unmarked.
+    PushHeldCopy(3, 11);
+    Push(NetMsgType::TX);
+    chain_epoch = 10;
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK(!outcome.head_copy);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+    // A gate without the chain's epoch: the copy counts as unmarked.
+    PushHeldCopy(3, 10);
+    Push(NetMsgType::TX);
+    auto none = Gate(/*open=*/true);
+    none.held_epoch_max = -1;
+    BOOST_CHECK_EQUAL(Next(&none, &outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+
+    // The control: the chain in epoch 11, and in epoch 12: the copy is overtaken.
+    for (const int64_t epoch : {11, 12}) {
+        PushHeldCopy(3, 11);
+        Push(NetMsgType::TX);
+        chain_epoch = epoch;
+        BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::TX);
+        BOOST_CHECK(outcome.overtook && outcome.head_copy);
+        BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::POSEREPORT);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(a_held_copy_or_a_message_queued_after_the_gate_was_made_goes_in_order, QueueSetup)
+{
+    NetMessagePollOutcome outcome;
+    // The copy itself queued after the gate was made, with nothing else queued: stale, and taken.
+    const auto early = Gate(/*open=*/true);
+    PushHeldCopy();
+    BOOST_CHECK_EQUAL(Next(&early, &outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(outcome.stale);
+    BOOST_CHECK(outcome.head_copy);
+    BOOST_CHECK(!outcome.gate_held);
+    // The control: the same copy queued before the gate is made is taken as well, and is not stale.
+    PushHeldCopy();
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.stale);
+    BOOST_CHECK(outcome.head_copy);
+    BOOST_CHECK(!outcome.gate_held);
+
+    // The message behind it queued after the gate was made.
+    PushHeldCopy();
+    const auto gate = Gate(/*open=*/true);
+    Push(NetMsgType::TX);
+    BOOST_CHECK_EQUAL(Next(&gate, &outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(outcome.stale);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+    // The control: both queued before the gate is made.
+    PushHeldCopy();
+    Push(NetMsgType::TX);
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::TX);
+    BOOST_CHECK(outcome.overtook && !outcome.stale);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::POSEREPORT);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_held_copy_comes_to_a_decision_only_with_a_later_message_that_may_overtake_it, QueueSetup)
+{
+    // Alone: nothing to give way to.
+    PushHeldCopy();
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_NO_WAIT);
+    // With a later message behind it, at any age.
+    Push(NetMsgType::TX);
+    Advance(10s);
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_HELD_COPY);
+    // Its verdict set to ALWAYS by the test: still.
+    BOOST_CHECK_EQUAL(int{node->ClassifyMainHead(node->QueueWatermark(), DSLOvertakePolicy)}, int{NetMessagePollGate::ALWAYS});
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_HELD_COPY);
+    // Not in another generation, nor without one.
+    const std::atomic<uint64_t> other_generation{held_gen.load() + 1};
+    BOOST_CHECK_EQUAL(node->HeadReportMayWait(5s, &other_generation), HEAD_NO_WAIT);
+    BOOST_CHECK_EQUAL(node->HeadReportMayWait(5s), HEAD_NO_WAIT);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::POSEREPORT);
+    // Behind an older message: that one goes first anyway.
+    Push(NetMsgType::TX);
+    PushHeldCopy();
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_NO_WAIT);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::TX);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::POSEREPORT);
+    // A copy with a ping behind it, the ping's verdict set to NEVER by the test: the copy goes first.
+    PushHeldCopy();
+    Push(NetMsgType::PING, {1, 2, 3, 4, 5, 6, 7, 8});
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_HELD_COPY); // no verdict yet
+    BOOST_CHECK_EQUAL(int{node->ClassifyMainHead(node->QueueWatermark(), DSLOvertakePolicy)}, int{NetMessagePollGate::NEVER});
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_NO_WAIT);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::POSEREPORT);
+    BOOST_CHECK_EQUAL(NextOpen(), NetMsgType::PING);
+    // The control: a young unverified report, as before.
+    PushReport(NetMessagePrep::PENDING);
+    Push(NetMsgType::TX);
+    BOOST_CHECK_EQUAL(MayWait(), HEAD_UNVERIFIED);
+}
+
+BOOST_FIXTURE_TEST_CASE(only_the_reports_named_are_marked_and_a_report_with_a_job_stays_unmarked, QueueSetup)
+{
+    // Four reports in one batch, the first and the third named as copies.
+    for (unsigned char b : {0x41, 0x42, 0x43, 0x44}) Push(NetMsgType::POSEREPORT, std::vector<unsigned char>(3, b));
+    const auto batch = node->PeekUnscannedReports(16, 3);
+    BOOST_REQUIRE_EQUAL(batch.items.size(), 4U);
+    node->MarkReportsScanned(4, {}, {{batch.items[0].seq, 7, 10}, {batch.items[2].seq, 9, 11}});
+    const auto marks = node->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 4U);
+    const std::vector<std::pair<uint64_t, uint32_t>> expected{{7, 10}, {0, 0}, {9, 11}, {0, 0}};
+    for (size_t i = 0; i < 4; ++i) {
+        BOOST_CHECK_EQUAL(marks[i].seq, batch.items[i].seq);
+        BOOST_CHECK_EQUAL(marks[i].generation, expected[i].first);
+        BOOST_CHECK_EQUAL(marks[i].epoch, expected[i].second);
+    }
+    while (!NextOpen().empty()) {}
+    // A report named as a copy and given a finished job as well: unmarked, and it comes before the TX.
+    Push(NetMsgType::POSEREPORT, std::vector<unsigned char>(3, 0x45));
+    const auto one = node->PeekUnscannedReports(16, 3);
+    BOOST_REQUIRE_EQUAL(one.items.size(), 1U);
+    auto job = std::make_shared<NetMessagePrep>();
+    job->state = NetMessagePrep::DONE;
+    node->MarkReportsScanned(1, {{one.items[0].seq, job}}, {{one.items[0].seq, held_gen.load(), COPY_EPOCH}});
+    BOOST_CHECK_EQUAL(node->HeldCopyMarksForTest().at(0).generation, 0U);
+    Push(NetMsgType::TX);
+    NetMessagePollOutcome outcome;
+    BOOST_CHECK_EQUAL(NextOpen(&outcome), NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.head_copy);
+    BOOST_CHECK(!outcome.overtook);
+}
+
+namespace {
+//! A test's action, run once through the gate test hook (SetDSLGateTestHookForTest).
+std::function<void()> g_at_gate_look;
+void RunAtGateLook(int step, uint32_t*)
+{
+    if (step != 1 || !g_at_gate_look) return;
+    const auto action = std::exchange(g_at_gate_look, nullptr);
+    action();
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(in_the_window_a_transaction_inventory_goes_ahead_of_a_copy_of_a_held_report, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0)); // the report held, from another peer
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    const auto send = [&](CNode& to) {
+        LOCK(NetEventsInterface::g_msgproc_mutex);
+        peerman->SendMessages(&to);
+    };
+    const auto requested = [&] { return WITH_LOCK(cs_main, return peerman->GetRequestedObjectCount(peer_b->GetId())); };
+    // Position 18, the window open (this node is no masternode).
+    MineTo(ACTIVATION_HEIGHT + 18);
+    Observe();
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    QueuePing(*peer_b); // behind the inventory: the logged watermark is the ping's number, not the inventory's
+    // Long past the age an unverified report may be overtaken at.
+    SetQueueClockMockForTest(now + 10s);
+    BOOST_REQUIRE_EQUAL(requested(), 0U);
+    {
+        // The copy, the inventory and the ping are numbered next in this connection's queue. One more ping is queued
+        // through the gate test hook: the logged watermark does not cover it.
+        const uint64_t before{peer_b->QueueWatermark() - 3};
+        g_at_gate_look = [&] { QueuePing(*peer_b); };
+        SetDSLGateTestHookForTest(RunAtGateLook);
+        struct Guard {
+            ~Guard()
+            {
+                SetDSLGateTestHookForTest(nullptr);
+                g_at_gate_look = nullptr;
+            }
+        } guard;
+        ASSERT_DEBUG_LOG(strprintf("DSL gate -- inv overtook report seq=%d job=copy, peer=%d msg_seq=%d watermark=%d\n",
+                                   before + 1, peer_b->GetId(), before + 2, before + 3));
+        Process(*peer_b);
+        BOOST_CHECK(!g_at_gate_look);
+        BOOST_CHECK_EQUAL(peer_b->QueueWatermark(), before + 4);
+    }
+    Poll();
+    // The copy marked; the inventory went ahead of it, and its transaction is requested; the copy is still queued.
+    BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 0U);
+    BOOST_CHECK_EQUAL(requested(), 1U);
+    BOOST_CHECK_EQUAL(peer_b->HeldCopyMarksForTest().size(), 1U);
+    // A send turn in between.
+    send(*peer_b);
+    Process(*peer_b);
+    Poll();
+    // Then the copy, refused as any copy of a held report is.
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DECODE_REPORT], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    BOOST_CHECK(peer_b->HeldCopyMarksForTest().empty());
+    BOOST_CHECK_EQUAL(Score(*peer_b), 0);
+    Process(*peer_b); // the ping
+    Process(*peer_b); // the ping queued through the hook
+
+    // Messages that may not go ahead of a held copy, in the same window: a ping, a pong. The copy goes first.
+    for (const auto& type : {NetMsgType::PING, NetMsgType::PONG}) {
+        Observe();
+        Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Queue(*peer_b, type, {1, 2, 3, 4, 5, 6, 7, 8});
+        Process(*peer_b);
+        Poll();
+        BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+        BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+        BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+        send(*peer_b);
+        Process(*peer_b);
+    }
+
+    // The control: position 20, the window shut. The copy goes first.
+    MineTo(ACTIVATION_HEIGHT + 20);
+    Observe();
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+    Process(*peer_b);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_mark_does_not_count_on_a_chain_gone_back_below_its_epoch_before_the_store_did, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0)); // a report of this epoch held
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    // The control's copy, of this epoch, marked in this epoch, the inventory behind it.
+    QueuePing(*peer_b); // taken first; the copy behind it is marked
+    Queue(*peer_b, NetMsgType::POSEREPORT, Wire(Report(keys.at(0).first, keys.at(0).second)));
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Observe();
+    Process(*peer_b);
+    Poll();
+    BOOST_REQUIRE_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    // The next epoch, and a report of it held; its copy marked on the other peer, the inventory behind it.
+    const CBlockIndex* next = AdvanceToNextEpoch();
+    const auto newer = AssignedAt(next);
+    const auto newer_report = Report(newer.at(0).first, newer.at(0).second, dsl::ServiceStatus::ONLINE, next);
+    Queue(*peer_a, newer_report);
+    Process(*peer_a);
+    BOOST_REQUIRE(dslman->Store().HaveReport(EPOCH + 1, newer.at(0).first, newer.at(0).second));
+    peerman->SetDSLTokensForTest(peer_a->GetId(), 1000.0);
+    QueuePing(*peer_a);
+    Queue(*peer_a, newer_report);
+    Queue(*peer_a, NetMsgType::INV, Inventory({MSG_TX}));
+    Observe();
+    Process(*peer_a);
+    Poll();
+    BOOST_REQUIRE_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    const auto marks_a = peer_a->HeldCopyMarksForTest();
+    const auto marks_b = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks_a.size(), 1U);
+    BOOST_REQUIRE_EQUAL(marks_b.size(), 1U);
+    BOOST_REQUIRE_EQUAL(marks_a[0].epoch, EPOCH + 1);
+    BOOST_REQUIRE_EQUAL(marks_b[0].epoch, EPOCH);
+    const uint64_t generation{dslman->Store().Generation()};
+    BOOST_REQUIRE_EQUAL(marks_a[0].generation, generation);
+    BOOST_REQUIRE_EQUAL(marks_b[0].generation, generation);
+    {
+        // Back to position 18 of the earlier epoch, the store still in the next epoch and in the same generation.
+        QueueBlocker blocker;
+        const CBlockIndex* cut = WITH_LOCK(cs_main, return m_node.chainman->ActiveChain()[ACTIVATION_HEIGHT + 19]);
+        BlockValidationState state;
+        BOOST_REQUIRE(m_node.chainman->ActiveChainstate().InvalidateBlock(state, const_cast<CBlockIndex*>(cut)));
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height()), ACTIVATION_HEIGHT + 18);
+        BOOST_REQUIRE_EQUAL(dslman->Store().Generation(), generation);
+        BOOST_REQUIRE_EQUAL(dslman->CurrentEpoch(), EPOCH + 1);
+        // The next epoch's copy goes first, as an unmarked report: its epoch's base is not on the chain.
+        Observe();
+        Process(*peer_a);
+        Poll();
+        BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+        BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 0U);
+        BOOST_CHECK_EQUAL(tally[PerfMetric::DECODE_REPORT], 1U);
+        BOOST_CHECK(peer_a->HeldCopyMarksForTest().empty());
+        // The control, in the same state: this epoch's copy is overtaken.
+        Observe();
+        Process(*peer_b);
+        Poll();
+        BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+        BOOST_CHECK_EQUAL(peer_b->HeldCopyMarksForTest().size(), 1U);
+        blocker.Release();
+    }
+    SyncWithValidationInterfaceQueue();
+}
+
+namespace {
+//! The gate test hook step (SetDSLGateTestHookForTest) at which the next test lowers the chain's epoch by one;
+//! 0, none.
+std::atomic<int> g_lower_epoch_at{0};
+//! How many times the test lowered it.
+std::atomic<int> g_lowered{0};
+void LowerEpochAt(int step, uint32_t* epoch)
+{
+    if (epoch == nullptr || step != g_lower_epoch_at.load()) return;
+    --*epoch;
+    ++g_lowered;
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(the_chain_at_the_decision_decides_for_the_epoch_of_a_held_copy, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    SetDSLGateTestHookForTest(LowerEpochAt);
+    struct Guard {
+        ~Guard()
+        {
+            SetDSLGateTestHookForTest(nullptr);
+            g_lower_epoch_at = 0;
+        }
+    } guard;
+    // The copy marked (a ping first), then the inventory's turn with the chain's epoch lowered by one at hook step
+    // `step`: whether the inventory went ahead. The window stays open; the store stays in the mark's generation.
+    const auto overtook_with_lower = [&](int step) -> uint64_t {
+        g_lower_epoch_at = 0;
+        QueuePing(*peer_b);
+        Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+        Process(*peer_b);
+        const auto marks = peer_b->HeldCopyMarksForTest();
+        BOOST_REQUIRE_EQUAL(marks.size(), 1U);
+        BOOST_REQUIRE_EQUAL(marks[0].epoch, EPOCH);
+        const uint64_t generation{dslman->Store().Generation()};
+        BOOST_REQUIRE_EQUAL(marks[0].generation, generation);
+        g_lowered = 0;
+        g_lower_epoch_at = step;
+        Observe();
+        Process(*peer_b);
+        Poll();
+        g_lower_epoch_at = 0;
+        BOOST_CHECK_EQUAL(g_lowered.load() > 0, step != 0);
+        BOOST_REQUIRE_EQUAL(dslman->Store().Generation(), generation);
+        Process(*peer_b);
+        return tally[PerfMetric::MSG_OVERTOOK];
+    };
+    // Lowered at step 1: the inventory goes ahead.
+    BOOST_CHECK_EQUAL(overtook_with_lower(1), 1U);
+    // Lowered at step 2: the copy goes first.
+    BOOST_CHECK_EQUAL(overtook_with_lower(2), 0U);
+    // The control: not lowered.
+    BOOST_CHECK_EQUAL(overtook_with_lower(0), 1U);
+}
+
+namespace {
+//! What the store test hook (SetStoreQueryTestHookForTest) records, and a test's action run once through it.
+std::array<std::atomic<int>, 3> g_store_queries{};
+Mutex g_query_order_mutex;
+std::vector<dsl::StoreQuery> g_query_order GUARDED_BY(g_query_order_mutex);
+std::function<void()> g_after_identical;
+void CountStoreQuery(dsl::StoreQuery query)
+{
+    ++g_store_queries[static_cast<size_t>(query)];
+    WITH_LOCK(g_query_order_mutex, g_query_order.push_back(query));
+    if (query == dsl::StoreQuery::HAVE_IDENTICAL && g_after_identical) std::exchange(g_after_identical, nullptr)();
+}
+int Asked(dsl::StoreQuery query) { return g_store_queries[static_cast<size_t>(query)].load(); }
+void ResetAsked()
+{
+    for (auto& count : g_store_queries) count = 0;
+    WITH_LOCK(g_query_order_mutex, g_query_order.clear());
+}
+std::vector<dsl::StoreQuery> AskedInOrder() { return WITH_LOCK(g_query_order_mutex, return g_query_order); }
+//! A count kept through the policy test hook (SetDSLOvertakePolicyForTest).
+std::atomic<int> g_classified{0};
+int8_t CountingPolicy(const CNetMessage& msg)
+{
+    ++g_classified;
+    return DSLOvertakePolicy(msg);
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(a_mark_keeps_the_generation_the_copy_was_found_held_in, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    dsl::CServiceReportStore& store{dslman->Store()};
+    dsl::SetStoreQueryTestHookForTest(CountStoreQuery);
+    struct Guard {
+        ~Guard()
+        {
+            dsl::SetStoreQueryTestHookForTest(nullptr);
+            g_after_identical = nullptr;
+        }
+    } guard;
+    const auto queue_and_scan = [&] {
+        QueuePing(*peer_b); // taken first; the copy behind it is marked
+        Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+        Observe();
+        Process(*peer_b);
+    };
+    // The control: the store stays. The mark has the generation now; the inventory goes ahead.
+    queue_and_scan();
+    auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 1U);
+    BOOST_CHECK_EQUAL(marks[0].generation, store.Generation());
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    Process(*peer_b);
+    // The store moved on through the store test hook, the report kept: the mark keeps the earlier generation, and the
+    // copy goes first, refused as a copy.
+    uint64_t answered{store.Generation()};
+    g_after_identical = [&] { store.DropEpoch(EPOCH + 2); };
+    queue_and_scan();
+    BOOST_REQUIRE(!g_after_identical); // it ran
+    marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 1U);
+    BOOST_CHECK_EQUAL(marks[0].generation, answered);
+    BOOST_CHECK_NE(store.Generation(), answered);
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+    Process(*peer_b);
+    // The same with the report itself forgotten, its base still on the chain: the copy goes first, is taken as a new
+    // report, and the store holds it again.
+    answered = store.Generation();
+    g_after_identical = [&] { store.DropEpoch(EPOCH); };
+    queue_and_scan();
+    BOOST_REQUIRE(!g_after_identical);
+    BOOST_REQUIRE(!store.HaveReport(EPOCH, keys.at(0).first, keys.at(0).second));
+    marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 1U);
+    BOOST_CHECK_EQUAL(marks[0].generation, answered);
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DECODE_REPORT], 1U);
+    BOOST_CHECK(store.HaveReport(EPOCH, keys.at(0).first, keys.at(0).second));
+    Process(*peer_b);
+}
+
+BOOST_FIXTURE_TEST_CASE(copies_are_marked_in_queue_order_and_a_getdata_waits_behind_each, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    // The same target and sentinel in other bytes: not a copy, though held by key (the control).
+    const auto other_bytes = Report(keys.at(0).first, keys.at(0).second, dsl::ServiceStatus::MISSED);
+    MineTo(ACTIVATION_HEIGHT + 18);
+    dsl::SetStoreQueryTestHookForTest(CountStoreQuery);
+    SetDSLOvertakePolicyForTest(CountingPolicy);
+    struct Guard {
+        ~Guard()
+        {
+            dsl::SetStoreQueryTestHookForTest(nullptr);
+            SetDSLOvertakePolicyForTest(nullptr);
+        }
+    } guard;
+    // A ping, two copies of the held report, the report in other bytes and a GETDATA, which does not go ahead of a copy.
+    QueuePing(*peer_b);
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, other_bytes);
+    Queue(*peer_b, NetMsgType::GETDATA, Inventory({MSG_TX}));
+    ResetAsked();
+    g_classified = 0;
+    // The first call takes the ping; both copies are marked, in queue order, with the generation and the epoch; the
+    // report in other bytes is not.
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::EPOCH_IN_WINDOW), 3);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_IDENTICAL), 3);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_REPORT), 1);
+    {
+        using Q = dsl::StoreQuery;
+        const std::vector<Q> expected{Q::EPOCH_IN_WINDOW, Q::HAVE_IDENTICAL, Q::EPOCH_IN_WINDOW, Q::HAVE_IDENTICAL,
+                                      Q::EPOCH_IN_WINDOW, Q::HAVE_IDENTICAL, Q::HAVE_REPORT};
+        const auto order = AskedInOrder();
+        BOOST_CHECK(order == expected);
+    }
+    BOOST_CHECK_EQUAL(g_classified.load(), 0); // the ping arrived first
+    const auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 3U);
+    BOOST_CHECK_LT(marks[0].seq, marks[1].seq);
+    for (size_t i = 0; i < 2; ++i) {
+        BOOST_CHECK_EQUAL(marks[i].generation, dslman->Store().Generation());
+        BOOST_CHECK_EQUAL(marks[i].epoch, EPOCH);
+    }
+    BOOST_CHECK_EQUAL(marks[2].generation, 0U);
+    BOOST_CHECK(peer_b->PeekUnscannedReports(16, 0, nullptr).items.empty());
+    // The second call takes the first copy; the GETDATA behind it does not go ahead.
+    ResetAsked();
+    const int classified_before{g_classified.load()};
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_IDENTICAL), 1);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::EPOCH_IN_WINDOW), 0);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_REPORT), 0);
+    BOOST_CHECK_EQUAL(g_classified.load(), classified_before + 1);
+    BOOST_CHECK_EQUAL(peer_b->HeldCopyMarksForTest().size(), 2U);
+    // The third call takes the second copy; the GETDATA behind it does not go ahead either.
+    ResetAsked();
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_IDENTICAL), 1);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::EPOCH_IN_WINDOW), 0);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_REPORT), 0);
+    BOOST_CHECK_EQUAL(g_classified.load(), classified_before + 1);
+    BOOST_CHECK_EQUAL(peer_b->HeldCopyMarksForTest().size(), 1U);
+    Process(*peer_b); // the report in other bytes
+    Process(*peer_b); // the GETDATA
+    BOOST_CHECK_EQUAL(g_classified.load(), classified_before + 1);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_scan_call_goes_on_where_the_last_one_stopped, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    dsl::SetStoreQueryTestHookForTest(CountStoreQuery);
+    struct Guard {
+        ~Guard() { dsl::SetStoreQueryTestHookForTest(nullptr); }
+    } guard;
+    QueuePing(*peer_b);
+    for (int i = 0; i < 17; ++i) Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    ResetAsked();
+    // The first call takes the ping; the copies from the front of the queue are marked, all but the last.
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::EPOCH_IN_WINDOW), 16);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_IDENTICAL), 16);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_REPORT), 0);
+    const auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 17U);
+    for (size_t i = 0; i < 16; ++i) BOOST_CHECK_NE(marks[i].generation, 0U);
+    BOOST_CHECK_EQUAL(marks[16].generation, 0U);
+    const auto unscanned = peer_b->PeekUnscannedReports(16, 0, nullptr);
+    BOOST_REQUIRE_EQUAL(unscanned.items.size(), 1U);
+    BOOST_CHECK_EQUAL(unscanned.items[0].seq, marks[16].seq);
+    // The second call: the last copy is marked as well, and the first copy is taken.
+    ResetAsked();
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::EPOCH_IN_WINDOW), 1);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_IDENTICAL), 2);
+    BOOST_CHECK_EQUAL(Asked(dsl::StoreQuery::HAVE_REPORT), 0);
+    const auto rest = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(rest.size(), 16U);
+    for (const auto& mark : rest) BOOST_CHECK_NE(mark.generation, 0U);
+    BOOST_CHECK(peer_b->PeekUnscannedReports(16, 0, nullptr).items.empty());
+    for (int i = 0; i < 16; ++i) Process(*peer_b);
+}
+
+BOOST_FIXTURE_TEST_CASE(copies_behind_a_ping_compared_with_a_ping_alone, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    // What the test counter counts in a turn that takes a ping with `copies` copies behind it; then the copies are
+    // taken.
+    dsl::CountPerfLockHoldsForTest(true);
+    struct Guard {
+        ~Guard() { dsl::CountPerfLockHoldsForTest(false); }
+    } guard;
+    const auto taken_with = [&](int copies) -> uint64_t {
+        QueuePing(*peer_b);
+        for (int i = 0; i < copies; ++i) Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Observe();
+        const uint64_t before{dsl::PerfLockHoldsForTest()};
+        Process(*peer_b);
+        const uint64_t taken{dsl::PerfLockHoldsForTest() - before};
+        Poll();
+        BOOST_REQUIRE_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], static_cast<uint64_t>(copies));
+        BOOST_REQUIRE_EQUAL(tally[PerfMetric::PREVERIFY_EXCLUDED], static_cast<uint64_t>(copies));
+        for (int i = 0; i < copies; ++i) Process(*peer_b);
+        return taken;
+    };
+    taken_with(2); // a warm-up turn, left out of the comparison
+    const uint64_t none{taken_with(0)};
+    const uint64_t two{taken_with(2)};
+    const uint64_t three{taken_with(3)};
+    // A turn with no copy behind the ping.
+    BOOST_CHECK_EQUAL(none, 0U);
+    // Two and three copies behind the ping, against none.
+    BOOST_CHECK_EQUAL(two - none, 2U);
+    BOOST_CHECK_EQUAL(three - none, 3U);
+}
+
+namespace {
+//! A hold of the store's lock on another thread, until the test lets it go (CServiceReportStore::IfAbsent).
+struct StoreLockHeld {
+    std::promise<void> taken;
+    std::promise<void> release;
+    std::future<bool> holder;
+    StoreLockHeld(const dsl::CServiceReportStore& store, uint32_t epoch, const uint256& absent)
+    {
+        auto released = release.get_future().share();
+        auto locked = taken.get_future();
+        holder = std::async(std::launch::async, [this, &store, epoch, absent, released] {
+            return store.IfAbsent(epoch, absent, absent, [&] {
+                taken.set_value();
+                released.wait();
+            });
+        });
+        const auto deadline{std::chrono::steady_clock::now() + 30s};
+        while (locked.wait_for(10ms) != std::future_status::ready) {
+            if (holder.wait_for(0s) == std::future_status::ready) {
+                holder.get(); // the holder's exception, if it threw
+                throw std::runtime_error("IfAbsent returned before its callback held the store's lock");
+            }
+            if (std::chrono::steady_clock::now() > deadline) {
+                release.set_value(); // a callback that still starts returns at once
+                throw std::runtime_error("the store's lock was not taken within 30 s");
+            }
+        }
+    }
+    void Release() { release.set_value(); }
+    ~StoreLockHeld()
+    {
+        try {
+            release.set_value();
+        } catch (const std::future_error&) {
+        }
+        holder.wait();
+    }
+};
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(a_held_copy_s_decision_does_not_wait_for_the_store, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    dsl::CServiceReportStore& store{dslman->Store()};
+    QueuePing(*peer_b); // taken first; the copy behind it is marked
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Process(*peer_b);
+    BOOST_REQUIRE_EQUAL(peer_b->HeldCopyMarksForTest().size(), 1U);
+    // A gate made and open with the store's own counter.
+    NetMessagePollGate gate;
+    gate.watermark = peer_b->QueueWatermark();
+    gate.window_open = true;
+    gate.classify = DSLOvertakePolicy;
+    gate.held_generation = &store.GenerationCounter();
+    gate.held_epoch_max = EPOCH;
+    // With the store's lock held by the test on another thread, the poll returns: the inventory goes ahead.
+    StoreLockHeld lock{store, EPOCH, uint256::ONE};
+    auto polled = std::async(std::launch::async, [&] {
+        NetMessagePollOutcome outcome;
+        auto taken = peer_b->PollMessage(&gate, &outcome);
+        return std::make_pair(taken ? taken->first.m_type : std::string{}, outcome.overtook && outcome.head_copy);
+    });
+    const bool decided_meanwhile{polled.wait_for(30s) == std::future_status::ready};
+    lock.Release();
+    BOOST_REQUIRE(decided_meanwhile);
+    const auto [type, overtook] = polled.get();
+    BOOST_CHECK_EQUAL(type, NetMsgType::INV);
+    BOOST_CHECK(overtook);
+    Process(*peer_b);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_mark_made_before_the_base_changed_does_not_count_in_the_window_reopened, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    Observe();
+    QueuePing(*peer_b); // taken first: the copy is marked and stays queued, the inventory behind it
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Process(*peer_b);
+    Poll();
+    BOOST_REQUIRE_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    const auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 1U);
+    BOOST_REQUIRE_NE(marks[0].generation, 0U);
+    // The base replaced; back to position 18 on the new base, the window open again, the store in another
+    // generation.
+    SwitchBase();
+    MineTo(ACTIVATION_HEIGHT + 18);
+    BOOST_REQUIRE_NE(dslman->Store().Generation(), marks[0].generation);
+    Observe();
+    Process(*peer_b);
+    Poll();
+    // The old mark counts for nothing: the copy goes first.
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    BOOST_CHECK(peer_b->HeldCopyMarksForTest().empty());
+    Process(*peer_b);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_mark_made_in_the_generation_now_counts_after_a_turn, PreverifySetup)
+{
+    // The control of the case above: the same, without the base replaced.
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    Observe();
+    QueuePing(*peer_b);
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Process(*peer_b);
+    Poll();
+    BOOST_REQUIRE_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    BOOST_CHECK_EQUAL(peer_b->HeldCopyMarksForTest().size(), 1U);
+    Process(*peer_b);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_mark_counts_only_while_the_store_stays_in_the_mark_s_generation, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    dsl::CServiceReportStore& store{dslman->Store()};
+    // A ping (taken first), the copy and a transaction inventory behind it.
+    const auto queue_and_scan = [&] {
+        QueuePing(*peer_b);
+        Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+        Observe();
+        Process(*peer_b);
+        Poll();
+        BOOST_REQUIRE_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    };
+    // The store changed by the test once the copy is marked: whether the inventory went ahead. Then the rest.
+    const auto overtook_after = [&](const std::function<void()>& change) -> uint64_t {
+        queue_and_scan();
+        change();
+        Process(*peer_b);
+        Poll();
+        const uint64_t overtook{tally[PerfMetric::MSG_OVERTOOK]};
+        Process(*peer_b);
+        BOOST_CHECK(peer_b->HeldCopyMarksForTest().empty());
+        return overtook;
+    };
+    // The control: a move forward that keeps the report.
+    BOOST_CHECK_EQUAL(overtook_after([&] { store.SetCurrentEpoch(EPOCH + 1); }), 1U);
+    // A move back.
+    BOOST_CHECK_EQUAL(overtook_after([&] { store.SetCurrentEpoch(EPOCH); }), 0U);
+    // A dropped epoch, even one that held nothing.
+    BOOST_CHECK_EQUAL(overtook_after([&] { store.DropEpoch(EPOCH + 1); }), 0U);
+
+    // A gate made and open with the store's own counter, then the poll.
+    const auto made_gate = [&] {
+        NetMessagePollGate gate;
+        gate.watermark = peer_b->QueueWatermark();
+        gate.window_open = true;
+        gate.classify = DSLOvertakePolicy;
+        gate.held_generation = &store.GenerationCounter();
+        gate.held_epoch_max = EPOCH;
+        return gate;
+    };
+    // The control: nothing changes before the poll -- the inventory goes ahead.
+    queue_and_scan();
+    auto gate = made_gate();
+    NetMessagePollOutcome outcome;
+    auto polled = peer_b->PollMessage(&gate, &outcome);
+    BOOST_REQUIRE(polled);
+    BOOST_CHECK_EQUAL(polled->first.m_type, NetMsgType::INV);
+    BOOST_CHECK(outcome.overtook && outcome.head_copy);
+    BOOST_REQUIRE(peer_b->PollMessage(&gate, &outcome));
+    // The store moves on just before the poll: the copy goes first.
+    queue_and_scan();
+    gate = made_gate();
+    store.DropEpoch(EPOCH + 2);
+    polled = peer_b->PollMessage(&gate, &outcome);
+    BOOST_REQUIRE(polled);
+    BOOST_CHECK_EQUAL(polled->first.m_type, NetMsgType::POSEREPORT);
+    BOOST_CHECK(!outcome.overtook);
+    BOOST_CHECK(!outcome.head_copy);
+    polled = peer_b->PollMessage(&gate, &outcome);
+    BOOST_REQUIRE(polled);
+    BOOST_CHECK_EQUAL(polled->first.m_type, NetMsgType::INV);
+
+    // A move forward that ages the report out: last, as the report is gone then.
+    BOOST_CHECK_EQUAL(overtook_after([&] { store.SetCurrentEpoch(EPOCH + 8); }), 0U);
+    BOOST_CHECK(!store.HaveReport(EPOCH, keys.at(0).first, keys.at(0).second));
+}
+
+namespace {
+//! A transaction message's payload: one spend of an outpoint no one has.
+std::vector<unsigned char> TxPayload()
+{
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{uint256::ONE, 0});
+    tx.vout.emplace_back(1 * COIN, CScript{} << OP_TRUE);
+    CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+    stream << CTransaction{tx};
+    return {UCharCast(stream.data()), UCharCast(stream.data()) + stream.size()};
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(before_its_own_observation_a_masternode_takes_a_held_copy_in_order, PreverifyActiveSetup)
+{
+    const uint256 me{protx.at(0)};
+    std::vector<std::pair<uint256, uint256>> others;
+    for (const auto& key : Assigned()) {
+        if (key.second != me && others.empty()) others.push_back(key);
+    }
+    BOOST_REQUIRE_EQUAL(others.size(), 1U);
+    Prime(*peer_a, others.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(others.at(0).first, others.at(0).second));
+    const auto queue_copy = [&] {
+        QueuePing(*peer_b); // taken first; the copy behind it is marked
+        Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Queue(*peer_b, NetMsgType::TX, TxPayload());
+        Process(*peer_b);
+    };
+    MineTo(ACTIVATION_HEIGHT + 17);
+    // Position 18, the node's own observation held back by the test (SetDSLEmitTestHookForTest).
+    StopPoint& tick = StopPoint::Of<5>();
+    tick.Reset();
+    SetDSLEmitTestHookForTest([] { StopPoint::Of<5>().Stop(); });
+    struct Guard {
+        ~Guard()
+        {
+            SetDSLEmitTestHookForTest(nullptr);
+            StopPoint::Of<5>().Done();
+        }
+    };
+    {
+        const Guard guard;
+        MineBlock(m_node, CScript{} << OP_TRUE);
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height()), ACTIVATION_HEIGHT + 18);
+        BOOST_REQUIRE(tick.WaitReached(60s));
+        // A marked copy with a transaction behind it, the own observation held back: arrival order.
+        Observe();
+        queue_copy();
+        Process(*peer_b);
+        Poll();
+        BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+        BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+        BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+        Process(*peer_b);
+        tick.Release();
+    }
+    SyncWithValidationInterfaceQueue();
+    // The control: the own observation let go, the window open: the same is overtaken.
+    Observe();
+    queue_copy();
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    Process(*peer_b);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_window_that_shuts_during_the_decision_keeps_a_held_copy_first, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 19); // the window's last block: open, this node is no masternode
+    std::future<void> mined;
+    bool connected_meanwhile{false};
+    SetDSLOvertakePolicyForTest(dsl_preverify_peerman_tests::PolicyWithAStep);
+    // Whatever happens below, the policy is given back.
+    struct Guard {
+        ~Guard()
+        {
+            SetDSLOvertakePolicyForTest(nullptr);
+            dsl_preverify_peerman_tests::g_during_classification = nullptr;
+        }
+    } guard;
+    const auto queue_and_scan = [&] {
+        QueuePing(*peer_b);
+        Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Queue(*peer_b, NetMsgType::TX, TxPayload());
+        Process(*peer_b);
+    };
+    // The control: nothing done through the policy test hook -- the transaction goes ahead.
+    queue_and_scan();
+    Observe();
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    Process(*peer_b);
+    // Through the policy test hook, position 20 connected on another thread: the window shuts.
+    queue_and_scan();
+    dsl_preverify_peerman_tests::g_during_classification = [&] {
+        mined = std::async(std::launch::async, [&] { MineBlock(m_node, CScript{} << OP_TRUE); });
+        connected_meanwhile = mined.wait_for(30s) == std::future_status::ready;
+    };
+    Observe();
+    Process(*peer_b);
+    dsl_preverify_peerman_tests::g_during_classification = nullptr;
+    if (mined.valid()) mined.wait();
+    BOOST_REQUIRE(connected_meanwhile);
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height()), ACTIVATION_HEIGHT + 20);
+    Poll();
+    // The window shut meanwhile: the copy went first.
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+    Process(*peer_b);
+    SyncWithValidationInterfaceQueue();
+}
+
+BOOST_FIXTURE_TEST_CASE(a_stale_height_errs_only_towards_the_order_of_arrival, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    // The copy marked (a ping first), then the chain height set by the test (SetDSLChainHeightForTest), then the next
+    // call.
+    const auto decide_at = [&](int height) {
+        QueuePing(*peer_b);
+        Queue(*peer_b, NetMsgType::POSEREPORT, held);
+        Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+        Process(*peer_b);
+        peerman->SetDSLChainHeightForTest(height);
+        Observe();
+        Process(*peer_b);
+        Poll();
+        Process(*peer_b);
+    };
+    MineTo(ACTIVATION_HEIGHT + 18);
+    // The chain at position 18, the height set says 20: arrival order.
+    decide_at(ACTIVATION_HEIGHT + 20);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::GATE_SNAPSHOT], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    // The control: the height right, the inventory goes ahead.
+    decide_at(ACTIVATION_HEIGHT + 18);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::GATE_SNAPSHOT], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    // A young unverified report at the head instead of a copy, the height set saying 20: the order is today's, and the
+    // inventory goes ahead of the report.
+    peerman->SetDSLChainHeightForTest(ACTIVATION_HEIGHT + 20);
+    Queue(*peer_b, Report(keys.at(2).first, keys.at(2).second));
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Observe();
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::GATE_SNAPSHOT], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 1U);
+    RunJobs();
+    Process(*peer_b);
+    peerman->SetDSLChainHeightForTest(ACTIVATION_HEIGHT + 18);
+    MineTo(ACTIVATION_HEIGHT + 20);
+    // The chain at position 20, the height set says 18: the window shut; arrival order.
+    decide_at(ACTIVATION_HEIGHT + 18);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::GATE_SNAPSHOT], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    // The control: the height right; arrival order.
+    decide_at(ACTIVATION_HEIGHT + 20);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::GATE_SNAPSHOT], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+}
+
+BOOST_FIXTURE_TEST_CASE(the_scan_marks_only_a_copy_of_a_held_report_by_its_sequence, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    // The same target and sentinel in other bytes (another status); a copy of the held report; a report not held.
+    const auto other_bytes = Report(keys.at(0).first, keys.at(0).second, dsl::ServiceStatus::MISSED);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    const auto fresh = Report(keys.at(2).first, keys.at(2).second);
+    Observe();
+    QueuePing(*peer_b); // taken first; the three reports behind it stay queued
+    Queue(*peer_b, other_bytes);
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, fresh);
+    Process(*peer_b);
+    Poll();
+    // Only the second is marked, with the generation now and its epoch; the other two are not.
+    const auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 3U);
+    BOOST_CHECK_EQUAL(marks[0].generation, 0U);
+    BOOST_CHECK_EQUAL(marks[1].generation, dslman->Store().Generation());
+    BOOST_CHECK_EQUAL(marks[1].epoch, EPOCH);
+    BOOST_CHECK_EQUAL(marks[2].generation, 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_EXCLUDED], 2U);
+    BOOST_CHECK_EQUAL(RunJobs(), 1U);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_held_copy_out_of_the_scan_view_is_not_marked, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    // The next epoch, and a report of it held.
+    const CBlockIndex* next = AdvanceToNextEpoch();
+    const auto newer = AssignedAt(next);
+    const auto newer_report = Report(newer.at(0).first, newer.at(0).second, dsl::ServiceStatus::ONLINE, next);
+    Queue(*peer_a, newer_report);
+    Process(*peer_a);
+    BOOST_REQUIRE(dslman->Store().HaveReport(EPOCH + 1, newer.at(0).first, newer.at(0).second));
+    BOOST_REQUIRE(dslman->Store().HaveReport(EPOCH, keys.at(0).first, keys.at(0).second));
+    Observe();
+    // A copy of the older held report, its base on the active chain, and a copy of the newer held report.
+    QueuePing(*peer_b);
+    Queue(*peer_b, NetMsgType::POSEREPORT, Wire(Report(keys.at(0).first, keys.at(0).second)));
+    Queue(*peer_b, newer_report);
+    Process(*peer_b);
+    Poll();
+    const auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 2U);
+    BOOST_CHECK_EQUAL(marks[0].generation, 0U); // the older: not marked
+    BOOST_CHECK_NE(marks[1].generation, 0U);    // the newer, the control: marked
+    BOOST_CHECK_EQUAL(marks[1].epoch, EPOCH + 1);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+}
+
+BOOST_FIXTURE_TEST_CASE(in_the_window_an_announcement_does_not_go_ahead_of_a_marked_copy, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    MineTo(ACTIVATION_HEIGHT + 18);
+    Observe();
+    QueuePing(*peer_b); // taken first; the copy behind it is marked
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, Announcement(protx.at(2)));
+    Process(*peer_b);
+    Poll();
+    // The copy is marked.
+    BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    const auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 1U);
+    BOOST_CHECK_NE(marks[0].generation, 0U);
+    // The Sentinel messages keep their order: the copy first.
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 0U);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+    Process(*peer_b);
+}
+
+namespace {
+//! Counts kept through the gate test hook (SetDSLGateTestHookForTest).
+std::atomic<int> g_gate_looks{0};
+std::atomic<int> g_gate_send_room{0};
+void CountGateSteps(int step, uint32_t*) { ++(step == 3 ? g_gate_send_room : g_gate_looks); }
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(a_held_copy_gives_way_only_in_the_wave_and_only_to_what_may_always_overtake, PreverifySetup)
+{
+    const auto keys = Assigned();
+    Prime(*peer_a, keys.at(0));
+    peerman->SetDSLTokensForTest(peer_a->GetId(), 1000.0);
+    peerman->SetDSLTokensForTest(peer_b->GetId(), 1000.0);
+    const auto held = Wire(Report(keys.at(0).first, keys.at(0).second));
+    SetDSLGateTestHookForTest(CountGateSteps);
+    struct Guard {
+        ~Guard() { SetDSLGateTestHookForTest(nullptr); }
+    } guard;
+    const auto reset = [] {
+        g_gate_looks = 0;
+        g_gate_send_room = 0;
+    };
+    const auto pong_sent = [&](CNode& to) {
+        LOCK(to.cs_vSend);
+        return std::any_of(to.vSendMsg.begin(), to.vSendMsg.end(),
+                           [](const CSerializedNetMsg& msg) { return msg.m_type == NetMsgType::PONG; });
+    };
+    MineTo(ACTIVATION_HEIGHT + 18);
+
+    // Two copies and a ping behind them. The first call takes the first copy; the second stays marked.
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::PING, {1, 2, 3, 4, 5, 6, 7, 8});
+    reset();
+    Process(*peer_b);
+    BOOST_CHECK_LE(g_gate_looks.load(), 2);
+    BOOST_CHECK_GE(g_gate_looks.load(), 1);
+    BOOST_CHECK_EQUAL(g_gate_send_room.load(), 0);
+    const auto marks = peer_b->HeldCopyMarksForTest();
+    BOOST_REQUIRE_EQUAL(marks.size(), 1U);
+    BOOST_REQUIRE_NE(marks[0].generation, 0U);
+    // The second call: the marked copy in front of the ping goes first.
+    reset();
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(g_gate_looks.load(), 0);
+    BOOST_CHECK(peer_b->HeldCopyMarksForTest().empty());
+    Process(*peer_b); // the ping
+
+    // A marked copy and two transaction inventories: each call takes one message, and the other peer's message has
+    // its turn between them.
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX, MSG_TX}));
+    QueuePing(*peer_a);
+    Observe();
+    for (int call = 0; call < 2; ++call) {
+        reset();
+        Process(*peer_b);
+        BOOST_CHECK_LE(g_gate_looks.load(), 2);
+        BOOST_CHECK_GE(g_gate_looks.load(), 1);
+        BOOST_CHECK_EQUAL(g_gate_send_room.load(), 0);
+        BOOST_CHECK_EQUAL(peer_b->HeldCopyMarksForTest().size(), 1U); // only an inventory was taken
+        if (call == 0) {
+            Process(*peer_a);
+            BOOST_CHECK(pong_sent(*peer_a));
+        }
+    }
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::MSG_OVERTOOK], 2U);
+    reset();
+    Process(*peer_b); // the copy, with nothing behind it
+    BOOST_CHECK_EQUAL(g_gate_looks.load(), 0);
+
+    // A GETDATA behind a marked copy goes in order. The control: a GETDATA behind a young unverified report.
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::GETDATA, Inventory({MSG_TX}));
+    reset();
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(g_gate_send_room.load(), 0);
+    BOOST_CHECK_LE(g_gate_looks.load(), 2);
+    Process(*peer_b);
+    Queue(*peer_b, Report(keys.at(2).first, keys.at(2).second));
+    Queue(*peer_b, NetMsgType::GETDATA, Inventory({MSG_TX}));
+    reset();
+    Process(*peer_b);
+    BOOST_CHECK_EQUAL(g_gate_send_room.load(), 1);
+    RunJobs();
+    Process(*peer_b);
+    Process(*peer_b);
+
+    // Position 20, the window shut: a marked copy with an inventory behind it goes first.
+    MineTo(ACTIVATION_HEIGHT + 20);
+    Queue(*peer_b, NetMsgType::POSEREPORT, held);
+    Queue(*peer_b, NetMsgType::INV, Inventory({MSG_TX}));
+    Observe();
+    reset();
+    Process(*peer_b);
+    Poll();
+    BOOST_CHECK_EQUAL(tally[PerfMetric::PREVERIFY_HELD_COPY], 1U);
+    BOOST_CHECK_EQUAL(g_gate_looks.load(), 0);
+    BOOST_CHECK_EQUAL(g_gate_send_room.load(), 0);
+    BOOST_CHECK_EQUAL(tally[PerfMetric::DUPLICATE_UNDECODED], 1U);
+    Process(*peer_b);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

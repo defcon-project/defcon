@@ -331,6 +331,14 @@ public:
     std::shared_ptr<NetMessagePrep> m_prep;
     //! The scan visited it while it was queued.
     bool m_scanned{false};
+    //! SF1-E1: not 0 if the scan found it, byte for byte, a report the store holds, on its epoch's base on the active
+    //! chain (CNode::MarkReportsScanned): the store's generation the answer was given in. Such a report has no
+    //! preparation. While the store is still in that generation, and its epoch (m_held_epoch) is not above the epoch of
+    //! the chain a gate's snapshot saw, the gate lets the messages that may overtake a held copy go ahead of it
+    //! (CNode::PollMessage); otherwise it counts as unmarked.
+    uint64_t m_held_gen{0};
+    //! SF1-E1: the epoch of a report marked as a held copy (m_held_gen).
+    uint32_t m_held_epoch{0};
     //! The overtake policy's verdict on the content, asked once (CNode::ClassifyMainHead, CNode::PollMessage): -1 not
     //! asked yet.
     int8_t m_overtake{-1};
@@ -364,13 +372,32 @@ struct NetMessagePollGate {
     bool window_open{false};
     //! The connection's send occupancy was below half its pause threshold at the snapshot (a GETDATA may overtake).
     bool getdata_ok{false};
-    //! A head report younger than this, whose preparation has not finished, may be held or overtaken.
+    //! A head report younger than this, whose preparation has not finished, may be held or overtaken. A head report the
+    //! scan found to be a copy of a held one (m_held_gen) may be overtaken at any age, and is never held.
     std::chrono::steady_clock::duration young{std::chrono::seconds{5}};
-    enum Overtake : int8_t { NEVER = 0, ALWAYS = 1, IF_SEND_ROOM = 2 };
+    //! ALWAYS overtakes an unverified head report and a held copy; UNVERIFIED_ONLY only an unverified head report;
+    //! IF_SEND_ROOM only an unverified head report, and only with getdata_ok.
+    enum Overtake : int8_t { NEVER = 0, ALWAYS = 1, IF_SEND_ROOM = 2, UNVERIFIED_ONLY = 3 };
     //! The overtake policy on a message's content (Overtake), asked at most once per message, under the queue's
     //! mutex: it reads only the message and takes no lock.
     std::function<int8_t(const CNetMessage&)> classify;
+    //! The store's generation counter (dsl::CServiceReportStore::GenerationCounter): a head report marked as a held
+    //! copy counts as one only while the counter still reads its mark, read at the decision. None: no head report is.
+    const std::atomic<uint64_t>* held_generation{nullptr};
+    //! The epoch of the chain the snapshot saw: a head report marked as a held copy counts as one only if its epoch is
+    //! not above it (its epoch's base is on that chain). -1: no head report does.
+    int64_t held_epoch_max{-1};
 };
+
+/** CNode::MarkReportsScanned: a queued report the scan found to be a copy of a held one. */
+struct HeldCopyMark {
+    uint64_t seq{0};        //!< its sequence number in the queue
+    uint64_t generation{0}; //!< the store's generation the answer was given in, never 0
+    uint32_t epoch{0};      //!< its epoch
+};
+
+/** CNode::HeadReportMayWait: whether a connection's head report may wait for a gate's snapshot, and as what. */
+enum HeadReportWait : uint8_t { HEAD_NO_WAIT = 0, HEAD_UNVERIFIED = 1, HEAD_HELD_COPY = 2 };
 
 /** What CNode::PollMessage decided under a gate. */
 struct NetMessagePollOutcome {
@@ -378,6 +405,7 @@ struct NetMessagePollOutcome {
     bool overtook{false};   //!< the message taken overtook the head report
     bool stale{false};      //!< a message that came after the snapshot was taken in arrival order instead
     uint8_t head_state{0};  //!< the head report's preparation state at the decision (NetMessagePrep::State)
+    bool head_copy{false};  //!< the head report was a copy of a held report (CNetMessage::m_held_gen, still current)
     uint64_t head_seq{0};   //!< and its sequence number
 };
 
@@ -926,6 +954,11 @@ public:
      * gate->young, and was queued at the snapshot, while the window was open:
      *  - gives way to the head of the other list, if that was queued at the snapshot and its content may overtake;
      *  - or, with the other list empty, is held: nothing is taken, std::nullopt is returned and gate_held is set.
+     * A head report that arrived first, has no preparation and was found by the scan to be a copy of a held report
+     * in the store's generation gate->held_generation still reads (m_held_gen), of an epoch not above
+     * gate->held_epoch_max (m_held_epoch), at any age, and was queued at the snapshot, while the window was open,
+     * gives way only to a head of the other list whose verdict is ALWAYS; with
+     * the other list empty it is taken, never held (head_copy is set in either case).
      * A report taken off its list leaves with its preparation moved PENDING -> TAKEN, unless it started or was
      * dropped first: its job no longer starts once the report is handed out.
      * Its state and age are read again here; both only move one way. `outcome` is reset first, whatever an earlier
@@ -936,9 +969,16 @@ public:
 
     //! The sequence number of the newest message queued (the watermark of a gate's snapshot).
     uint64_t QueueWatermark() const { return m_queue_seq_last.load(); }
-    /** For a gate's snapshot, its first question: whether the head report may wait -- it arrived before the head of
-     *  the other list, its preparation waits or runs, and it is younger than `young`. Reads no message's content. */
-    bool HeadReportMayWait(std::chrono::steady_clock::duration young) const
+    /** For a gate's snapshot, its first question: whether the head report may wait, and as what.
+     *  HEAD_UNVERIFIED: it arrived before the head of the other list, its preparation waits or runs, and it is younger
+     *  than `young`. HEAD_HELD_COPY: it arrived before the head of a non-empty other list, has no preparation, is marked
+     *  as a copy of a held report in the generation `held_generation` reads now (read only for a marked head report;
+     *  null: none), at any age, and the other head's verdict, if asked already, is ALWAYS. Reads no message's content. */
+    HeadReportWait HeadReportMayWait(std::chrono::steady_clock::duration young,
+                                     const std::atomic<uint64_t>* held_generation = nullptr) const
+        EXCLUSIVE_LOCKS_REQUIRED(!m_msg_process_queue_mutex);
+    //! For tests: every queued report's sequence number and held-copy mark (m_held_gen, m_held_epoch), in queue order.
+    std::vector<HeldCopyMark> HeldCopyMarksForTest() const
         EXCLUSIVE_LOCKS_REQUIRED(!m_msg_process_queue_mutex);
     /** For a gate's snapshot, asked only once the window is known to be open: the overtake policy's verdict on the
      *  head of the other list (asked once per message and kept), if that head was queued at `watermark`. -1 if there
@@ -953,10 +993,12 @@ public:
     ReportScanBatch PeekUnscannedReports(size_t max, size_t exact_size,
                                          const std::function<size_t(size_t main_dsl, size_t scanned)>& allowance = {}) const
         EXCLUSIVE_LOCKS_REQUIRED(!m_msg_process_queue_mutex);
-    /** The first `count` unscanned reports are scanned: the cursor moves past them, and those named in `preps` (by
-     *  sequence number) get their preparation. */
+    /** The first `count` unscanned reports are scanned: the cursor moves past them, those named in `preps` (by
+     *  sequence number) get their preparation, and those named in `held_copies` (by sequence number, ascending) are
+     *  marked as copies of held reports, with the store's generation and the report's epoch. */
     void MarkReportsScanned(size_t count,
-                            const std::vector<std::pair<uint64_t, std::shared_ptr<NetMessagePrep>>>& preps)
+                            const std::vector<std::pair<uint64_t, std::shared_ptr<NetMessagePrep>>>& preps,
+                            const std::vector<HeldCopyMark>& held_copies = {})
         EXCLUSIVE_LOCKS_REQUIRED(!m_msg_process_queue_mutex);
 
     /** Account for the total size of a sent message in the per msg type connection stats. */

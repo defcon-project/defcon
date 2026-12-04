@@ -5137,16 +5137,27 @@ std::optional<std::pair<CNetMessage, bool>> CNode::PollMessage(const NetMessageP
         const CNetMessage& head{m_report_queue.front()};
         // One read of the state decides, and is what the log reports.
         const uint8_t head_state{head.m_prep ? head.m_prep->state.load() : uint8_t{NetMessagePrep::DONE}};
-        if (head_state != NetMessagePrep::PENDING && head_state != NetMessagePrep::RUNNING) return false;
-        if (QueueClockNow() - head.m_time_steady >= gate->young) return false;
+        // SF1-E1: a copy of a held report the scan found, which has no preparation, may be overtaken at any age -- while
+        // the store is still in the generation it was found held in (read here, at the decision), and its epoch's base
+        // is on the chain the snapshot saw.
+        const bool held_copy{!head.m_prep && head.m_held_gen != 0 && gate->held_generation != nullptr &&
+                             head.m_held_gen == gate->held_generation->load() && gate->held_epoch_max >= 0 &&
+                             int64_t{head.m_held_epoch} <= gate->held_epoch_max};
+        if (!held_copy) {
+            if (head_state != NetMessagePrep::PENDING && head_state != NetMessagePrep::RUNNING) return false;
+            if (QueueClockNow() - head.m_time_steady >= gate->young) return false;
+        }
         if (!gate->window_open) return false;
         out.head_state = head_state;
+        out.head_copy = held_copy;
         out.head_seq = head.m_queue_seq;
         if (head.m_queue_seq > gate->watermark) {
             out.stale = true;
             return false;
         }
         if (m_msg_process_queue.empty()) {
+            // Nothing to give way to: a copy is taken, an unverified report is held.
+            if (held_copy) return false;
             out.gate_held = true;
             return false;
         }
@@ -5158,8 +5169,11 @@ std::optional<std::pair<CNetMessage, bool>> CNode::PollMessage(const NetMessageP
         if (other.m_overtake < 0) {
             other.m_overtake = gate->classify ? gate->classify(other) : int8_t{NetMessagePollGate::NEVER};
         }
-        const bool overtakes{other.m_overtake == NetMessagePollGate::ALWAYS ||
-                             (other.m_overtake == NetMessagePollGate::IF_SEND_ROOM && gate->getdata_ok)};
+        // A held copy gives way only to what may always overtake (SF1-E1); an unverified report as before.
+        const bool overtakes{held_copy ? other.m_overtake == NetMessagePollGate::ALWAYS
+                                       : other.m_overtake == NetMessagePollGate::ALWAYS ||
+                                             other.m_overtake == NetMessagePollGate::UNVERIFIED_ONLY ||
+                                             (other.m_overtake == NetMessagePollGate::IF_SEND_ROOM && gate->getdata_ok)};
         out.overtook = overtakes;
         return overtakes;
     }();
@@ -5184,15 +5198,32 @@ std::optional<std::pair<CNetMessage, bool>> CNode::PollMessage(const NetMessageP
     return std::make_pair(std::move(msgs.front()), !m_msg_process_queue.empty() || !m_report_queue.empty());
 }
 
-bool CNode::HeadReportMayWait(std::chrono::steady_clock::duration young) const
+HeadReportWait CNode::HeadReportMayWait(std::chrono::steady_clock::duration young,
+                                        const std::atomic<uint64_t>* held_generation) const
 {
     LOCK(m_msg_process_queue_mutex);
-    if (m_report_queue.empty()) return false;
+    if (m_report_queue.empty()) return HEAD_NO_WAIT;
     const CNetMessage& report{m_report_queue.front()};
-    if (!report.m_prep || !report.m_prep->Unverified()) return false;
-    if (!m_msg_process_queue.empty() && m_msg_process_queue.front().m_queue_seq < report.m_queue_seq) return false;
-    if (QueueClockNow() - report.m_time_steady >= young) return false;
-    return true;
+    if (!m_msg_process_queue.empty() && m_msg_process_queue.front().m_queue_seq < report.m_queue_seq) return HEAD_NO_WAIT;
+    // SF1-E1: a copy of a held report, still current, at any age -- only with something behind it in the other list
+    // that may give it way: not a message already known not to overtake a held copy (no content is read here).
+    if (!report.m_prep && report.m_held_gen != 0 && held_generation != nullptr &&
+        report.m_held_gen == held_generation->load()) {
+        if (m_msg_process_queue.empty()) return HEAD_NO_WAIT;
+        const int8_t known{m_msg_process_queue.front().m_overtake};
+        return known < 0 || known == NetMessagePollGate::ALWAYS ? HEAD_HELD_COPY : HEAD_NO_WAIT;
+    }
+    if (!report.m_prep || !report.m_prep->Unverified()) return HEAD_NO_WAIT;
+    if (QueueClockNow() - report.m_time_steady >= young) return HEAD_NO_WAIT;
+    return HEAD_UNVERIFIED;
+}
+
+std::vector<HeldCopyMark> CNode::HeldCopyMarksForTest() const
+{
+    LOCK(m_msg_process_queue_mutex);
+    std::vector<HeldCopyMark> marks;
+    for (const CNetMessage& msg : m_report_queue) marks.push_back({msg.m_queue_seq, msg.m_held_gen, msg.m_held_epoch});
+    return marks;
 }
 
 int8_t CNode::ClassifyMainHead(uint64_t watermark, const std::function<int8_t(const CNetMessage&)>& classify)
@@ -5229,16 +5260,24 @@ ReportScanBatch CNode::PeekUnscannedReports(size_t max, size_t exact_size,
 }
 
 void CNode::MarkReportsScanned(size_t count,
-                               const std::vector<std::pair<uint64_t, std::shared_ptr<NetMessagePrep>>>& preps)
+                               const std::vector<std::pair<uint64_t, std::shared_ptr<NetMessagePrep>>>& preps,
+                               const std::vector<HeldCopyMark>& held_copies)
 {
     LOCK(m_msg_process_queue_mutex);
     auto prep = preps.begin();
+    auto copy = held_copies.begin();
     for (; count > 0 && m_report_cursor != m_report_queue.end(); --count, ++m_report_cursor) {
         CNetMessage& msg{*m_report_cursor};
         msg.m_scanned = true;
         ++m_report_scanned;
         while (prep != preps.end() && prep->first < msg.m_queue_seq) ++prep;
         if (prep != preps.end() && prep->first == msg.m_queue_seq) msg.m_prep = prep->second;
+        while (copy != held_copies.end() && copy->seq < msg.m_queue_seq) ++copy;
+        // A report given a job is no copy (the scan gives none to a copy); the job decides for it.
+        if (copy != held_copies.end() && copy->seq == msg.m_queue_seq && !msg.m_prep) {
+            msg.m_held_gen = copy->generation;
+            msg.m_held_epoch = copy->epoch;
+        }
     }
 }
 
