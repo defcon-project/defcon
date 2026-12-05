@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-DeFCoN Core maintains the 23.x release series. For mainnet, use the latest published stable release. Version 23.0.x stops following the mainnet chain at block 187,200; upgrade to 23.1.x before that block, as described in the [v23.1.0 release notes](doc/release-notes.md#what-you-must-do-and-by-when). The 22.x series and earlier versions are unsupported: 22.x nodes stopped receiving the mainnet chain at block 144,768. See [upgrading from 22.x](doc/release-notes/release-notes-23.0.0.md#upgrading-downgrading-and-going-back). [Official DeFCoN Core releases](https://github.com/defcon-project/defcon/releases)
+DeFCoN Core maintains the 23.x release series. For mainnet, use the latest published stable release. Version 23.0.x stops following the mainnet chain from block 191,232 on, and the withdrawn 23.1.0 from block 187,200 on; upgrade to 23.1.1 or later before the block that applies to you, as described in the [v23.1.1 release notes](doc/release-notes.md#what-you-must-do-and-by-when). The 22.x series and earlier versions are unsupported: 22.x nodes stopped receiving the mainnet chain at block 144,768. See [upgrading from 22.x](doc/release-notes/release-notes-23.0.0.md#upgrading-downgrading-and-going-back). [Official DeFCoN Core releases](https://github.com/defcon-project/defcon/releases)
 
 ## Report a vulnerability
 

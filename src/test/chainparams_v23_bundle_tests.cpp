@@ -541,9 +541,9 @@ std::unique_ptr<const CChainParams> ScheduledV231Params(const std::string& netwo
     return params;
 }
 
-// The release schedules mainnet at H = 187200 and leaves testnet dormant. The
+// The release schedules mainnet at H = 191232 and leaves testnet dormant. The
 // other heights in this file are fixture heights, not scheduled ones.
-constexpr int MAINNET_V231_H = 187200;
+constexpr int MAINNET_V231_H = 191232;
 
 BOOST_AUTO_TEST_CASE(v231_bundle_is_scheduled_on_mainnet_and_dormant_on_testnet)
 {

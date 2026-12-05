@@ -8,7 +8,7 @@ DeFCoN Core is the full node and desktop wallet for the DeFCoN (DFCN) network. U
 
 **[Download the latest release](https://github.com/defcon-project/defcon/releases/latest)** · [Documentation](doc/README.md) · [Website](https://www.dfcn.io) · [Discord](https://discord.gg/UpUq7V7Fg7) · [X](https://x.com/dfcn_io)
 
-The [official release notes](https://github.com/defcon-project/defcon/releases) cover node, masternode and CoinJoin changes. Version 23.1.0 is a mandatory upgrade: every node must run it before mainnet block 187,200 (an estimate: Monday 14 December 2026). See the [v23.1.0 release notes](doc/release-notes.md#what-you-must-do-and-by-when). Nodes still running 22.x stopped receiving the mainnet chain at block 144,768; upgrade them as described in the [v23.0.0 release notes](doc/release-notes/release-notes-23.0.0.md#upgrading-downgrading-and-going-back).
+The [official release notes](https://github.com/defcon-project/defcon/releases) cover node, masternode and CoinJoin changes. Version 23.1.1 is a mandatory upgrade: every node must run it before mainnet block 191,232 (an estimate: Monday 21 December 2026), and a node still on the withdrawn 23.1.0 before block 187,200 (an estimate: Monday 14 December 2026). See the [v23.1.1 release notes](doc/release-notes.md#what-you-must-do-and-by-when). Nodes still running 22.x stopped receiving the mainnet chain at block 144,768; upgrade them as described in the [v23.0.0 release notes](doc/release-notes/release-notes-23.0.0.md#upgrading-downgrading-and-going-back).
 
 ## Run a wallet or node
 
@@ -34,7 +34,7 @@ See the [configuration guide](doc/defcon-conf.md) for `defcon.conf` settings.
 | Target block time | 2.5 minutes |
 | Staking reward | 500 DFCN per block |
 | Masternode collateral | 1,000,000 DFCN |
-| Masternode reward | 10,000 DFCN per block; 5,000 DFCN from block 187,200 (v23.1.0) |
+| Masternode reward | 10,000 DFCN per block; 5,000 DFCN from block 191,232 (v23.1.1) |
 | Transaction locking | InstantSend |
 | Block finality | ChainLocks |
 | Default peer port | 8192 (TCP) |
