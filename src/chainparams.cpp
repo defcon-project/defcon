@@ -197,8 +197,8 @@ static constexpr int V23_MAINNET_ACTIVATION_HEIGHT = 144888;
 //! Testnet's height. The v23 release leaves testnet unscheduled.
 static constexpr int V23_TESTNET_ACTIVATION_HEIGHT = std::numeric_limits<int>::max();
 //! The v23.1 height of mainnet, set by the release decision: a multiple of 576,
-//! about 14 December 2026 at the measured block time.
-static constexpr int V231_MAINNET_ACTIVATION_HEIGHT = 187200;
+//! about 21 December 2026 at the measured block time.
+static constexpr int V231_MAINNET_ACTIVATION_HEIGHT = 191232;
 //! Testnet and devnet stay unscheduled in v23.1.0; devnet takes -v231activationheight.
 static constexpr int V231_TESTNET_ACTIVATION_HEIGHT = std::numeric_limits<int>::max();
 static constexpr int V231_DEVNET_ACTIVATION_HEIGHT = std::numeric_limits<int>::max();
