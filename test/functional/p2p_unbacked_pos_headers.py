@@ -220,6 +220,12 @@ class UnbackedPosHeadersTest(BitcoinTestFramework):
         steps = 0
         while node.getblockcount() < height:
             assert time.time() < deadline, "no block staked at height %d" % (node.getblockcount() + 1)
+            # The node's first connection, or the loss of its last one, restarts its masternode sync when the tip
+            # notification the sync last saw is old, and the minter then waits for the sync instead of staking. The
+            # node counts a connection some time after getpeerinfo shows the change, so the restart can come at any
+            # point from there on: every round finishes the sync again, and a restart later in a round costs that
+            # round only.
+            force_finish_mnsync(node)
             before = node.getblockcount()
             self.advance_clock(step)
             steps += 1
