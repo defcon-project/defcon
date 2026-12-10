@@ -339,10 +339,16 @@ class PosStakingTest(BitcoinTestFramework):
         assert_equal(info["blocks"], final_height)
         assert_approx(float(info["avgblocktime"]), average(final_height), 1e-9)
         # ... and so does one beyond an int
-        assert_equal(observer.getnetworkstakeinfo(2**31)["blocks"], final_height)
-        # a count must be a whole number of at least 1, whatever its size
-        for blocks in (0, -1, -2**31 - 1, 10**20, 1.5):
-            assert_raises_rpc_error(-8, "blocks must be a whole number of at least 1", observer.getnetworkstakeinfo, blocks)
+        info = observer.getnetworkstakeinfo(2**31)
+        assert_equal(info["blocks"], final_height)
+        assert_approx(float(info["avgblocktime"]), average(final_height), 1e-9)
+        # a count is a JSON number, whole, from 1 to the largest int64: not a string or a boolean that would read as one.
+        # The command-line client reads its argument as JSON, so there the string goes with its quotes (--usecli).
+        as_string = '"5"' if self.options.usecli else "5"
+        for blocks in (0, -1, -2**31 - 1, 2**63, 10**20, 1.5, as_string, True):
+            assert_raises_rpc_error(-8, "blocks must be a whole number from 1 to 9223372036854775807", observer.getnetworkstakeinfo, blocks)
+        assert_equal(observer.getnetworkstakeinfo(2**63 - 1)["blocks"], final_height)
+        assert "from 1 to 9223372036854775807" in observer.help("getnetworkstakeinfo")
 
     # ----- the test --------------------------------------------------------
 
