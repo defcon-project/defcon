@@ -1878,6 +1878,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
         const bool fReset = fReindex;
         bilingual_str strLoadError;
+        // The v23.1 revalidation errors name -reindex alone, as their log lines do: the default -txindex refuses
+        // -reindex-chainstate, and it keeps the block index, with any refusal an earlier version stored there.
+        bool full_reindex_only{false};
 
         uiInterface.InitMessage(_("Loading block index…").translated);
         const auto load_block_index_start_time{SteadyClock::now()};
@@ -1963,10 +1966,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             case ChainstateLoadingError::ERROR_V231_BLOCKS_NEED_REVALIDATION:
                 // Not translated: the wallet's texts were closed before this message was added.
                 strLoadError = Untranslated("Blocks at or above the v23.1 activation height were accepted by an earlier version and have to be validated again");
+                full_reindex_only = true;
                 break;
             case ChainstateLoadingError::ERROR_V231_REFUSALS_NEED_REVALIDATION:
                 // Not translated, as the message above.
                 strLoadError = Untranslated("Blocks refused at or above the v23.1 activation height have to be validated again");
+                full_reindex_only = true;
                 break;
             case ChainstateLoadingError::ERROR_GENERIC_BLOCKDB_OPEN_FAILED:
                 strLoadError = _("Error opening block database");
@@ -2048,7 +2053,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
             if (!fReset) {
                 bool fRet = uiInterface.ThreadSafeQuestion(
                     strLoadError + Untranslated(".\n\n") + _("Do you want to rebuild the block database now?"),
-                    strLoadError.original + ".\nPlease restart with -reindex or -reindex-chainstate to recover.",
+                    strLoadError.original + (full_reindex_only ? ".\nPlease restart with -reindex to recover."
+                                                               : ".\nPlease restart with -reindex or -reindex-chainstate to recover."),
                     "", CClientUIInterface::MSG_ERROR | CClientUIInterface::BTN_ABORT);
                 if (fRet) {
                     fReindex = true;
