@@ -496,7 +496,10 @@ static RPCHelpMan masternode_payments()
         protxObj.pushKV("amount", payedPerMasternode);
         protxObj.pushKV("payees", payeesArr);
         payedPerBlock += payedPerMasternode;
-        masternodeArr.push_back(protxObj);
+        // A block that pays no masternode has no entry: neither a payee nor a payment to list
+        if (dmnPayee != nullptr || !voutMasternodePayments.empty()) {
+            masternodeArr.push_back(protxObj);
+        }
 
         blockObj.pushKV("height", pindex->nHeight);
         blockObj.pushKV("blockhash", pindex->GetBlockHash().ToString());

@@ -206,6 +206,8 @@ class V231NoPayeeTest(DashTestFramework):
         for block_hash in (paid, staker.getbestblockhash()):
             [row] = staker.masternode("payments", block_hash)
             assert_equal((row["blockhash"], row["amount"]), (block_hash, 10000 * COIN))
+            [paid_mn] = row["masternodes"]
+            assert_equal((paid_mn["proTxHash"], paid_mn["amount"]), (mn.proTxHash, 10000 * COIN))
         revoke = staker.protx("revoke", mn.proTxHash, mn.keyOperator, 1, funds)
         self.advance_clock(TX_AGE)
         self.stake_exactly_to(staker, LAST_POW_BLOCK + 4)
@@ -221,6 +223,10 @@ class V231NoPayeeTest(DashTestFramework):
         self.sync_blocks(self.nodes, timeout=SYNC_TIMEOUT)
         for height in range(LAST_POW_BLOCK + 5, H - 1):
             assert_equal(self.coinbase_payouts(staker, staker.getblockhash(height)), [])
+        # masternode payments lists no masternode for a block that pays none: it used to list one with an empty
+        # proTxHash, no amount and no payees
+        [unpaid] = staker.masternode("payments", staker.getblockhash(H - 2))
+        assert_equal((unpaid["height"], unpaid["amount"], unpaid["masternodes"]), (H - 2, 0, []))
 
         self.isolate_node(staker.index)
 

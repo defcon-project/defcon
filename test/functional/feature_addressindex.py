@@ -120,6 +120,19 @@ class AddressIndexTest(BitcoinTestFramework):
         assert_equal(height_txids[0], txidb0)
         assert_equal(height_txids[1], txidb1)
 
+        # A range from the start of the chain is a range too: with start 0 the end still limits the answer
+        # (the three transactions are in blocks 107, 109 and 111)
+        from_start = {"addresses": ["93bVhahvUKmQu8gu9g3QnPPa2cxFK98pMB"], "start": 0, "end": 108}
+        assert_equal(self.nodes[1].getaddresstxids(from_start), [txidb0])
+        assert_equal([delta["txid"] for delta in self.nodes[1].getaddressdeltas(from_start)], [txidb0])
+        from_start["end"] = 109
+        assert_equal(self.nodes[1].getaddresstxids(from_start), [txidb0, txidb1])
+        assert_equal([delta["txid"] for delta in self.nodes[1].getaddressdeltas(from_start)], [txidb0, txidb1])
+        # ... and with no end (0) the whole history is returned, as before
+        from_start["end"] = 0
+        assert_equal(self.nodes[1].getaddresstxids(from_start), [txidb0, txidb1, txidb2])
+        assert_equal(len(self.nodes[1].getaddressdeltas(from_start)), 3)
+
         # Check that multiple addresses works
         multitxids = self.nodes[1].getaddresstxids({"addresses": ["93bVhahvUKmQu8gu9g3QnPPa2cxFK98pMB", "yMNJePdcKvXtWWQnFYHNeJ5u8TF2v1dfK4"]})
         assert_equal(len(multitxids), 6)
@@ -215,6 +228,11 @@ class AddressIndexTest(BitcoinTestFramework):
         utxos = self.nodes[1].getaddressutxos({"addresses": [address2]})
         assert_equal(len(utxos), 1)
         assert_equal(utxos[0]["satoshis"], change_amount)
+        assert_equal(utxos[0]["outputIndex"], 0)
+        # The help names every field of the answer
+        utxos_help = self.nodes[1].help("getaddressutxos")
+        for field in utxos[0]:
+            assert f'"{field}"' in utxos_help, field
 
         # Check that indexes will be updated with a reorg
         self.log.info("Testing reorg...")

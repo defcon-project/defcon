@@ -716,7 +716,7 @@ static RPCHelpMan getaddressutxos()
                 {
                     {RPCResult::Type::STR, "address", "The address base58check encoded"},
                     {RPCResult::Type::STR_HEX, "txid", "The output txid"},
-                    {RPCResult::Type::NUM, "index", "The output index"},
+                    {RPCResult::Type::NUM, "outputIndex", "The output index"},
                     {RPCResult::Type::STR_HEX, "script", "The script hex-encoded"},
                     {RPCResult::Type::NUM, "satoshis", "The number of duffs of the output"},
                     {RPCResult::Type::NUM, "height", "The block height"},
@@ -831,18 +831,12 @@ static RPCHelpMan getaddressdeltas()
     {
         LOCK(::cs_main);
         for (const auto& address : addresses) {
-            if (start > 0 && end > 0) {
-                if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
-                                     addressIndex, start, end))
-                {
-                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
-                }
-            } else {
-                if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
-                                     addressIndex))
-                {
-                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
-                }
+            // The range as it was given: with start 0 the index is read from the address's first entry up to
+            // end, and with no end (0) to its last (CBlockTreeDB::ReadAddressIndex)
+            if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
+                                 addressIndex, start, end))
+            {
+                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
             }
         }
     }
@@ -1017,16 +1011,10 @@ static RPCHelpMan getaddresstxids()
     {
         LOCK(::cs_main);
         for (const auto& address : addresses) {
-            if (start > 0 && end > 0) {
-                if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
-                                     addressIndex, start, end)) {
-                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
-                }
-            } else {
-                if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
-                                     addressIndex)) {
-                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
-                }
+            // The range as it was given (see getaddressdeltas)
+            if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
+                                 addressIndex, start, end)) {
+                throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
             }
         }
     }
