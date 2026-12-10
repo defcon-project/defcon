@@ -136,6 +136,7 @@ constexpr CommandFlags ROWS[] = {
     {"getnettotals", 0},
     {"getnetworkhashps", 0},
     {"getnetworkinfo", 0},
+    {"getnetworkstakeinfo", 0},
 #ifdef ENABLE_WALLET
     {"getnewaddress", CMDFLAG_CHANGES | CMDFLAG_WALLET | CMDFLAG_UNLOCK},
 #endif

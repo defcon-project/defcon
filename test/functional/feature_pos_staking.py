@@ -28,7 +28,9 @@ What it does, in order:
    modifier, empty coinbase output plus the credit-pool share, coinstake
    shape and reward), switches staking off, and checks the wallet booked its
    own coinstakes as a gain of exactly the reward per staked block; then has
-   a second, non-staking node accept every block over P2P;
+   a second, non-staking node accept every block over P2P, and restarts
+   it without a wallet to read the network's staking figures
+   (getnetworkstakeinfo);
 5. restarts the staking node with -reindex and has it rebuild the same chain
    from disk, which re-validates every proof-of-stake block from scratch.
 
@@ -53,9 +55,11 @@ from decimal import Decimal
 from test_framework.authproxy import JSONRPCException
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
+    assert_approx,
     assert_equal,
     assert_greater_than,
     assert_greater_than_or_equal,
+    assert_raises_rpc_error,
     force_finish_mnsync,
     set_node_times,
 )
@@ -64,6 +68,9 @@ from test_framework.util import (
 LAST_POW_BLOCK = 5000
 STAKE_MIN_AGE = 10 * 60
 POS_TIMESTAMP_MASK = 5
+# posTargetSpacing = nPowTargetSpacing, 2.5 minutes; getnetworkstakeinfo averages over a day of blocks by default
+TARGET_SPACING = 150
+DAY_BLOCKS = 86400 // TARGET_SPACING
 # GetProofOfStakeReward(), validation.cpp
 POS_REWARD = Decimal("500")
 # GetMasternodePayment() is a fixed 10 000; once MN_RR is active (height 900 on
@@ -294,6 +301,49 @@ class PosStakingTest(BitcoinTestFramework):
         self.wait_until(lambda: node.gettransaction(txid)["confirmations"] > 0, timeout=60)
         assert_equal(abandoned(), False)
 
+    # ----- the network's figures without a wallet ---------------------------
+
+    def check_network_stake_info(self, staker, final_height):
+        """getnetworkstakeinfo on a node without a wallet: the tip, its difficulty, the network stake weight
+        a staking wallet is shown for the same tip, and the average time per block over the blocks asked for."""
+        self.log.info("A node without a wallet gives the network's staking figures (getnetworkstakeinfo)")
+        self.restart_node(1, extra_args=self.extra_args[1] + ["-disablewallet"])
+        observer = self.nodes[1]
+        assert_raises_rpc_error(-32601, "Method not found", observer.getwalletinfo)
+        assert_equal(observer.getstakinginfo(), {})
+        tip_hash = observer.getbestblockhash()
+        tip = observer.getblockheader(tip_hash)
+        assert_equal(tip["height"], final_height)
+
+        def average(blocks):
+            first = observer.getblockheader(observer.getblockhash(final_height - blocks))
+            return (tip["time"] - first["time"]) / blocks
+
+        info = observer.getnetworkstakeinfo()
+        assert_equal((info["height"], info["blockhash"], info["difficulty"]), (final_height, tip_hash, tip["difficulty"]))
+        assert_equal(info["targetspacing"], TARGET_SPACING)
+        # the staking wallet is shown the same weight for the same tip; with the staked blocks it is not 0
+        weights = {wallet["netstakeweight"] for wallet in staker.getstakinginfo().values()}
+        assert_equal(len(weights), 1)
+        assert_greater_than(info["netstakeweight"], 0)
+        assert_equal(info["netstakeweight"], weights.pop())
+        # by default over a day of blocks; over the staked blocks alone; a count above the height takes the
+        # whole chain
+        assert_equal(info["blocks"], DAY_BLOCKS)
+        assert_approx(float(info["avgblocktime"]), average(DAY_BLOCKS), 1e-9)
+        staked = final_height - LAST_POW_BLOCK
+        info = observer.getnetworkstakeinfo(staked)
+        assert_equal(info["blocks"], staked)
+        assert_approx(float(info["avgblocktime"]), average(staked), 1e-9)
+        info = observer.getnetworkstakeinfo(final_height + 1000)
+        assert_equal(info["blocks"], final_height)
+        assert_approx(float(info["avgblocktime"]), average(final_height), 1e-9)
+        # ... and so does one beyond an int
+        assert_equal(observer.getnetworkstakeinfo(2**31)["blocks"], final_height)
+        # a count must be a whole number of at least 1, whatever its size
+        for blocks in (0, -1, -2**31 - 1, 10**20, 1.5):
+            assert_raises_rpc_error(-8, "blocks must be a whole number of at least 1", observer.getnetworkstakeinfo, blocks)
+
     # ----- the test --------------------------------------------------------
 
     def run_test(self):
@@ -346,6 +396,8 @@ class PosStakingTest(BitcoinTestFramework):
         assert_equal(observer.getblock(final_hash)["flags"], "proof-of-stake")
         # the proof-of-work refusal holds at the new tip as well
         self.assert_pow_refused_above_boundary(observer, address)
+
+        self.check_network_stake_info(staker, final_height)
 
         self.log.info("Reindexing the staking node re-validates every proof-of-stake block from disk")
         self.restart_node(0, extra_args=self.extra_args[0] + ["-reindex"])

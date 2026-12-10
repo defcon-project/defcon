@@ -18,6 +18,7 @@
 #include <rpc/server_util.h>
 #include <rpc/util.h>
 #include <univalue.h>
+#include <util/strencodings.h>
 #include <validation.h>
 #include <warnings.h>
 
@@ -118,7 +119,7 @@ static RPCHelpMan getstakinginfo()
         tip_height = pindex->nHeight;
         tip_time = pindex->GetBlockTime();
         tip_difficulty = GetDifficulty(pindex);
-        nNetworkWeight = GetPoSKernelPS(pindex, consensusParams);
+        nNetworkWeight = NetworkStakeWeightForRpc(GetPoSKernelPS(pindex, consensusParams));
     }
 
     uint64_t nWeight;
@@ -352,6 +353,69 @@ static RPCHelpMan setstaking()
     };
 }
 
+static RPCHelpMan getnetworkstakeinfo()
+{
+    return RPCHelpMan{"getnetworkstakeinfo",
+        "\nReturns the network's staking figures at the chain tip. Needs no wallet: every node gives the same\n"
+        "figures for the same tip, whether it stakes or not.\n",
+        {
+            {"blocks", RPCArg::Type::NUM, RPCArg::DefaultHint{"one day of blocks: 86400 / targetspacing, 576 on mainnet"}, "The number of blocks up to the tip that avgblocktime is averaged over: a whole number of at least 1. A count above the chain's height, however large, averages over all of its blocks"},
+        },
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "height", "The height of the chain tip the figures are for"},
+                {RPCResult::Type::STR_HEX, "blockhash", "The hash of that block"},
+                {RPCResult::Type::NUM, "difficulty", "The difficulty of that block, as getblockheader gives it"},
+                {RPCResult::Type::NUM, "netstakeweight", "The network stake weight, estimated from up to 72 intervals between the last proof-of-stake blocks (blocks with a zero nonce; on some networks the genesis block is one): the netstakeweight getstakinginfo gives each staking wallet. 0 while there is no such interval, and for an estimate that is not positive"},
+                {RPCResult::Type::NUM, "targetspacing", "The block interval the chain aims at, in seconds"},
+                {RPCResult::Type::NUM, "blocks", "The number of blocks avgblocktime is averaged over: the number asked for, or fewer on a shorter chain. 0 at the genesis block"},
+                {RPCResult::Type::NUM, "avgblocktime", /*optional=*/true, "The average seconds per block over those blocks: the time from the block that many below the tip to the tip, divided by their number. Block times need not rise from one block to the next, so over a few blocks it can be small or negative. Absent when blocks is 0"},
+            }},
+        RPCExamples{
+            HelpExampleCli("getnetworkstakeinfo", "")
+    + HelpExampleCli("getnetworkstakeinfo", "1440")
+    + HelpExampleRpc("getnetworkstakeinfo", "576")
+        },
+    [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    const Consensus::Params& params = Params().GetConsensus();
+    const int64_t spacing{params.posTargetSpacing};
+    int blocks{static_cast<int>(spacing > 0 ? std::max<int64_t>(1, 86400 / spacing) : 1)};
+    if (!request.params[0].isNull()) {
+        // A whole number of at least 1, read as 64 bits: a count beyond the chain, or beyond an int, averages over all
+        // of its blocks
+        int64_t requested{0};
+        if (!ParseInt64(request.params[0].getValStr(), &requested) || requested < 1) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "blocks must be a whole number of at least 1");
+        }
+        blocks = static_cast<int>(std::min<int64_t>(requested, std::numeric_limits<int>::max()));
+    }
+
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    // One snapshot of the tip: every figure below is for the same block.
+    LOCK(cs_main);
+    CBlockIndex* tip = chainman.ActiveChain().Tip();
+    if (tip == nullptr) {
+        throw JSONRPCError(RPC_IN_WARMUP, "Chain tip not available yet");
+    }
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("height", tip->nHeight);
+    obj.pushKV("blockhash", tip->GetBlockHash().GetHex());
+    obj.pushKV("difficulty", GetDifficulty(tip));
+    // The conversion getstakinginfo makes, so the two give the same number for the same tip
+    obj.pushKV("netstakeweight", NetworkStakeWeightForRpc(GetPoSKernelPS(tip, params)));
+    obj.pushKV("targetspacing", spacing);
+    const std::optional<BlockSpacing> average{AverageBlockSpacing(tip, blocks)};
+    obj.pushKV("blocks", average ? average->blocks : 0);
+    if (average) {
+        obj.pushKV("avgblocktime", average->seconds);
+    }
+    return obj;
+},
+    };
+}
+
 
 void RegisterStakingRPCCommands(CRPCTable &t)
 {
@@ -362,6 +426,7 @@ static const CRPCCommand commands[] =
     { "staking",            &getstakinginfo,                     },
     { "staking",            &liststakingwallets,                 },
     { "staking",            &setstaking,                         },
+    { "staking",            &getnetworkstakeinfo,                },
 };
 // clang-format on
     for (const auto& c : commands) {

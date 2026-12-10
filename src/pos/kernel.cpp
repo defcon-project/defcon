@@ -6,6 +6,7 @@
 
 #include <arith_uint256.h>
 
+#include <algorithm>
 #include <limits>
 
 /**
@@ -63,6 +64,23 @@ double GetPoSKernelPS(CBlockIndex *pindex, const Consensus::Params& params)
     result *= static_cast<double>(PoSTimestampSpacing(params.posTimestampMask));
 
     return result;
+}
+
+std::optional<BlockSpacing> AverageBlockSpacing(const CBlockIndex* tip, int blocks)
+{
+    if (tip == nullptr || blocks < 1 || tip->nHeight < 1) return std::nullopt;
+    const int counted{std::min(blocks, tip->nHeight)};
+    const CBlockIndex* first{tip->GetAncestor(tip->nHeight - counted)};
+    if (first == nullptr) return std::nullopt;
+    return BlockSpacing{counted, static_cast<double>(tip->GetBlockTime() - first->GetBlockTime()) / counted};
+}
+
+uint64_t NetworkStakeWeightForRpc(double weight)
+{
+    if (!(weight > 0)) return 0;
+    // 2^64, which a double holds exactly: every double below it converts
+    if (weight >= 18446744073709551616.0) return std::numeric_limits<uint64_t>::max();
+    return static_cast<uint64_t>(weight);
 }
 
 /**
