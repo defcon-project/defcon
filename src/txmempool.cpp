@@ -27,6 +27,7 @@
 #include <evo/deterministicmns.h>
 #include <llmq/instantsend.h>
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -226,6 +227,19 @@ void CTxMemPool::UpdateTransactionsFromBlock(const std::vector<uint256> &vHashes
         if (const std::optional<txiter> txiter = GetIter(txid)) {
             removeRecursive((*txiter)->GetTx(), MemPoolRemovalReason::SIZELIMIT);
         }
+    }
+
+    // What a transaction of a disconnected block brought back may change what its descendants depend on: nothing
+    // is kept on top of a special transaction, so where the transaction that is back is one, or is built on one,
+    // the pins below it go, before room is made next. No lock is looked up for that: a reorganisation is under way.
+    // Without a pin there is nothing to take, and no walk.
+    for (const uint256& hash : vHashesToUpdate) {
+        if (m_pinned_usage == 0) break;
+        const txiter back{mapTx.find(hash)};
+        if (back == mapTx.end() || !DependsOnSpecialTx(*back)) continue;
+        setEntries descendants;
+        CalculateDescendants(back, descendants);
+        for (txiter descendant : descendants) Unpin(descendant);
     }
 }
 
@@ -502,6 +516,11 @@ void CTxMemPool::AddTransactionsUpdated(unsigned int n)
 
 void CTxMemPool::addUnchecked(const CTxMemPoolEntry &entry, setEntries &setAncestors, bool validFeeEstimate)
 {
+    // Whether an InstantSend lock keeps the entry is asked before anything changes: the lock manager reads its
+    // database for that, which can fail. What the entry depends on is known once its parents are linked, so the
+    // pin follows at the end.
+    const bool holds_lock{LockKeepsEntry(entry)};
+
     // Add to memory pool without checking anything.
     // Used by AcceptToMemoryPool(), which DOES do
     // all the appropriate checks.
@@ -555,6 +574,9 @@ void CTxMemPool::addUnchecked(const CTxMemPoolEntry &entry, setEntries &setAnces
     if (m_dmnman) {
         addUncheckedProTx(newit, tx);
     }
+
+    // Kept for its lock, unless it is built on a special transaction
+    if (holds_lock && !DependsOnSpecialTx(*newit)) Pin(newit);
 }
 
 void CTxMemPool::addAddressIndex(const CTxMemPoolEntry& entry, const CCoinsViewCache& view)
@@ -740,6 +762,7 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
     // We increment mempool sequence value no matter removal reason
     // even if not directly reported below.
     uint64_t mempool_sequence = GetAndIncrementSequence();
+    m_pin_candidates.erase(it->GetTx().GetHash());
 
     if (reason != MemPoolRemovalReason::BLOCK) {
         // Notify clients that a transaction has been removed from the mempool
@@ -771,6 +794,7 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
     totalTxSize -= it->GetTxSize();
     m_total_fee -= it->GetFee();
     cachedInnerUsage -= it->DynamicMemoryUsage();
+    if (it->IsInstantSendPinned()) m_pinned_usage -= EntryUsage(*it);
     cachedInnerUsage -= memusage::DynamicUsage(it->GetMemPoolParentsConst()) + memusage::DynamicUsage(it->GetMemPoolChildrenConst());
     mapTx.erase(it);
     nTransactionsUpdated++;
@@ -1110,6 +1134,20 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
     }
     // Before the txs in the new block have been removed from the mempool, update policy estimates
     if (minerPolicyEstimator) {minerPolicyEstimator->processBlock(nBlockHeight, entries);}
+    // A special transaction that is mined no longer stands under its descendants: those that stay in the mempool may
+    // be kept for a lock from here on. Whether one holds a lock is for the lock manager's worker to find out
+    // (PinCandidates): no lock is looked up while a block is being connected.
+    std::vector<uint256> below_special;
+    if (m_isman && m_isman->KeepsLockedTxs()) {
+        for (const auto& tx : vtx) {
+            if (!tx->HasExtraPayloadField()) continue;
+            const txiter special{mapTx.find(tx->GetHash())};
+            if (special == mapTx.end()) continue;
+            setEntries descendants;
+            CalculateDescendants(special, descendants);
+            for (txiter descendant : descendants) below_special.push_back(descendant->GetTx().GetHash());
+        }
+    }
     for (const auto& tx : vtx)
     {
         txiter it = mapTx.find(tx->GetHash());
@@ -1124,6 +1162,10 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
         }
         ClearPrioritisation(tx->GetHash());
     }
+    for (const uint256& txid : below_special) {
+        if (mapTx.count(txid) != 0) m_pin_candidates.insert(txid);
+    }
+    if (!m_pin_candidates.empty()) m_has_pin_candidates = true;
     lastRollingFeeUpdate = GetTime();
     blockSinceLastRollingFeeBump = true;
 }
@@ -1157,6 +1199,9 @@ void CTxMemPool::_clear()
     totalTxSize = 0;
     m_total_fee = 0;
     cachedInnerUsage = 0;
+    m_pinned_usage = 0;
+    m_pin_candidates.clear();
+    m_has_pin_candidates = false;
     lastRollingFeeUpdate = GetTime();
     blockSinceLastRollingFeeBump = false;
     rollingMinimumFeeRate = 0;
@@ -1182,6 +1227,7 @@ void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendhei
     uint64_t checkTotal = 0;
     CAmount check_total_fee{0};
     uint64_t innerUsage = 0;
+    uint64_t pinned_usage{0};
     uint64_t prev_ancestor_count{0};
 
     CCoinsViewCache mempoolDuplicate(const_cast<CCoinsViewCache*>(&active_coins_tip));
@@ -1190,6 +1236,7 @@ void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendhei
         checkTotal += it->GetTxSize();
         check_total_fee += it->GetFee();
         innerUsage += it->DynamicMemoryUsage();
+        if (it->IsInstantSendPinned()) pinned_usage += EntryUsage(*it);
         const CTransaction& tx = it->GetTx();
         innerUsage += memusage::DynamicUsage(it->GetMemPoolParentsConst()) + memusage::DynamicUsage(it->GetMemPoolChildrenConst());
         CTxMemPoolEntry::Parents setParentCheck;
@@ -1275,6 +1322,7 @@ void CTxMemPool::check(const CCoinsViewCache& active_coins_tip, int64_t spendhei
     assert(totalTxSize == checkTotal);
     assert(m_total_fee == check_total_fee);
     assert(innerUsage == cachedInnerUsage);
+    assert(pinned_usage == m_pinned_usage);
 }
 
 bool CTxMemPool::CompareDepthAndScore(const uint256& hasha, const uint256& hashb)
@@ -1658,7 +1706,7 @@ void CCoinsViewMemPool::PackageAddTransaction(const CTransactionRef& tx)
 size_t CTxMemPool::DynamicMemoryUsage() const {
     LOCK(cs);
     // Estimate the overhead of mapTx to be 12 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(vTxHashes) + cachedInnerUsage;
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(vTxHashes) + memusage::DynamicUsage(m_pin_candidates) + cachedInnerUsage;
 }
 
 void CTxMemPool::RemoveUnbroadcastTx(const uint256& txid, const bool unchecked) {
@@ -1678,6 +1726,142 @@ void CTxMemPool::RemoveStaged(setEntries &stage, bool updateDescendants, MemPool
     }
 }
 
+size_t CTxMemPool::EntryUsage(const CTxMemPoolEntry& entry) const
+{
+    AssertLockHeld(cs);
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) + entry.DynamicMemoryUsage() +
+           entry.GetTx().vin.size() * memusage::IncrementalDynamicUsage(mapNextTx) +
+           sizeof(decltype(vTxHashes)::value_type);
+}
+
+void CTxMemPool::Pin(txiter it)
+{
+    AssertLockHeld(cs);
+    if (it->IsInstantSendPinned()) return;
+    mapTx.modify(it, [](CTxMemPoolEntry& e) { e.SetInstantSendPinned(true); });
+    m_pinned_usage += EntryUsage(*it);
+}
+
+void CTxMemPool::Unpin(txiter it)
+{
+    AssertLockHeld(cs);
+    if (!it->IsInstantSendPinned()) return;
+    m_pinned_usage -= EntryUsage(*it);
+    mapTx.modify(it, [](CTxMemPoolEntry& e) { e.SetInstantSendPinned(false); });
+}
+
+bool CTxMemPool::DependsOnSpecialTx(const CTxMemPoolEntry& entry) const
+{
+    AssertLockHeld(cs);
+    // The entry and its in-mempool ancestors, which the ancestor limit bounds
+    std::vector<const CTxMemPoolEntry*> todo{&entry};
+    std::set<const CTxMemPoolEntry*> seen;
+    while (!todo.empty()) {
+        const CTxMemPoolEntry* next{todo.back()};
+        todo.pop_back();
+        if (!seen.insert(next).second) continue;
+        if (next->GetTx().HasExtraPayloadField()) return true;
+        for (const CTxMemPoolEntry& parent : next->GetMemPoolParentsConst()) {
+            todo.push_back(&parent);
+        }
+    }
+    return false;
+}
+
+std::chrono::seconds CTxMemPool::PinCutoff() const
+{
+    return GetTime<std::chrono::seconds>() - std::chrono::hours{gArgs.GetArg("-mempoolexpiry", DEFAULT_MEMPOOL_EXPIRY)};
+}
+
+bool CTxMemPool::LockKeepsEntry(const CTxMemPoolEntry& entry) const
+{
+    AssertLockHeld(cs);
+    return m_isman && m_isman->KeepsLockedTxs() && entry.GetTime() >= PinCutoff() && m_isman->KeepsInMempool(entry.GetTx());
+}
+
+bool CTxMemPool::HoldsInstantSendLock(const CTxMemPoolEntry& entry) const
+{
+    AssertLockHeld(cs);
+    // Kept for its lock: an ordinary transaction that depends on no special one, for as long as any
+    // transaction is kept. A special transaction can become impossible to mine for reasons other than its
+    // inputs, and takes what depends on it along; and whatever stays unmined past the expiry time is treated
+    // as before, so that the room it takes can be made free again.
+    return LockKeepsEntry(entry) && !DependsOnSpecialTx(entry);
+}
+
+bool CTxMemPool::KeepForInstantSend(txiter it, const setEntries& with_descendants)
+{
+    AssertLockHeld(cs);
+    bool keep{false};
+    for (txiter entry : with_descendants) {
+        // The lock manager is asked as well: a lock may be known by now that was not when the entry was added
+        if (!entry->IsInstantSendPinned() && HoldsInstantSendLock(*entry)) Pin(entry);
+        if (entry->IsInstantSendPinned()) keep = true;
+    }
+    // Removing an entry takes its descendants along, so it stays with the pinned one
+    if (keep) Pin(it);
+    return keep;
+}
+
+void CTxMemPool::PinInstantSendLocked(const uint256& txid)
+{
+    AssertLockHeld(cs);
+    if (const txiter it{mapTx.find(txid)}; it != mapTx.end() && HoldsInstantSendLock(*it)) Pin(it);
+}
+
+std::vector<CTxMemPool::txiter> CTxMemPool::EntriesToPin(const std::function<bool(const CTransaction&)>& holds_lock) const
+{
+    AssertLockHeld(cs);
+    std::vector<txiter> entries;
+    const auto cutoff{PinCutoff()};
+    for (txiter it = mapTx.begin(); it != mapTx.end(); ++it) {
+        if (!it->IsInstantSendPinned() && it->GetTime() >= cutoff && holds_lock(it->GetTx()) && !DependsOnSpecialTx(*it)) entries.push_back(it);
+    }
+    return entries;
+}
+
+void CTxMemPool::PinEntries(const std::vector<txiter>& entries)
+{
+    AssertLockHeld(cs);
+    // A pin changes where an entry stands in the eviction order only: the entries that were found are still there
+    for (txiter it : entries) Pin(it);
+}
+
+void CTxMemPool::PinCandidates()
+{
+    AssertLockHeld(cs);
+    for (const uint256& txid : m_pin_candidates) {
+        if (const txiter it{mapTx.find(txid)}; it != mapTx.end() && !it->IsInstantSendPinned() && HoldsInstantSendLock(*it)) Pin(it);
+    }
+    // Forgotten once all were looked at
+    m_pin_candidates.clear();
+    m_has_pin_candidates = false;
+}
+
+void CTxMemPool::ReviewInstantSendPins()
+{
+    AssertLockHeld(cs);
+    // Pinned entries are the last ones of the index
+    std::vector<txiter> pinned;
+    const auto& by_score{mapTx.get<descendant_score>()};
+    for (auto it = by_score.rbegin(); it != by_score.rend() && it->IsInstantSendPinned(); ++it) {
+        pinned.push_back(mapTx.iterator_to(*it));
+    }
+    // Descendants first: an entry keeps its pin for as long as one of its descendants has one
+    std::sort(pinned.begin(), pinned.end(), [](txiter a, txiter b) {
+        return a->GetCountWithAncestors() > b->GetCountWithAncestors();
+    });
+    for (txiter it : pinned) {
+        if (HoldsInstantSendLock(*it)) continue;
+        setEntries descendants;
+        CalculateDescendants(it, descendants);
+        if (std::any_of(descendants.begin(), descendants.end(), [&](txiter entry) { return entry != it && entry->IsInstantSendPinned(); })) {
+            continue;
+        }
+        Unpin(it);
+    }
+}
+
 int CTxMemPool::Expire(std::chrono::seconds time)
 {
     AssertLockHeld(cs);
@@ -1685,8 +1869,16 @@ int CTxMemPool::Expire(std::chrono::seconds time)
     indexed_transaction_set::index<entry_time>::type::iterator it = mapTx.get<entry_time>().begin();
     setEntries toremove;
     while (it != mapTx.get<entry_time>().end() && it->GetTime() < time) {
-        // locked txes do not expire until mined and have sufficient confirmations
-        if (m_isman->IsLocked(it->GetTx().GetHash())) {
+        // locked txes, and the txes they depend on, do not expire until mined and have sufficient confirmations
+        const txiter entry{mapTx.project<0>(it)};
+        bool keep{m_isman->IsLocked(it->GetTx().GetHash())};
+        // Before the rules are in force the expiry is as it always was: no walk of the descendants
+        if (!keep && m_isman->KeepsLockedTxs()) {
+            setEntries descendants;
+            CalculateDescendants(entry, descendants);
+            keep = KeepForInstantSend(entry, descendants);
+        }
+        if (keep) {
             it++;
             continue;
         }
@@ -1772,6 +1964,22 @@ void CTxMemPool::TrimToSize(size_t sizelimit, std::vector<COutPoint>* pvNoSpends
     while (!mapTx.empty() && DynamicMemoryUsage() > sizelimit) {
         indexed_transaction_set::index<descendant_score>::type::iterator it = mapTx.get<descendant_score>().begin();
 
+        // Pinned entries sort last: once one is reached, nothing that may be evicted is left, unless
+        // a pin has lost its reason. The review asks the lock manager about every pinned entry, so it
+        // runs at most once in PIN_REVIEW_INTERVAL (a clock that was set back counts as time passed).
+        if (it->IsInstantSendPinned()) {
+            const auto now{GetTime<std::chrono::seconds>()};
+            if (now >= m_last_pin_review && now - m_last_pin_review < PIN_REVIEW_INTERVAL) break;
+            m_last_pin_review = now;
+            ReviewInstantSendPins();
+            if (mapTx.get<descendant_score>().begin()->IsInstantSendPinned()) break;
+            continue;
+        }
+        setEntries stage;
+        CalculateDescendants(mapTx.project<0>(it), stage);
+        // Before the rules are in force nothing is kept for a lock, and no entry is asked about (as in Expire)
+        if (m_isman && m_isman->KeepsLockedTxs() && KeepForInstantSend(mapTx.project<0>(it), stage)) continue;
+
         // We set the new mempool min fee to the feerate of the removed set, plus the
         // "minimum reasonable fee rate" (ie some value under which we consider txn
         // to have 0 fee). This way, we don't allow txn to enter mempool with feerate
@@ -1781,8 +1989,6 @@ void CTxMemPool::TrimToSize(size_t sizelimit, std::vector<COutPoint>* pvNoSpends
         trackPackageRemoved(removed);
         maxFeeRateRemoved = std::max(maxFeeRateRemoved, removed);
 
-        setEntries stage;
-        CalculateDescendants(mapTx.project<0>(it), stage);
         nTxnRemoved += stage.size();
 
         std::vector<CTransaction> txn;

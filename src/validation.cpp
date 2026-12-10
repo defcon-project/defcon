@@ -678,18 +678,26 @@ private:
                        std::map<const uint256, const MempoolAcceptResult>& results)
          EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_pool.cs);
 
-    // Compare a package's feerate against minimum allowed.
-    bool CheckFeeRate(size_t package_size, CAmount package_fee, TxValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, m_pool.cs)
+    // Compare a transaction's feerate against minimum allowed. The mempool's own minimum, which rises
+    // while it is full, does not apply to a transaction an InstantSend quorum has committed to: the
+    // mempool keeps such a transaction however full it is. The minimum relay fee applies to every one.
+    bool CheckFeeRate(const CTransaction& tx, size_t package_size, CAmount package_fee, TxValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(::cs_main, m_pool.cs)
     {
         AssertLockHeld(::cs_main);
         AssertLockHeld(m_pool.cs);
         CAmount mempoolRejectFee = m_pool.GetMinFee(gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE) * 1000000).GetFee(package_size);
-        if (mempoolRejectFee > 0 && package_fee < mempoolRejectFee) {
+        if (mempoolRejectFee > 0 && package_fee < mempoolRejectFee && !m_chain_helper.HasInstantSendEvidence(tx)) {
             return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "mempool min fee not met", strprintf("%d < %d", package_fee, mempoolRejectFee));
         }
 
-        if (package_fee < ::minRelayTxFee.GetFee(package_size)) {
-            return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met", strprintf("%d < %d", package_fee, ::minRelayTxFee.GetFee(package_size)));
+        // The same fee as ::minRelayTxFee.GetFee(package_size), whose product does not fit for a very high
+        // minimum relay feerate. A fee that itself does not fit is more than any transaction pays.
+        const std::optional<CAmount> min_relay_fee{GetFeeNoOverflow(::minRelayTxFee.GetFeePerK(), static_cast<int64_t>(package_size))};
+        if (!min_relay_fee) {
+            return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met", strprintf("%d < %d/kB for %d bytes", package_fee, ::minRelayTxFee.GetFeePerK(), package_size));
+        }
+        if (package_fee < *min_relay_fee) {
+            return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met", strprintf("%d < %d", package_fee, *min_relay_fee));
         }
         return true;
     }
@@ -890,7 +898,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     // Checking of fee for MNHF_SIGNAL should be skipped: mnhf does not have
     // inputs, outputs, or fee
     if (!tx.IsSpecialTxVersion() || tx.nType != TRANSACTION_MNHF_SIGNAL) {
-        if (!bypass_limits && !CheckFeeRate(ws.m_vsize, ws.m_modified_fees, state)) return false;
+        if (!bypass_limits && !CheckFeeRate(tx, ws.m_vsize, ws.m_modified_fees, state)) return false;
     }
 
     // Calculate in-mempool ancestors, up to a limit.
@@ -3179,6 +3187,9 @@ bool CChainState::ConnectTip(BlockValidationState& state, CBlockIndex* pindexNew
     m_chain.SetTip(pindexNew);
     bls_scheme_guard.Commit();
     UpdateTip(pindexNew);
+    // The InstantSend mempool rules hold for the block after this tip: decided now, before the next block of a batch
+    // is connected. It does not throw (a lock it cannot read stops the node in order).
+    m_chain_helper->SetInstantSendTipHeight(pindexNew->nHeight);
 
     int64_t nTime6 = GetTimeMicros(); nTimePostConnect += nTime6 - nTime5; nTimeTotal += nTime6 - nTime1;
     LogPrint(BCLog::BENCHMARK, "  - Connect postprocess: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime6 - nTime5) * MILLI, nTimePostConnect * MICRO, nTimePostConnect * MILLI / nBlocksTotal);

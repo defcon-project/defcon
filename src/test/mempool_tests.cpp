@@ -10,6 +10,8 @@
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
+#include <limits>
+#include <utility>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(mempool_tests, TestingSetup)
@@ -589,6 +591,28 @@ inline CTransactionRef make_tx(std::vector<CAmount>&& output_values, std::vector
     return MakeTransactionRef(tx);
 }
 
+BOOST_AUTO_TEST_CASE(FeeNoOverflowTest)
+{
+    // The same fee as CFeeRate::GetFee() where that can form its product...
+    for (const CAmount rate : {CAmount{0}, CAmount{1}, CAmount{999}, CAmount{1000}, CAmount{1001}, CAmount{64000}, MAX_MONEY / 1000000}) {
+        for (const int64_t size : {int64_t{0}, int64_t{1}, int64_t{83}, int64_t{226}, int64_t{999}, int64_t{1000}, int64_t{100000}}) {
+            BOOST_TEST_CONTEXT("rate " << rate << " size " << size)
+            {
+                const auto fee{GetFeeNoOverflow(rate, size)};
+                BOOST_REQUIRE(fee);
+                BOOST_CHECK_EQUAL(*fee, CFeeRate(rate).GetFee(static_cast<uint32_t>(size)));
+            }
+        }
+    }
+    // ... and the fee itself where the product does not fit: MAX_MONEY per kB for 185 bytes
+    const auto high{GetFeeNoOverflow(MAX_MONEY, 185)};
+    BOOST_REQUIRE(high);
+    BOOST_CHECK_EQUAL(*high, MAX_MONEY / 1000 * 185);
+    BOOST_CHECK(MoneyRange(*high));
+    // No value when the fee does not fit either
+    BOOST_CHECK(!GetFeeNoOverflow(std::numeric_limits<CAmount>::max(), 1001));
+    BOOST_CHECK(GetFeeNoOverflow(std::numeric_limits<CAmount>::max(), 1000));
+}
 
 BOOST_AUTO_TEST_CASE(MempoolAncestryTests)
 {

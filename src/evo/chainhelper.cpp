@@ -61,6 +61,10 @@ std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> CChainstateH
 
 bool CChainstateHelper::IsInstantSendWaitingForTx(const uint256& hash) const { return isman.IsWaitingForTx(hash); }
 
+bool CChainstateHelper::HasInstantSendEvidence(const CTransaction& tx) const { return isman.HasInstantSendEvidence(tx); }
+
+void CChainstateHelper::SetInstantSendTipHeight(int height) { isman.SetTipHeight(height); }
+
 bool CChainstateHelper::RemoveConflictingISLockByTx(const CTransaction& tx)
 {
     const auto islock = isman.GetConflictingLock(tx);

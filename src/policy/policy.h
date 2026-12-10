@@ -13,6 +13,7 @@
 #include <script/standard.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 class CCoinsViewCache;
@@ -33,6 +34,8 @@ static constexpr unsigned int MAX_P2SH_SIGOPS{15};
 static constexpr unsigned int MAX_STANDARD_TX_SIGOPS{4000};
 /** Default for -maxmempool, maximum megabytes of mempool memory usage */
 static constexpr unsigned int DEFAULT_MAX_MEMPOOL_SIZE{300};
+/** Default for -mempoolexpiry, expiration time for mempool transactions in hours */
+static constexpr unsigned int DEFAULT_MEMPOOL_EXPIRY{336};
 /** Default for -incrementalrelayfee, which sets the minimum feerate increase for mempool limiting or BIP 125 replacement **/
 static constexpr unsigned int DEFAULT_INCREMENTAL_RELAY_FEE{1000};
 /** Default for -bytespersigop */
@@ -119,5 +122,12 @@ static inline int64_t GetVirtualTransactionSize(const CTransaction& tx)
 {
     return GetVirtualTransactionSize(tx, 0, 0);
 }
+
+/** The fee for size bytes at fee_per_k per kB, as CFeeRate::GetFee() gives it for a feerate that is not
+ *  negative (rounded down, at least one unit for a feerate above zero), computed without the overflow of
+ *  its product. A negative feerate, which no caller passes, gives no fee: 0. No value if the fee itself
+ *  does not fit, nor for a size above a thousandth of the largest amount, far beyond any transaction,
+ *  where the computation would not. */
+std::optional<CAmount> GetFeeNoOverflow(CAmount fee_per_k, int64_t size);
 
 #endif // BITCOIN_POLICY_POLICY_H

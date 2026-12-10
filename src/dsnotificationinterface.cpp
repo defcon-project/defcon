@@ -135,7 +135,7 @@ void CDSNotificationInterface::TransactionRemovedFromMempool(const CTransactionR
 {
     assert(m_llmq_ctx);
 
-    m_llmq_ctx->isman->TransactionRemovedFromMempool(ptx);
+    m_llmq_ctx->isman->TransactionRemovedFromMempool(ptx, reason);
 }
 
 void CDSNotificationInterface::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)

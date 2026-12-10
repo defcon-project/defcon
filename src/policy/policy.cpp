@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
@@ -178,6 +179,21 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
     }
 
     return true;
+}
+
+std::optional<CAmount> GetFeeNoOverflow(CAmount fee_per_k, int64_t size)
+{
+    if (fee_per_k <= 0 || size <= 0) return 0;
+    // fee_per_k * size / 1000, with fee_per_k = 1000 * q + p: q * size + p * size / 1000
+    constexpr CAmount max{std::numeric_limits<CAmount>::max()};
+    const CAmount q{fee_per_k / 1000};
+    const CAmount p{fee_per_k % 1000};
+    if (size > max / 1000 || q > max / size) return std::nullopt;
+    const CAmount whole{q * size};
+    const CAmount part{p * size / 1000};
+    if (part > max - whole) return std::nullopt;
+    const CAmount fee{whole + part};
+    return fee == 0 ? CAmount{1} : fee;
 }
 
 int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int bytes_per_sigop)

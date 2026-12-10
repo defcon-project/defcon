@@ -112,6 +112,7 @@ BASE_SCRIPTS = [
     'rpc_fundrawtransaction.py --legacy-wallet --nohd',
     'rpc_fundrawtransaction.py --descriptors',
     'p2p_quorum_data.py',
+    'feature_instantsend_mempool.py',
     # vv Tests less than 2m vv
     'p2p_instantsend.py',
     'feature_llmq_is_nonrotation.py',
