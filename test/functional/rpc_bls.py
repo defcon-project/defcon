@@ -54,6 +54,23 @@ class BLSRPCTest(BitcoinTestFramework):
         assert_raises_rpc_error(-8, "bls_legacy_scheme must be", node.bls, "generate", "invalid")
         if self.is_wallet_compiled():
             assert_equal(len(node.listblsaddresses()), 3)
+            # The answer is an object of addresses, each under its position in the wallet, and the help says so
+            # (it used to describe nested arrays)
+            for position, address in node.listblsaddresses().items():
+                assert position.isdigit(), position
+                assert isinstance(address, str) and address, address
+            bls_help = node.help("listblsaddresses")
+            result_help = bls_help[bls_help.index("Result:"):bls_help.index("Examples:")]
+            assert "each under its position in the wallet" in result_help, result_help
+            assert "[" not in result_help, result_help
+            # ... and that its keys are not a fixed set: the help of an object of any keys ends its list with "..."
+            assert "..." in result_help, result_help
+            # The help of listunspent gives the 576 blocks before the DFCN-scale amounts are mixed as the default
+            # they are, not as the height on every network, and says what regtest may set (cj4use: from the
+            # activation height on, or never)
+            unspent_help = " ".join(node.help("listunspent").split())
+            assert "by default 576 blocks after the v23.1 activation height" in unspent_help, unspent_help
+            assert "regtest can set it to the activation height or any later one, or to never" in unspent_help, unspent_help
             self.restart_node(0)
             assert_equal(len(node.listblsaddresses()), 3)
 

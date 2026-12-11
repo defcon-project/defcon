@@ -3611,8 +3611,9 @@ static RPCHelpMan listunspent()
                         "0=ALL_COINS, 1=ONLY_FULLY_MIXED, 2=ONLY_READY_TO_MIX, 3=ONLY_NONDENOMINATED,\n"
                         "4=ONLY_MASTERNODE_COLLATERAL, 5=ONLY_COINJOIN_COLLATERAL\n"
                         "1 and 2 also list the DFCN-scale amounts (100.001, 1000.01, 10000.1) by their rounds, and 3 leaves them out;\n"
-                        "the client mixes those amounts only from 576 blocks after the v23.1 activation height, and an\n"
-                        "exact-amount P2PK output listed there is not a mixing candidate." },
+                        "the client mixes those amounts only from the DFCN-scale mixing height: by default 576 blocks after\n"
+                        "the v23.1 activation height, while regtest can set it to the activation height or any later one, or\n"
+                        "to never; an exact-amount P2PK output listed there is not a mixing candidate." },
                 },
                 "query_options"},
         },
@@ -5150,16 +5151,9 @@ static RPCHelpMan listblsaddresses()
         "To receive at a BLS address, use a legacy wallet.\n",
         {},
         RPCResult{
-            RPCResult::Type::ARR, "", "",
+            RPCResult::Type::OBJ_DYN, "", "The BLS addresses, each under its position in the wallet",
             {
-                {RPCResult::Type::ARR, "", "",
-                {
-                    {RPCResult::Type::ARR_FIXED, "", "",
-                    {
-                        {RPCResult::Type::NUM, "id", "Position of address in wallet"},
-                        {RPCResult::Type::STR, "address", "The BLS public address"},
-                    }},
-                }},
+                {RPCResult::Type::STR, "id", "The BLS public address at this position"},
             }},
         RPCExamples{
             HelpExampleCli("listblsaddresses", "")
