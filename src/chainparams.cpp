@@ -896,6 +896,7 @@ public:
         UpdateDevnetDSLCommitmentV2HeightFromArgs(args);
         ApplyV231ActivationBundle(consensus, V231_DEVNET_ACTIVATION_HEIGHT, CBaseChainParams::DEVNET);
         UpdateDevnetV231ActivationHeightFromArgs(args);
+        UpdateDevnetInstantSendLockedMempoolHeightFromArgs(args);
 
         fDefaultConsistencyChecks = false;
         fRequireStandard = false;
@@ -1001,6 +1002,13 @@ public:
     void UpdateDevnetV231ActivationHeightFromArgs(const ArgsManager& args);
 
     /**
+     * Sets the height from which a devnet's nodes keep InstantSend-locked
+     * transactions (nInstantSendLockedMempoolHeight) without rebuilding the
+     * binary, so the rehearsal runs on the binary that ships.
+     */
+    void UpdateDevnetInstantSendLockedMempoolHeightFromArgs(const ArgsManager& args);
+
+    /**
      * Allows modifying the LLMQ type for ChainLocks.
      */
     void UpdateDevnetLLMQChainLocks(Consensus::LLMQType llmqType)
@@ -1080,6 +1088,8 @@ public:
         consensus.nMasternodePaymentsIncreasePeriod = 10;
         consensus.nInstantSendConfirmationsRequired = 2;
         consensus.nInstantSendKeepLock = 6;
+        // In force from the start; -testactivationheight=islockkeep@N moves it. Unset on the other networks.
+        consensus.nInstantSendLockedMempoolHeight = 0;
         consensus.nBudgetPaymentsStartBlock = 1000;
         consensus.nBudgetPaymentsCycleBlocks = 50;
         consensus.nBudgetPaymentsWindowBlocks = 10;
@@ -1421,6 +1431,9 @@ static void MaybeUpdateHeights(const ArgsManager& args, Consensus::Params& conse
         } else if (name == "cj4use") {
             // U, the height from which the mixing client may mix the DFCN-scale amounts, in place of H + 576.
             consensus.nDfcnScaleMixingHeightOverride = int{height};
+        } else if (name == "islockkeep") {
+            // The height from which a full mempool keeps InstantSend-locked transactions and their locks.
+            consensus.nInstantSendLockedMempoolHeight = int{height};
         } else {
             throw std::runtime_error(strprintf("Invalid name (%s) for -testactivationheight=name@height.", arg));
         }
@@ -1876,6 +1889,22 @@ void CDevNetParams::UpdateDevnetV231ActivationHeightFromArgs(const ArgsManager& 
     ApplyV231ActivationBundle(consensus, nHeight, CBaseChainParams::DEVNET);
 }
 
+void CDevNetParams::UpdateDevnetInstantSendLockedMempoolHeightFromArgs(const ArgsManager& args)
+{
+    if (!args.IsArgSet("-islockkeepheight")) return;
+
+    // Parsed strictly, as -v231activationheight is: the largest int would
+    // silently mean "never".
+    const std::string value{args.GetArg("-islockkeepheight", "")};
+    int32_t nHeight{0};
+    if (!ParseInt32(value, &nHeight) || nHeight < 0 || nHeight == std::numeric_limits<int>::max()) {
+        throw std::runtime_error(strprintf("Invalid value of islockkeepheight (%s)", value));
+    }
+
+    LogPrintf("Setting islockkeepheight to %d\n", nHeight);
+    consensus.nInstantSendLockedMempoolHeight = nHeight;
+}
+
 void CDevNetParams::UpdateLLMQDevnetParametersFromArgs(const ArgsManager& args)
 {
     if (!args.IsArgSet("-llmqdevnetparams")) return;
@@ -2293,7 +2322,8 @@ void SetupChainParamsOptions(ArgsManager& argsman)
     argsman.AddArg("-dslenforcementheight=<n>", "Height from which a DSL verdict suspends rewards and bans, instead of only being recorded. Must not be below -dslactivationheight; the gap between them is the shadow window (default: unreachable, devnet-only)", ArgsManager::ALLOW_INT, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-dslcommitmentv2height=<n>", "Height from which DSL service commitments must carry the observed bitfield (format version 2); below it version 1 stays required, so a devnet that already carries version-1 commitments keeps its history valid. Every node must run a binary that knows the format before this height (default: 0, i.e. version 2 from the first commitment; devnet-only)", ArgsManager::ALLOW_INT, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-v231activationheight=<n>", "Height from which the v23.1 bundle applies: the masternode payment falls to 5000, llmq_400_60 and llmq_400_85 stop forming, and no superblock path skips the coinstake ceiling. Must be a multiple of 576, above the Q60 ChainLocks switchover and not below the proof-of-stake coinbase bound. Every node must run with the same value before this height, and a node without it forks off there (default: unreachable, devnet-only)", ArgsManager::ALLOW_INT, OptionsCategory::CHAINPARAMS);
-    argsman.AddArg("-testactivationheight=name@height.", strprintf("Set the activation height of 'name' (bip147, bip34, dersig, cltv, csv, dip0001, dip0008, v19, v20, mn_rr, posv2, poscoinbase, posmodifier, postime, posfeeburn, compute, superblocksretired, chainlocksv2, instantsendv2, v23, v231, cj4use, dsl, dslenforcement, dslcommitmentv2). v23 schedules the whole mainnet bundle at one height, exactly as the release does, including the Sentinel layer's start at v23+%d; dslenforcement stays unset, as the release leaves it. v231 sets only the height the masternode payment and the superblock ceiling read. cj4use sets the height from which the mixing client may mix the DFCN-scale amounts, in place of a fixed delay after v231; it needs v231 and may not be below it. (regtest-only)", V23_DSL_ACTIVATION_OFFSET), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-islockkeepheight=<n>", "Height from which a node keeps InstantSend-locked transactions and their locks when its mempool makes room, and takes in a transaction a quorum has committed to below its mempool's minimum fee. Not a consensus rule, but a node that keeps a lock refuses a block that conflicts with it: every node should run with the same value before this height (default: unreachable, devnet-only)", ArgsManager::ALLOW_INT, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-testactivationheight=name@height.", strprintf("Set the activation height of 'name' (bip147, bip34, dersig, cltv, csv, dip0001, dip0008, v19, v20, mn_rr, posv2, poscoinbase, posmodifier, postime, posfeeburn, compute, superblocksretired, chainlocksv2, instantsendv2, v23, v231, cj4use, islockkeep, dsl, dslenforcement, dslcommitmentv2). v23 schedules the whole mainnet bundle at one height, exactly as the release does, including the Sentinel layer's start at v23+%d; dslenforcement stays unset, as the release leaves it. v231 sets only the height the masternode payment and the superblock ceiling read. cj4use sets the height from which the mixing client may mix the DFCN-scale amounts, in place of a fixed delay after v231; it needs v231 and may not be below it. islockkeep sets the height from which a full mempool keeps InstantSend-locked transactions and their locks (regtest: 0). (regtest-only)", V23_DSL_ACTIVATION_OFFSET), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-vbparams=<deployment>:<start>:<end>(:min_activation_height(:<window>:<threshold/thresholdstart>(:<thresholdmin>:<falloffcoeff>:<mnactivation>)))",
                  "Use given start/end times and min_activation_height for specified version bits deployment (regtest-only). "
                  "Specifying window, threshold/thresholdstart, thresholdmin, falloffcoeff and mnactivation is optional.", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);

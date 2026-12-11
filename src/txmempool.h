@@ -7,6 +7,8 @@
 #define BITCOIN_TXMEMPOOL_H
 
 #include <atomic>
+#include <chrono>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -112,6 +114,8 @@ private:
     const int64_t nTime;            //!< Local time when entering the mempool
     const unsigned int entryHeight; //!< Chain height when entering the mempool
     const bool spendsCoinbase;      //!< keep track of transactions that spend a coinbase
+    //! Not removed to make room or for its age: holds an InstantSend lock, or a descendant does
+    bool m_instantsend_pinned{false};
     const int64_t sigOpCount;       //!< Legacy sig ops plus P2SH sig op count
     int64_t feeDelta{0};            //!< Used for determining the priority of the transaction for mining in a block
     LockPoints lockPoints;          //!< Track the height and time at which tx was final
@@ -145,6 +149,8 @@ public:
     int64_t GetModifiedFee() const { return nFee + feeDelta; }
     size_t DynamicMemoryUsage() const { return nUsageSize; }
     const LockPoints& GetLockPoints() const { return lockPoints; }
+    bool IsInstantSendPinned() const { return m_instantsend_pinned; }
+    void SetInstantSendPinned(bool pinned) { m_instantsend_pinned = pinned; }
 
     // Adjusts the descendant state.
     void UpdateDescendantState(int64_t modifySize, CAmount modifyFee, int64_t modifyCount);
@@ -198,12 +204,15 @@ struct mempoolentry_txid
 /** \class CompareTxMemPoolEntryByDescendantScore
  *
  *  Sort an entry by max(score/size of entry's tx, score/size with all descendants).
+ *  Entries pinned by an InstantSend lock sort after every other entry.
  */
 class CompareTxMemPoolEntryByDescendantScore
 {
 public:
     bool operator()(const CTxMemPoolEntry& a, const CTxMemPoolEntry& b) const
     {
+        if (a.IsInstantSendPinned() != b.IsInstantSendPinned()) return b.IsInstantSendPinned();
+
         double a_mod_fee, a_size, b_mod_fee, b_size;
 
         GetModFeeAndSize(a, a_mod_fee, a_size);
@@ -439,6 +448,7 @@ protected:
     uint64_t totalTxSize GUARDED_BY(cs);      //!< sum of all mempool tx' byte sizes
     CAmount m_total_fee GUARDED_BY(cs);       //!< sum of all mempool tx's fees (NOT modified fee)
     uint64_t cachedInnerUsage GUARDED_BY(cs); //!< sum of dynamic memory usage of all the map elements (NOT the maps themselves)
+    uint64_t m_pinned_usage GUARDED_BY(cs){0}; //!< share of DynamicMemoryUsage() taken by the transactions pinned by an InstantSend lock
 
     mutable int64_t lastRollingFeeUpdate GUARDED_BY(cs);
     mutable bool blockSinceLastRollingFeeBump GUARDED_BY(cs);
@@ -763,6 +773,31 @@ public:
     */
     int Expire(std::chrono::seconds time) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
+    /** Pin a transaction whose InstantSend lock the caller has just stored, if it is one that is kept
+     *  for its lock: TrimToSize() and Expire() keep it then, and the transactions it depends on. The
+     *  caller stores the lock under the same hold of cs. */
+    void PinInstantSendLocked(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** The entries that are not pinned and are ones a lock keeps (they are within the expiry time and depend on no
+     *  special transaction), for which holds_lock says there is a lock. Changes nothing: holds_lock may fail. */
+    std::vector<txiter> EntriesToPin(const std::function<bool(const CTransaction&)>& holds_lock) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Pin them, under the hold of cs they were found under. The lock manager does so when locked transactions begin
+     *  to be kept, and when InstantSend is switched on again: until then they were not pinned as they came. */
+    void PinEntries(const std::vector<txiter>& entries) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Whether entries wait to be looked at by PinCandidates(). */
+    bool HasPinCandidates() const { return m_has_pin_candidates.load(); }
+    /** Pin those of the entries removeForBlock() named that hold a lock: the special transaction they depended on
+     *  was mined, so a lock may keep them now. The lock manager's worker runs this. */
+    void PinCandidates() EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Drop the pins that have lost their reason: the lock manager holds no lock for the transaction
+     *  any more, and none of its descendants is pinned. TrimToSize() runs this when only pinned entries
+     *  are left above the limit, and the lock manager's worker from time to time. */
+    void ReviewInstantSendPins() EXCLUSIVE_LOCKS_REQUIRED(cs);
+    uint64_t GetPinnedUsage() const EXCLUSIVE_LOCKS_REQUIRED(cs)
+    {
+        AssertLockHeld(cs);
+        return m_pinned_usage;
+    }
+
     /**
      * Calculate the ancestor and descendant count for the given transaction.
      * The counts include the transaction itself.
@@ -925,6 +960,30 @@ private:
      */
     void removeUnchecked(txiter entry, MemPoolRemovalReason reason) EXCLUSIVE_LOCKS_REQUIRED(cs);
     void removeUncheckedProTx(const CTransaction& tx);
+    //! How often TrimToSize() may review the pins when only pinned entries are left
+    static constexpr std::chrono::seconds PIN_REVIEW_INTERVAL{10};
+    std::chrono::seconds m_last_pin_review GUARDED_BY(cs){0};
+    //! Entries that may have become ones a lock keeps (PinCandidates), and whether there are any. Each once, and only
+    //! while it is in the mempool (removeUnchecked takes it out): no more than the mempool holds, and counted in
+    //! DynamicMemoryUsage.
+    std::set<uint256> m_pin_candidates GUARDED_BY(cs);
+    std::atomic<bool> m_has_pin_candidates{false};
+    void Pin(txiter entry) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    void Unpin(txiter entry) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Whether the entry or one of its in-mempool ancestors is a special transaction. */
+    bool DependsOnSpecialTx(const CTxMemPoolEntry& entry) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** An entry that entered before this time is not kept for its lock any more. */
+    std::chrono::seconds PinCutoff() const;
+    /** Whether the lock manager holds an InstantSend lock for the entry, which is within the expiry time. What the
+     *  entry depends on is not looked at: it can be asked before the entry is linked to its parents. */
+    bool LockKeepsEntry(const CTxMemPoolEntry& entry) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Whether the lock manager holds an InstantSend lock that keeps this entry in the mempool. */
+    bool HoldsInstantSendLock(const CTxMemPoolEntry& entry) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Whether an entry about to be removed with its descendants has to stay: one of them is pinned
+     *  or holds a lock. Pins what it finds, and the entry itself. */
+    bool KeepForInstantSend(txiter entry, const setEntries& with_descendants) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** What an entry adds to DynamicMemoryUsage(), apart from its links to parents and children. */
+    size_t EntryUsage(const CTxMemPoolEntry& entry) const EXCLUSIVE_LOCKS_REQUIRED(cs);
 
 public:
     /** visited marks a CTxMemPoolEntry as having been traversed

@@ -58,6 +58,12 @@ public:
     /** Passthrough functions to CInstantSendManager */
     std::optional<std::pair</*islock_hash=*/uint256, /*txid=*/uint256>> ConflictingISLockIfAny(const CTransaction& tx) const;
     bool IsInstantSendWaitingForTx(const uint256& hash) const;
+    /** Whether this node has seen an InstantSend quorum commit to the transaction: a lock for it, or a
+     *  recovered signature locking one of its inputs to it */
+    bool HasInstantSendEvidence(const CTransaction& tx) const;
+    /** The tip a block was just connected at: the InstantSend mempool rules count their height from it, block by
+     *  block (a batch of blocks is named to the listeners only after the last one) */
+    void SetInstantSendTipHeight(int height);
     bool RemoveConflictingISLockByTx(const CTransaction& tx);
     bool ShouldInstantSendRejectConflicts() const;
 

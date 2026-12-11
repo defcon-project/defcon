@@ -345,6 +345,18 @@ struct Params {
      *  amounts, in place of H + 576 (CoinJoin::DfcnScaleMixingHeight). Not consensus: the client's policy, kept here
      *  because the activation arguments land here. Unset everywhere else. */
     std::optional<int> nDfcnScaleMixingHeightOverride{};
+    /** The height from which a node keeps InstantSend-locked transactions, and their locks, when its mempool makes
+     *  room or the transaction grows old there, and takes in a transaction a quorum has committed to below its
+     *  mempool's minimum feerate (CInstantSendManager::KeepsLockedTxs). Nothing limits the memory the kept
+     *  transactions take until masternodes hold back their signing while such transactions fill their mempools,
+     *  which is a change of its own: no public network gets a height here before its release has that change.
+     *  The rule holds for the block after the tip: from the first tip at this
+     *  height minus one. A running node does not take it back when its chain falls below the height again; one that
+     *  starts with its tip below it starts without the rule. Not consensus: the nodes' policy, height-keyed so that the
+     *  nodes of a release change it together (a node that keeps a lock refuses a block that conflicts with it, one
+     *  that dropped the lock does not). Unset, an unreachable height, changes nothing; regtest sets 0
+     *  (-testactivationheight=islockkeep@N), a devnet takes -islockkeepheight. */
+    int nInstantSendLockedMempoolHeight{std::numeric_limits<int>::max()};
     LLMQType llmqTypeDIP0024InstantSend{LLMQType::LLMQ_NONE};
     /** The InstantSend profile that takes over at and above
      *  nInstantSendV2ActivationHeight, resolved from the chain tip by both the

@@ -5,13 +5,41 @@
 #include <arith_uint256.h>
 #include <bls/bls.h>
 #include <chainparams.h>
+#include <coins.h>
+#include <dbwrapper.h>
 #include <evo/cbtx.h>
+#include <key_io.h>
+#include <llmq/chainlocks.h>
 #include <llmq/context.h>
 #include <llmq/instantsend.h>
 #include <llmq/signing.h>
+#include <masternode/sync.h>
 #include <net.h>
 #include <net_processing.h>
+#include <netfulfilledman.h>
+#include <policy/policy.h>
+#include <policy/settings.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
+#include <script/standard.h>
+#include <shutdown.h>
+#include <spork.h>
+#include <test/util/llmq_chainlocks.h>
 #include <test/util/setup_common.h>
+#include <txmempool.h>
+#include <util/system.h>
+#include <util/time.h>
+#include <util/translation.h>
+#include <validation.h>
+#include <validationinterface.h>
+
+#include <algorithm>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include <boost/test/unit_test.hpp>
 
@@ -181,8 +209,98 @@ struct InstantSendQueueTest {
     {
         manager.db.WriteNewInstantSendLock(::SerializeHash(islock), islock);
     }
-};
 
+    //! Take in a lock past the quorum check, as Verified() does, and say what became of it.
+    static CInstantSendManager::LockOutcome Process(CInstantSendManager& manager, PeerManager& peerman, const CInstantSendLockPtr& lock)
+    {
+        return manager.ProcessInstantSendLock(NodeId{1}, peerman, SerializeHash(*lock), lock);
+    }
+
+    //! A lock that waits for its transaction is given up, as the queue's sweep gives up an old one.
+    static void DropWaiting(CInstantSendManager& manager, const uint256& hash)
+    {
+        LOCK(manager.cs_pendingLocks);
+        const auto lock{manager.pendingNoTxInstantSendLocks.Get(hash)};
+        BOOST_REQUIRE(lock != nullptr);
+        BOOST_REQUIRE(manager.pendingNoTxInstantSendLocks.TakeByTxid(lock->txid));
+    }
+
+    //! Whether a lock for the transaction has left the no-tx queue for its checks and is not processed yet.
+    static bool OnItsWay(const CInstantSendManager& manager, const uint256& txid)
+    {
+        LOCK(manager.cs_pendingLocks);
+        return manager.m_requeued_txids.count(txid) != 0;
+    }
+
+    //! The locks confirmed up to this height are archived, as a ChainLock at it archives them; how many there were.
+    static size_t ConfirmUpTo(CInstantSendManager& manager, int height) { return manager.db.RemoveConfirmedInstantSendLocks(height).size(); }
+
+    static void SetAfterLookupHook(CInstantSendManager& manager, std::function<void()> hook) { manager.m_after_lookup_hook_for_test = std::move(hook); }
+    static void SetAskPeersHook(CInstantSendManager& manager, std::function<void(const uint256&)> hook) { manager.m_ask_peers_hook_for_test = std::move(hook); }
+
+    static void Track(CInstantSendManager& manager, const CTransactionRef& tx, const CBlockIndex* pindex) { manager.AddNonLockedTx(tx, pindex); }
+    static void Untrack(CInstantSendManager& manager, const uint256& txid, bool keep_mined) { manager.RemoveNonLockedTx(txid, false, keep_mined); }
+    //! The transaction the tracking holds under this txid, if it has one (a child that came first leaves none)
+    static CTransactionRef Tracked(const CInstantSendManager& manager, const uint256& txid) { return manager.TrackedTx(txid); }
+    //! Whether the tracking has the transaction as one seen in a block
+    static bool IsMined(const CInstantSendManager& manager, const uint256& txid)
+    {
+        LOCK(manager.cs_nonLocked);
+        const auto it = manager.nonLockedTxs.find(txid);
+        return it != manager.nonLockedTxs.end() && it->second.pindexMined != nullptr;
+    }
+
+    static std::optional<uint256> OutpointOwner(const CInstantSendManager& manager, const COutPoint& outpoint)
+    {
+        LOCK(manager.cs_nonLocked);
+        const auto it = manager.nonLockedTxsByOutpoints.find(outpoint);
+        if (it == manager.nonLockedTxsByOutpoints.end()) return std::nullopt;
+        return it->second;
+    }
+
+    static size_t Children(const CInstantSendManager& manager, const uint256& txid)
+    {
+        LOCK(manager.cs_nonLocked);
+        const auto it = manager.nonLockedTxs.find(txid);
+        return it == manager.nonLockedTxs.end() ? 0 : it->second.children.size();
+    }
+
+    //! A recovered signature that locks an input to a transaction, written as CoverWithRecoveredSig() writes one.
+    static void CoverInput(const CInstantSendManager& manager, CSigningManager& sigman, PeerManager& peerman,
+                           const COutPoint& outpoint, const uint256& txid)
+    {
+        const auto llmq_type = manager.GetLLMQType();
+        const uint256 id{::SerializeHash(std::make_pair(std::string_view{"inlock"}, outpoint))};
+        sigman.ProcessRecoveredSig(std::make_shared<const CRecoveredSig>(llmq_type, Params().GenesisBlock().GetHash(), id, txid,
+                                                                         CBLSLazySignature{}),
+                                   peerman);
+        BOOST_REQUIRE(sigman.HasRecoveredSig(llmq_type, id, txid));
+    }
+
+    //! The worker's look at the mempool's pins, as it makes it in each of its rounds.
+    static void ReviewPins(CInstantSendManager& manager) { manager.ReviewMempoolPins(); }
+
+    static void SetReadHook(CInstantSendManager& manager, std::function<void(std::string_view)> hook) { manager.db.m_read_hook_for_test = std::move(hook); }
+    //! A stored lock goes as a block or a ChainLock that conflicts with it takes it.
+    static void RemoveLock(CInstantSendManager& manager, const CInstantSendLock& islock) { manager.RemoveConflictingLock(::SerializeHash(islock), islock); }
+    static CInstantSendLockPtr StoredLock(const CInstantSendManager& manager, const uint256& hash) { return manager.db.GetInstantSendLockByHash(hash, /*use_cache=*/false); }
+    //! The lock is confirmed: archived, as RemoveConfirmedInstantSendLocks archives it (its caches stay).
+    static void Archive(CInstantSendManager& manager, const uint256& hash, int height)
+    {
+        manager.db.WriteInstantSendLockMined(hash, height);
+        manager.db.RemoveConfirmedInstantSendLocks(height);
+    }
+    //! A transaction arrived for a lock that waits: the lock is queued for its checks (AddNonLockedTx does this).
+    static void Requeue(CInstantSendManager& manager, const uint256& txid) { WITH_LOCK(manager.cs_pendingLocks, manager.RequeueWaitingLock(txid)); }
+    static void SetRemovalHook(CInstantSendManager& manager, std::function<void()> hook) { manager.m_removal_hook_for_test = std::move(hook); }
+    //! The index record that names the lock of a transaction, written so that it cannot be decoded. The txid cache has
+    //! no entry for a transaction that was never looked up.
+    static void CorruptTxidIndex(CInstantSendManager& manager, const uint256& txid)
+    {
+        LOCK(manager.db.cs_db);
+        BOOST_REQUIRE(manager.db.db->Write(std::make_tuple(std::string_view{"is_tx"}, txid), uint8_t{1}));
+    }
+};
 void StoreInstantSendLockForTest(CInstantSendManager& manager, const CInstantSendLock& islock);
 // For the CoinJoin relay tests (coinjoin_dstx_relay_tests.cpp): a lock the node holds, as if it had been verified.
 void StoreInstantSendLockForTest(CInstantSendManager& manager, const CInstantSendLock& islock)
@@ -600,6 +718,1643 @@ BOOST_AUTO_TEST_CASE(no_tx_lock_queue_bounds)
     BOOST_CHECK(queue.FindTxid(b.second->txid) == nullptr);
     BOOST_CHECK(queue.Contains(hash(c)));
     BOOST_CHECK_EQUAL(queue.Size(), 2U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// Locked transactions and the mempool. A chain with coins to spend and InstantSend switched on; the locks are real
+// ones in the manager's queue and database, put there past the quorum check (InstantSendQueueTest::Process). The
+// notifications the node would deliver are called directly, but for the removals from the mempool: those the mempool
+// queues itself, with the reason it gives them, and DeliverRemovals() hands them to the lock manager as
+// CDSNotificationInterface does (which is not registered here).
+struct LockedMempoolSetup : TestChain100Setup {
+    struct RemovalRecorder final : CValidationInterface {
+        Mutex mutex;
+        std::vector<std::pair<CTransactionRef, MemPoolRemovalReason>> removed GUARDED_BY(mutex);
+
+    protected:
+        void TransactionRemovedFromMempool(const CTransactionRef& tx, MemPoolRemovalReason reason, uint64_t) override
+        {
+            LOCK(mutex);
+            removed.emplace_back(tx, reason);
+        }
+    };
+
+    using Fixture = llmq::InstantSendQueueTest;
+    using LockStep = llmq::CInstantSendManager::LockStep;
+
+    llmq::CInstantSendManager& manager{*m_node.llmq_ctx->isman};
+    PeerManager& peerman{*m_node.peerman};
+    CTxMemPool& pool{*m_node.mempool};
+    const CScript pay_to{GetScriptForRawPubKey(coinbaseKey.GetPubKey())};
+    size_t next_coinbase{0};
+    int64_t mock_time{GetTime<std::chrono::seconds>().count()};
+    CKey spork_key;
+    CBLSSecretKey bls_key;
+    RemovalRecorder recorder;
+
+    explicit LockedMempoolSetup(const std::vector<const char*>& extra_args = {}) : TestChain100Setup{extra_args}
+    {
+        // More mature coinbases to spend: one for each transaction of a test
+        mineBlocks(30);
+        // Mining moves the clock a second on with each block: the fixture's clock starts where that left it, so that
+        // it never runs behind a time the mempool has already seen
+        mock_time = GetTime<std::chrono::seconds>().count();
+        bls_key.MakeNewKey();
+        spork_key.MakeNewKey(false);
+        auto& sporkman{*m_node.sporkman};
+        BOOST_REQUIRE(sporkman.SetSporkAddress(EncodeDestination(PKHash(spork_key.GetPubKey()))));
+        BOOST_REQUIRE(sporkman.SetMinSporkKeys(1));
+        BOOST_REQUIRE(sporkman.SetPrivKey(EncodeSecret(spork_key)));
+        SetMockTime(mock_time);
+        SetInstantSend(true);
+        // Last, once nothing above can fail: a constructor that fails does not run the destructor that unregisters
+        RegisterValidationInterface(&recorder);
+    }
+    ~LockedMempoolSetup()
+    {
+        // No notification that is still queued may reach the recorder once it is gone
+        UnregisterValidationInterface(&recorder);
+        SyncWithValidationInterfaceQueue();
+        Fixture::SetAfterLookupHook(manager, {});
+        Fixture::SetAskPeersHook(manager, {});
+        Fixture::SetReadHook(manager, {});
+        Fixture::SetRemovalHook(manager, {});
+        SetMockTime(0);
+    }
+
+    //! The lock manager hears of the removals the mempool has made since the last call, in their order.
+    void DeliverRemovals()
+    {
+        SyncWithValidationInterfaceQueue();
+        decltype(recorder.removed) removed;
+        WITH_LOCK(recorder.mutex, removed.swap(recorder.removed));
+        for (const auto& [tx, reason] : removed) {
+            manager.TransactionRemovedFromMempool(tx, reason);
+        }
+    }
+
+    void SetInstantSend(bool on)
+    {
+        // Zero switches a spork on, a time far ahead switches it off. A later signing time replaces the value.
+        Advance(1);
+        BOOST_REQUIRE(m_node.sporkman->UpdateSpork(peerman, SPORK_2_INSTANTSEND_ENABLED, on ? 0 : 4070908800LL));
+        BOOST_REQUIRE_EQUAL(manager.IsInstantSendEnabled(), on);
+    }
+
+    void Advance(int64_t seconds)
+    {
+        mock_time += seconds;
+        SetMockTime(mock_time);
+    }
+
+    //! The node counts as synced from here on: it acts on the notices of transactions and blocks, and with block
+    //! filtering on it would refuse a block that conflicts with a lock (the filtering is off in these tests).
+    void SyncNode()
+    {
+        BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+        m_node.mn_sync->SwitchToNextAsset();
+        BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+    }
+
+    //! A transaction spending the next unspent coinbase, to `outputs` equal outputs; not submitted.
+    CTransactionRef MakeTx(CAmount fee = 10000, int outputs = 1)
+    {
+        const auto& coinbase{m_coinbase_txns.at(next_coinbase)};
+        return Spend(coinbase, 0, static_cast<int>(++next_coinbase), fee, outputs);
+    }
+    //! A transaction spending an output of an unconfirmed `parent`.
+    CTransactionRef MakeChild(const CTransactionRef& parent, int vout = 0, CAmount fee = 10000) { return Spend(parent, vout, 0, fee, 1); }
+
+    CTransactionRef Spend(const CTransactionRef& from, int vout, int height, CAmount fee, int outputs)
+    {
+        CMutableTransaction mtx;
+        const COutPoint prevout{from->GetHash(), static_cast<uint32_t>(vout)};
+        mtx.vin.emplace_back(prevout);
+        for (int i = 0; i < outputs; ++i) {
+            mtx.vout.emplace_back((from->vout.at(vout).nValue - fee) / outputs, pay_to);
+        }
+        FillableSigningProvider keystore;
+        keystore.AddKey(coinbaseKey);
+        CCoinsView view;
+        CCoinsViewCache cache(&view);
+        AddCoins(cache, *from, height);
+        Coin coin;
+        BOOST_REQUIRE(cache.GetCoin(prevout, coin));
+        std::map<COutPoint, Coin> coins{{prevout, coin}};
+        std::map<int, bilingual_str> errors;
+        BOOST_REQUIRE(SignTransaction(mtx, &keystore, coins, SIGHASH_ALL, errors));
+        return MakeTransactionRef(mtx);
+    }
+
+    MempoolAcceptResult Submit(const CTransactionRef& tx) { return WITH_LOCK(cs_main, return m_node.chainman->ProcessTransaction(tx)); }
+    bool Accepts(const CTransactionRef& tx) { return Submit(tx).m_result_type == MempoolAcceptResult::ResultType::VALID; }
+    std::string RejectReason(const CTransactionRef& tx)
+    {
+        const auto result{Submit(tx)};
+        BOOST_REQUIRE(result.m_result_type == MempoolAcceptResult::ResultType::INVALID);
+        return result.m_state.GetRejectReason();
+    }
+
+    //! A lock for the transaction with a signature that can be read. Nothing covers it: it is taken in past the batch
+    //! check only (Fixture::Process).
+    llmq::CInstantSendLockPtr BareLockFor(const CTransactionRef& tx)
+    {
+        auto lock = std::make_shared<llmq::CInstantSendLock>();
+        lock->txid = tx->GetHash();
+        for (const auto& in : tx->vin) lock->inputs.push_back(in.prevout);
+        lock->cycleHash = Params().GenesisBlock().GetHash();
+        const bool legacy{bls::bls_legacy_scheme.load()};
+        lock->sig.Set(bls_key.Sign(uint256::ONE, legacy), legacy);
+        return lock;
+    }
+
+    //! The same lock with a recovered signature that covers it: the batch check passes it without a quorum, as it
+    //! passes a lock verified before. A recovered signature covers a set of inputs for one transaction: of two
+    //! transactions that spend the same coin, only one can have such a lock.
+    llmq::CInstantSendLockPtr LockFor(const CTransactionRef& tx)
+    {
+        const auto lock{BareLockFor(tx)};
+        Fixture::CoverWithRecoveredSig(manager, *m_node.llmq_ctx->sigman, peerman, lock);
+        return lock;
+    }
+
+    //! The lock stored for a transaction that is in the mempool.
+    llmq::CInstantSendLockPtr AcceptLocked(const CTransactionRef& tx, bool covered = true)
+    {
+        BOOST_REQUIRE(Accepts(tx));
+        const auto lock{covered ? LockFor(tx) : BareLockFor(tx)};
+        BOOST_REQUIRE(Fixture::Process(manager, peerman, lock).step == LockStep::STORED);
+        BOOST_REQUIRE(manager.IsLocked(tx->GetHash()));
+        return lock;
+    }
+
+    //! Raise the mempool's own minimum feerate, as a full mempool does: a transaction paying a high fee is evicted.
+    void RaiseMempoolMinFee()
+    {
+        const auto tx{MakeTx(/*fee=*/COIN)};
+        BOOST_REQUIRE(Accepts(tx));
+        Trim(0);
+        BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    }
+
+    uint64_t PinnedUsage() { return WITH_LOCK(pool.cs, return pool.GetPinnedUsage()); }
+    void Trim(size_t limit)
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.TrimToSize(limit);
+    }
+    //! Make room, after the time in which TrimToSize() reviews the pins at most once has passed.
+    void TrimWithReview(size_t limit)
+    {
+        Advance(11);
+        Trim(limit);
+    }
+    //! Remove a transaction as the paths of the mempool other than TrimToSize() and Expire() do.
+    void Remove(const CTransactionRef& tx, MemPoolRemovalReason reason)
+    {
+        WITH_LOCK(pool.cs, pool.removeRecursive(*tx, reason));
+        DeliverRemovals();
+    }
+    //! Two transactions that spend the next unspent coinbase: the second pays more.
+    std::pair<CTransactionRef, CTransactionRef> MakeConflictingPair()
+    {
+        const auto& coinbase{m_coinbase_txns.at(next_coinbase)};
+        const int height{static_cast<int>(++next_coinbase)};
+        auto first{Spend(coinbase, 0, height, 10000, 1)};
+        auto second{Spend(coinbase, 0, height, 20000, 1)};
+        BOOST_REQUIRE(first->vin[0].prevout == second->vin[0].prevout);
+        BOOST_REQUIRE(first->GetHash() != second->GetHash());
+        return {std::move(first), std::move(second)};
+    }
+};
+
+// A plain suite whose cases name their fixture: a file holds one fixture suite, the one named after it
+// (test/lint/lint-tests.py).
+BOOST_AUTO_TEST_SUITE(instantsend_mempool_tests)
+
+// The lock comes first: the transaction enters below the fee floor of a full mempool and is kept there, also while
+// its lock is on its way from the queue of those that wait to the database.
+BOOST_FIXTURE_TEST_CASE(lock_first_then_transaction, LockedMempoolSetup)
+{
+    RaiseMempoolMinFee();
+    const auto tx{MakeTx()};
+    // The control: without a lock the fee floor keeps the transaction out
+    BOOST_CHECK_EQUAL(RejectReason(tx), "mempool min fee not met");
+
+    uint256 asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked = txid; });
+    const auto lock{LockFor(tx)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    BOOST_CHECK(outcome.step == LockStep::WAITING);
+    BOOST_CHECK(outcome.asked_tx == tx->GetHash());
+    BOOST_CHECK(asked == tx->GetHash());
+
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+
+    // The transaction's arrival puts the lock up for its checks: it leaves the queue of those that wait, as it always
+    // did, and until it is stored the review of the pins still finds a lock for the transaction
+    Fixture::Requeue(manager, tx->GetHash());
+    BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*lock)));
+    BOOST_CHECK(Fixture::HasPending(manager, SerializeHash(*lock)));
+    BOOST_CHECK(Fixture::OnItsWay(manager, tx->GetHash()));
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(!Fixture::OnItsWay(manager, tx->GetHash()));
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+}
+
+// The transaction comes first: it is pinned when its lock is stored. The control is a transaction without a lock.
+BOOST_FIXTURE_TEST_CASE(transaction_first_then_lock, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    const auto unlocked{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_REQUIRE(Accepts(unlocked));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+
+    const auto outcome{Fixture::Process(manager, peerman, LockFor(tx))};
+    BOOST_CHECK(outcome.step == LockStep::STORED);
+    BOOST_CHECK(!outcome.asked_tx);
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    BOOST_CHECK(!pool.exists(unlocked->GetHash()));
+    // ... and an expiry time in the future takes neither it nor the lock
+    BOOST_CHECK_EQUAL(WITH_LOCK(pool.cs, return pool.Expire(GetTime<std::chrono::seconds>() + std::chrono::seconds{1})), 0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+}
+
+// The transaction enters the mempool after the lock looked for it and before the lock is queued to wait: the second
+// look, under the mempool's lock, finds it, and the lock is stored instead of waiting for a transaction that is there.
+BOOST_FIXTURE_TEST_CASE(transaction_arrives_while_the_lock_is_processed, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    Fixture::SetAfterLookupHook(manager, [&] { BOOST_REQUIRE(Accepts(tx)); });
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    BOOST_CHECK(outcome.step == LockStep::STORED);
+    BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*lock)));
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+}
+
+// A full no-tx queue drops the lock of a transaction that is not there, and none of one that is.
+BOOST_FIXTURE_TEST_CASE(full_queue_drops_only_a_lock_without_its_transaction, LockedMempoolSetup)
+{
+    Fixture::Seed(manager, true, 1024);
+    const auto absent{MakeTx()};
+    BOOST_CHECK(Fixture::Process(manager, peerman, LockFor(absent)).step == LockStep::DROPPED);
+    BOOST_REQUIRE(Accepts(absent));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+
+    const auto present{MakeTx()};
+    BOOST_REQUIRE(Accepts(present));
+    BOOST_CHECK(Fixture::Process(manager, peerman, LockFor(present)).step == LockStep::STORED);
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, true), 1024U);
+}
+
+// The transaction leaves the mempool between the lock finding it and the lock being stored: the lock is not stored
+// without it. It waits, the peers are asked for the transaction, and the removal that is heard of later finds no lock
+// to take. The transaction comes back below the fee floor and is kept, and its lock is stored then. On the base the
+// lock was stored without the transaction, and went when the removal was heard of.
+BOOST_FIXTURE_TEST_CASE(transaction_leaves_before_its_lock_is_stored, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    std::vector<uint256> asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked.push_back(txid); });
+    // The mempool fills up once the lock has found the transaction: it has no lock yet, and goes
+    Fixture::SetAfterLookupHook(manager, [&] { RaiseMempoolMinFee(); });
+    const auto lock{LockFor(tx)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_CHECK(outcome.step == LockStep::WAITING);
+    BOOST_CHECK(outcome.asked_tx == tx->GetHash());
+    BOOST_REQUIRE_EQUAL(asked.size(), 1U);
+    BOOST_CHECK(asked.front() == tx->GetHash());
+    BOOST_CHECK(!manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(Fixture::HasNoTx(manager, SerializeHash(*lock)));
+    BOOST_CHECK(!pool.exists(tx->GetHash()));
+    DeliverRemovals();
+    BOOST_CHECK(Fixture::HasNoTx(manager, SerializeHash(*lock)));
+
+    // A transaction paying as little does not get in now; this one has its lock
+    BOOST_CHECK_EQUAL(RejectReason(MakeTx()), "mempool min fee not met");
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    // Its arrival puts the lock up for its checks, and the worker stores it
+    Fixture::Requeue(manager, tx->GetHash());
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+}
+
+// The transaction is mined after the lock looked it up and before the lock is stored: the lock is stored with the
+// height of the block, as if the lookup had found the transaction there, and the peers are not asked for it.
+BOOST_FIXTURE_TEST_CASE(transaction_mined_meanwhile_is_stored_with_its_block, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    std::vector<uint256> asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked.push_back(txid); });
+    Fixture::SetAfterLookupHook(manager, [&] { CreateAndProcessBlock({CMutableTransaction{*tx}}, pay_to); });
+    const auto lock{LockFor(tx)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    BOOST_CHECK(outcome.step == LockStep::STORED);
+    BOOST_CHECK(!outcome.asked_tx);
+    BOOST_CHECK(asked.empty());
+    BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*lock)));
+    BOOST_REQUIRE(Fixture::StoredLock(manager, SerializeHash(*lock)) != nullptr);
+
+    // Recorded at the height of its block, not below it: the confirmation of that height archives the lock
+    const int height{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height())};
+    BOOST_CHECK_EQUAL(Fixture::ConfirmUpTo(manager, height - 1), 0U);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*lock)) != nullptr);
+    BOOST_CHECK_EQUAL(Fixture::ConfirmUpTo(manager, height), 1U);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*lock)) == nullptr);
+}
+
+// A special transaction that leaves the mempool between its lock finding it and the lock being stored is handled as it
+// always was: the lock is stored for the transaction that was found, and the peers are not asked for it.
+BOOST_FIXTURE_TEST_CASE(special_transaction_that_left_is_handled_as_before, LockedMempoolSetup)
+{
+    CMutableTransaction mtx{*MakeTx()};
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_ASSET_LOCK;
+    mtx.vExtraPayload = {0x01};
+    const auto special{MakeTransactionRef(mtx)};
+    BOOST_REQUIRE(special->HasExtraPayloadField());
+    // Put there directly: what makes one valid is of no interest here
+    TestMemPoolEntryHelper entry;
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special));
+    }
+    std::vector<uint256> asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked.push_back(txid); });
+    Fixture::SetAfterLookupHook(manager, [&] { WITH_LOCK(pool.cs, pool.removeRecursive(*special, MemPoolRemovalReason::SIZELIMIT)); });
+    const auto lock{LockFor(special)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_REQUIRE(!pool.exists(special->GetHash()));
+    BOOST_CHECK(outcome.step == LockStep::STORED);
+    BOOST_CHECK(!outcome.asked_tx);
+    BOOST_CHECK(asked.empty());
+    BOOST_CHECK(manager.IsLocked(special->GetHash()));
+    // ... and the removal takes the lock when it is heard of
+    DeliverRemovals();
+    BOOST_CHECK(!manager.IsLocked(special->GetHash()));
+}
+
+// The transaction leaves the mempool before its lock is stored, and another spender of its input takes its place: the
+// lock waits and the peers are asked for the locked transaction, once. When it comes it takes the other one's place,
+// as the transaction of a waiting lock always did.
+BOOST_FIXTURE_TEST_CASE(replaced_transaction_comes_back_for_its_waiting_lock, LockedMempoolSetup)
+{
+    const auto [tx, rival]{MakeConflictingPair()};
+    BOOST_REQUIRE(Accepts(tx));
+    std::vector<uint256> asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked.push_back(txid); });
+    Fixture::SetAfterLookupHook(manager, [&] {
+        WITH_LOCK(pool.cs, pool.removeRecursive(*tx, MemPoolRemovalReason::REORG));
+        BOOST_REQUIRE(Accepts(rival));
+    });
+    const auto outcome{Fixture::Process(manager, peerman, LockFor(tx))};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_CHECK(outcome.step == LockStep::WAITING);
+    BOOST_CHECK(outcome.asked_tx == tx->GetHash());
+    BOOST_REQUIRE_EQUAL(asked.size(), 1U);
+    BOOST_CHECK(asked.front() == tx->GetHash());
+    BOOST_CHECK(pool.exists(rival->GetHash()));
+
+    BOOST_CHECK(Accepts(tx));
+    BOOST_CHECK(!pool.exists(rival->GetHash()));
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+}
+
+// Once the rules are in force a lock goes only with a removal of its transaction from the mempool, and only while the
+// transaction is gone. The notification of a removal can come late: a transaction that is back in the mempool by then
+// keeps its lock. Nor does a transaction that is not taken from a peer lose its lock: nothing was removed. A removal
+// that leaves the transaction out of the mempool takes the lock, as it always did, whatever its reason. On the base
+// the lock went in every case.
+BOOST_FIXTURE_TEST_CASE(removal_takes_the_lock_of_a_transaction_that_is_gone, LockedMempoolSetup)
+{
+    // Removed for a conflict and taken in again before the removal is heard of; it has got its lock since
+    const auto later{MakeTx()};
+    BOOST_REQUIRE(Accepts(later));
+    WITH_LOCK(pool.cs, pool.removeRecursive(*later, MemPoolRemovalReason::CONFLICT));
+    BOOST_REQUIRE(Accepts(later));
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(later)).step == LockStep::STORED);
+    DeliverRemovals();
+    BOOST_CHECK(manager.IsLocked(later->GetHash()));
+    BOOST_CHECK(pool.exists(later->GetHash()));
+    // For the end of this case, once it has grown old
+    const auto old_tx{MakeTx()};
+    AcceptLocked(old_tx);
+
+    const auto tx{MakeTx()};
+    const auto lock{AcceptLocked(tx)};
+
+    // Removed with each reason, and gone when the removal is heard of: the lock goes
+    for (const auto reason : {MemPoolRemovalReason::REORG, MemPoolRemovalReason::CONFLICT, MemPoolRemovalReason::SIZELIMIT,
+                              MemPoolRemovalReason::EXPIRY}) {
+        if (!pool.exists(tx->GetHash())) BOOST_REQUIRE(Accepts(tx));
+        Remove(tx, reason);
+        BOOST_CHECK(!manager.IsLocked(tx->GetHash()));
+        Fixture::Store(manager, *lock);
+        BOOST_REQUIRE(manager.IsLocked(tx->GetHash()));
+    }
+    // Not taken from a peer: nothing was removed, and the lock stays, though the transaction is not in the mempool
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    manager.TransactionRemovedFromMempool(tx);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+
+    // A locked transaction that has stayed unmined past the expiry time is no longer kept: room is made of it, and its
+    // lock, which was there before, goes with it
+    BOOST_REQUIRE(pool.exists(old_tx->GetHash()));
+    BOOST_REQUIRE(manager.IsLocked(old_tx->GetHash()));
+    Advance(std::chrono::seconds{std::chrono::hours{DEFAULT_MEMPOOL_EXPIRY}}.count());
+    TrimWithReview(0);
+    BOOST_REQUIRE(!pool.exists(old_tx->GetHash()));
+    DeliverRemovals();
+    BOOST_CHECK(!manager.IsLocked(old_tx->GetHash()));
+
+    // A special transaction keeps the behaviour it had: its lock goes also when it is not taken from a peer
+    CMutableTransaction special;
+    special.nVersion = 3;
+    special.nType = TRANSACTION_PROVIDER_REGISTER;
+    special.vin.emplace_back(COutPoint{uint256::ONE, 7});
+    special.vout.emplace_back(1, CScript{});
+    const auto special_tx{MakeTransactionRef(special)};
+    BOOST_REQUIRE(special_tx->HasExtraPayloadField());
+    llmq::CInstantSendLock special_lock;
+    special_lock.txid = special_tx->GetHash();
+    special_lock.inputs.push_back(special_tx->vin[0].prevout);
+    Fixture::Store(manager, special_lock);
+    BOOST_REQUIRE(manager.IsLocked(special_tx->GetHash()));
+    manager.TransactionRemovedFromMempool(special_tx);
+    BOOST_CHECK(!manager.IsLocked(special_tx->GetHash()));
+}
+
+// An old transaction without a lock does not expire while a younger, locked child of it is kept: removing the parent
+// takes the child along. The control is an unlocked pair of the same ages. On the base the locked child went too.
+BOOST_FIXTURE_TEST_CASE(expiry_leaves_the_parent_of_a_locked_child, LockedMempoolSetup)
+{
+    const auto parent{MakeTx()};
+    const auto old{MakeTx()};
+    BOOST_REQUIRE(Accepts(parent));
+    BOOST_REQUIRE(Accepts(old));
+    Advance(100);
+    const auto child{MakeChild(parent)};
+    const auto old_child{MakeChild(old)};
+    AcceptLocked(child);
+    BOOST_REQUIRE(Accepts(old_child));
+
+    // An expiry time between the two ages: the parents are past it, the children are not
+    BOOST_CHECK_EQUAL(WITH_LOCK(pool.cs, return pool.Expire(std::chrono::seconds{mock_time - 50})), 2);
+    BOOST_CHECK(pool.exists(parent->GetHash()));
+    BOOST_CHECK(pool.exists(child->GetHash()));
+    BOOST_CHECK(!pool.exists(old->GetHash()));
+    BOOST_CHECK(!pool.exists(old_child->GetHash()));
+}
+
+// A reorganisation can bring a special transaction back from a block under a locked, pinned child. The pin goes when
+// the mempool links the two again, and nothing is kept on top of the special transaction.
+BOOST_FIXTURE_TEST_CASE(pin_goes_when_a_special_parent_comes_back, LockedMempoolSetup)
+{
+    CMutableTransaction mtx{*MakeTx()};
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_ASSET_LOCK;
+    mtx.vExtraPayload = {0x01};
+    const auto special{MakeTransactionRef(mtx)};
+    const auto child{MakeChild(special)};
+    TestMemPoolEntryHelper entry;
+    // The child alone, as while its parent is in a block. Both are put there directly: what makes them valid is of
+    // no interest here.
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(child));
+    }
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(child)).step == LockStep::STORED);
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+
+    // The block is disconnected: its transaction is back, and the mempool links it to what spends it
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special));
+        pool.UpdateTransactionsFromBlock({special->GetHash()}, 1'000'000, 1000);
+    }
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+    Trim(0);
+    BOOST_CHECK(!pool.exists(child->GetHash()));
+    BOOST_CHECK(!pool.exists(special->GetHash()));
+
+    // The same when what comes back is an ordinary transaction that is built on a special one in the mempool
+    CMutableTransaction mtx2{*MakeTx()};
+    mtx2.nVersion = 3;
+    mtx2.nType = TRANSACTION_ASSET_LOCK;
+    mtx2.vExtraPayload = {0x01};
+    const auto special2{MakeTransactionRef(mtx2)};
+    const auto middle{MakeChild(special2)};
+    const auto grandchild{MakeChild(middle)};
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special2));
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(grandchild));
+    }
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(grandchild)).step == LockStep::STORED);
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(middle));
+        pool.UpdateTransactionsFromBlock({middle->GetHash()}, 1'000'000, 1000);
+    }
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+}
+
+// What stands for a lock lifts the fee floor of a full mempool, and nothing else: the minimum relay fee still applies,
+// and a recovered signature that locks the input to another transaction is no evidence.
+BOOST_FIXTURE_TEST_CASE(evidence_lifts_the_fee_floor_only, LockedMempoolSetup)
+{
+    RaiseMempoolMinFee();
+    // A lock that waits for a transaction paying no fee
+    const auto free_tx{MakeTx(/*fee=*/0)};
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(free_tx)).step == LockStep::WAITING);
+    BOOST_CHECK_EQUAL(RejectReason(free_tx), "min relay fee not met");
+
+    // An input lock for another transaction
+    const auto tx{MakeTx()};
+    Fixture::CoverInput(manager, *m_node.llmq_ctx->sigman, peerman, tx->vin[0].prevout, ArithToUint256(arith_uint256{424242}));
+    BOOST_CHECK_EQUAL(RejectReason(tx), "mempool min fee not met");
+    // ... and one for this transaction: no lock exists yet, so it is let in but not pinned
+    const auto tx2{MakeTx()};
+    Fixture::CoverInput(manager, *m_node.llmq_ctx->sigman, peerman, tx2->vin[0].prevout, tx2->GetHash());
+    BOOST_REQUIRE(Accepts(tx2));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+}
+
+// A pin goes when its reason does: the review that runs when only pinned entries are left above the limit, and the
+// one the lock manager's worker makes from time to time, ask the lock manager again. An unverified lock for the same
+// transaction keeps nothing.
+BOOST_FIXTURE_TEST_CASE(pin_goes_with_its_reason, LockedMempoolSetup)
+{
+    // A waiting lock that is dropped without being stored
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, lock).step == LockStep::WAITING);
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    Fixture::DropWaiting(manager, SerializeHash(*lock));
+    auto unverified{std::make_shared<llmq::CInstantSendLock>(*lock)};
+    unverified->cycleHash = uint256::ONE;
+    Fixture::Queue(manager, unverified);
+    // ... is found by the worker's review, without the mempool having to be full
+    Advance(10 * 60 + 1);
+    Fixture::ReviewPins(manager);
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    Trim(0);
+    BOOST_CHECK(!pool.exists(tx->GetHash()));
+
+    // A stored lock that is taken away while its transaction stays, as a block that fails after its check of the
+    // locks leaves it. The eviction above raised the mempool's minimum feerate: this one pays more.
+    const auto tx2{MakeTx(/*fee=*/100000)};
+    const auto lock2{AcceptLocked(tx2)};
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    manager.RemoveConflictingLock(SerializeHash(*lock2), *lock2);
+    TrimWithReview(0);
+    BOOST_CHECK(!pool.exists(tx2->GetHash()));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+}
+
+// A transaction is kept for a locked descendant for as long as one is left.
+BOOST_FIXTURE_TEST_CASE(ancestor_is_kept_while_a_locked_child_is_left, LockedMempoolSetup)
+{
+    const auto parent{MakeTx(/*fee=*/10000, /*outputs=*/2)};
+    BOOST_REQUIRE(Accepts(parent));
+    const auto child1{MakeChild(parent, 0)};
+    const auto child2{MakeChild(parent, 1)};
+    AcceptLocked(child1);
+    AcceptLocked(child2);
+
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(parent->GetHash()));
+    BOOST_CHECK(pool.exists(child1->GetHash()));
+    BOOST_CHECK(pool.exists(child2->GetHash()));
+
+    Remove(child1, MemPoolRemovalReason::REORG);
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(parent->GetHash()));
+    BOOST_CHECK(pool.exists(child2->GetHash()));
+
+    Remove(child2, MemPoolRemovalReason::REORG);
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    TrimWithReview(0);
+    BOOST_CHECK(!pool.exists(parent->GetHash()));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+}
+
+// Nothing is kept on top of a special transaction: not the special transaction for its own lock, and not a locked
+// ordinary transaction that spends its output.
+BOOST_FIXTURE_TEST_CASE(nothing_is_kept_on_top_of_a_special_transaction, LockedMempoolSetup)
+{
+    // A special transaction in the mempool, of a type the mempool keeps no index for. It is put there directly: what
+    // makes one valid is of no interest here.
+    CMutableTransaction mtx{*MakeTx()};
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_ASSET_LOCK;
+    mtx.vExtraPayload = {0x01};
+    const auto special{MakeTransactionRef(mtx)};
+    BOOST_REQUIRE(special->HasExtraPayloadField());
+    TestMemPoolEntryHelper entry;
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special));
+    }
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(special)).step == LockStep::STORED);
+    BOOST_REQUIRE(manager.IsLocked(special->GetHash()));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+
+    const auto child{MakeChild(special)};
+    AcceptLocked(child);
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+    Trim(0);
+    BOOST_CHECK(!pool.exists(child->GetHash()));
+    BOOST_CHECK(!pool.exists(special->GetHash()));
+
+    // The control: on top of an ordinary transaction the same child is kept, and its parent with it. Both pay more
+    // than the minimum feerate the eviction above left behind.
+    const auto parent{MakeTx(/*fee=*/100000)};
+    BOOST_REQUIRE(Accepts(parent));
+    const auto kept{MakeChild(parent, 0, /*fee=*/100000)};
+    AcceptLocked(kept);
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    Trim(0);
+    BOOST_CHECK(pool.exists(kept->GetHash()));
+    BOOST_CHECK(pool.exists(parent->GetHash()));
+}
+
+// A lock stored while InstantSend was off keeps the transaction once it is on again, without any new event; and a
+// locked transaction that stays unmined past the expiry time can make room again, as before.
+BOOST_FIXTURE_TEST_CASE(lock_seen_again_and_lock_grown_old, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    SetInstantSend(false);
+    Fixture::Store(manager, *lock);
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+    SetInstantSend(true);
+    BOOST_REQUIRE(manager.IsLocked(tx->GetHash()));
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+
+    // ... until it has been there for longer than the expiry time
+    Advance(std::chrono::seconds{std::chrono::hours{DEFAULT_MEMPOOL_EXPIRY}}.count());
+    TrimWithReview(0);
+    BOOST_CHECK(!pool.exists(tx->GetHash()));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+}
+
+// An unlocked transaction is no longer tracked once it leaves the mempool, unless it is mined; and removing one
+// transaction does not take another's place in the index of spent outpoints. On the base it stayed tracked.
+BOOST_FIXTURE_TEST_CASE(tracking_ends_with_the_mempool, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    Fixture::Track(manager, tx, nullptr);
+    BOOST_REQUIRE(Fixture::IsNonLocked(manager, tx->GetHash()));
+    manager.TransactionRemovedFromMempool(tx, MemPoolRemovalReason::EXPIRY);
+    BOOST_CHECK(!Fixture::IsNonLocked(manager, tx->GetHash()));
+
+    // A mined one stays, for a later conflicting lock to find its block
+    const CBlockIndex* tip{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    const auto mined{MakeTx()};
+    Fixture::Track(manager, mined, tip);
+    manager.TransactionRemovedFromMempool(mined);
+    BOOST_CHECK(Fixture::IsNonLocked(manager, mined->GetHash()));
+    BOOST_CHECK(Fixture::IsMined(manager, mined->GetHash()));
+    Fixture::Untrack(manager, mined->GetHash(), /*keep_mined=*/true);
+    BOOST_CHECK(Fixture::IsNonLocked(manager, mined->GetHash()));
+
+    // Another spender of the mined transaction's input leaves the index entry with its owner
+    const auto rival{Spend(m_coinbase_txns.at(next_coinbase - 1), 0, static_cast<int>(next_coinbase), 20000, 1)};
+    BOOST_REQUIRE(rival->vin[0].prevout == mined->vin[0].prevout);
+    Fixture::Track(manager, rival, nullptr);
+    BOOST_CHECK(Fixture::OutpointOwner(manager, mined->vin[0].prevout) == mined->GetHash());
+    Fixture::Untrack(manager, rival->GetHash(), /*keep_mined=*/false);
+    BOOST_CHECK(Fixture::OutpointOwner(manager, mined->vin[0].prevout) == mined->GetHash());
+
+    // A child tracked before its parent leaves an entry for the parent, which the parent fills when it arrives
+    const auto parent{MakeTx()};
+    const auto child{MakeChild(parent)};
+    Fixture::Track(manager, child, nullptr);
+    BOOST_CHECK(Fixture::Tracked(manager, parent->GetHash()) == nullptr);
+    Fixture::Track(manager, parent, nullptr);
+    BOOST_CHECK_EQUAL(Fixture::Children(manager, parent->GetHash()), 1U);
+    BOOST_CHECK(Fixture::Tracked(manager, parent->GetHash()) == parent);
+}
+
+// A locked transaction on top of a special one is not kept. Once the special parent is mined it is: the mempool names
+// it, and the lock manager's worker pins it, without the mempool having to be full.
+BOOST_FIXTURE_TEST_CASE(locked_child_is_pinned_once_its_special_parent_is_mined, LockedMempoolSetup)
+{
+    CMutableTransaction mtx{*MakeTx()};
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_ASSET_LOCK;
+    mtx.vExtraPayload = {0x01};
+    const auto special{MakeTransactionRef(mtx)};
+    TestMemPoolEntryHelper entry;
+    {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special));
+    }
+    const auto child{MakeChild(special)};
+    AcceptLocked(child);
+    // The control: while the parent is there a look of the worker pins nothing
+    Fixture::ReviewPins(manager);
+    BOOST_REQUIRE_EQUAL(PinnedUsage(), 0U);
+
+    WITH_LOCK(pool.cs, pool.removeForBlock({special}, 1));
+    BOOST_REQUIRE(pool.exists(child->GetHash()));
+    Fixture::ReviewPins(manager);
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+}
+
+// While InstantSend is switched off no entry is kept for a lock, and the worker's review drops the pins. Switched on
+// again, the worker's next look pins every entry that holds a lock, without the mempool having to be full.
+BOOST_FIXTURE_TEST_CASE(pins_come_back_when_instantsend_is_switched_on_again, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    AcceptLocked(tx);
+    Fixture::ReviewPins(manager);
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+
+    SetInstantSend(false);
+    Advance(10 * 60 + 1);
+    Fixture::ReviewPins(manager);
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+
+    // No review is due again: the switch alone makes the worker look
+    SetInstantSend(true);
+    Fixture::ReviewPins(manager);
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+}
+
+// A lock that conflicts with a transaction in a ChainLocked block is refused for good: it is held nowhere, its
+// transaction is not asked for, and it does not count as stored or waiting.
+BOOST_FIXTURE_TEST_CASE(chainlocked_conflict_refuses_a_lock_for_good, LockedMempoolSetup)
+{
+    const auto [locked, mined]{MakeConflictingPair()};
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*mined}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    // Tracked as the unlocked transaction of a block, as a synced node tracks it, and its block ChainLocked
+    Fixture::Track(manager, mined, index);
+    llmq::ChainLocksTestAccess::LockAt(*m_node.llmq_ctx->clhandler, index);
+    BOOST_REQUIRE(m_node.llmq_ctx->clhandler->HasChainLock(index->nHeight, index->GetBlockHash()));
+
+    std::vector<uint256> asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked.push_back(txid); });
+    const auto lock{LockFor(locked)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    BOOST_CHECK(outcome.step == LockStep::DROPPED);
+    BOOST_CHECK(!outcome.asked_tx);
+    BOOST_CHECK(asked.empty());
+    BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*lock)));
+    BOOST_CHECK(!manager.IsWaitingForTx(locked->GetHash()));
+    BOOST_CHECK(!manager.IsLocked(locked->GetHash()));
+}
+
+// The minimum relay fee is asked of a transaction a lock waits for too, alone and in a package, also at a feerate
+// whose product with the size does not fit an amount. The product used to wrap around there, to a fee any
+// transaction pays.
+BOOST_FIXTURE_TEST_CASE(relay_fee_beyond_an_amount_is_still_asked_of_a_locked_transaction, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(tx)).step == LockStep::WAITING);
+    // The smallest feerate whose product with this size is past 2^64: taken modulo 2^64, the product is less than
+    // the size, and the fee it stands for is the smallest there is
+    const uint64_t size{tx->GetTotalSize()};
+    const CFeeRate relay_fee{::minRelayTxFee};
+    // The global feerate goes back to its value however the case ends; the two paths are checked one apart from the
+    // other, a failure of the first does not stop the second
+    struct RestoreRelayFee {
+        CFeeRate fee;
+        ~RestoreRelayFee() { ::minRelayTxFee = fee; }
+    } restore{relay_fee};
+    ::minRelayTxFee = CFeeRate{static_cast<CAmount>(std::numeric_limits<uint64_t>::max() / size + 1)};
+
+    const auto alone{Submit(tx)};
+    BOOST_CHECK(alone.m_result_type == MempoolAcceptResult::ResultType::INVALID);
+    BOOST_CHECK_EQUAL(alone.m_state.GetRejectReason(), "min relay fee not met");
+    const auto package{WITH_LOCK(cs_main, return ProcessNewPackage(m_node.chainman->ActiveChainstate(), pool, {tx}, /*test_accept=*/true))};
+    const auto in_package{package.m_tx_results.find(tx->GetHash())};
+    BOOST_REQUIRE(in_package != package.m_tx_results.end());
+    BOOST_CHECK(in_package->second.m_result_type == MempoolAcceptResult::ResultType::INVALID);
+    BOOST_CHECK_EQUAL(in_package->second.m_state.GetRejectReason(), "min relay fee not met");
+
+    // The control: at the usual minimum the same transaction is taken
+    ::minRelayTxFee = relay_fee;
+    BOOST_CHECK(Accepts(tx));
+}
+
+// A block connected after a lock looked its transaction up and before the lock is stored, which spends an input of
+// the lock otherwise, takes the transaction out of the mempool. It is in no block either: the lock is not stored
+// without it, and waits like the lock of a transaction that is not known.
+BOOST_FIXTURE_TEST_CASE(lock_waits_when_a_block_took_its_transaction_as_a_conflict, LockedMempoolSetup)
+{
+    const auto [locked, mined]{MakeConflictingPair()};
+    BOOST_REQUIRE(Accepts(locked));
+    Fixture::SetAfterLookupHook(manager, [&] { CreateAndProcessBlock({CMutableTransaction{*mined}}, pay_to); });
+    const auto lock{LockFor(locked)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_REQUIRE(!pool.exists(locked->GetHash()));
+    BOOST_CHECK(outcome.step == LockStep::WAITING);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*lock)) == nullptr);
+    DeliverRemovals();
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*lock)) == nullptr);
+    BOOST_CHECK(!manager.IsLocked(locked->GetHash()));
+}
+
+// A block that spends an input of a locked transaction otherwise takes the transaction out of the mempool as a
+// conflict, though it is kept there for its lock, and the lock goes with that removal, as it always did. (A node that
+// is not synced does not refuse such a block.) The lock of a transaction the block has nothing to do with stays.
+BOOST_FIXTURE_TEST_CASE(block_takes_a_kept_transaction_it_conflicts_with_and_its_lock, LockedMempoolSetup)
+{
+    BOOST_REQUIRE(!m_node.mn_sync->IsBlockchainSynced());
+    const auto [locked, mined]{MakeConflictingPair()};
+    AcceptLocked(locked);
+    const auto bystander{MakeTx()};
+    AcceptLocked(bystander);
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    const uint64_t pinned_before{PinnedUsage()};
+
+    CreateAndProcessBlock({CMutableTransaction{*mined}}, pay_to);
+    BOOST_CHECK(!pool.exists(locked->GetHash()));
+    BOOST_CHECK(pool.exists(bystander->GetHash()));
+    BOOST_CHECK_LT(PinnedUsage(), pinned_before);
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    DeliverRemovals();
+    BOOST_CHECK(!manager.IsLocked(locked->GetHash()));
+    BOOST_CHECK(manager.IsLocked(bystander->GetHash()));
+}
+
+// The mark of a lock that left the queue of those that wait goes with the lock, as it is processed: a batch that ends
+// in a history read error leaves no mark for the lock it had finished, and keeps the mark of the lock it puts back.
+BOOST_FIXTURE_TEST_CASE(mark_of_a_finished_lock_goes_with_it, LockedMempoolSetup)
+{
+    const auto tx1{MakeTx()};
+    const auto tx2{MakeTx()};
+    const auto lock1{LockFor(tx1)};
+    const auto lock2{LockFor(tx2)};
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, lock1).step == LockStep::WAITING);
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, lock2).step == LockStep::WAITING);
+    BOOST_REQUIRE(Accepts(tx1));
+    BOOST_REQUIRE(Accepts(tx2));
+    Fixture::Requeue(manager, tx1->GetHash());
+    Fixture::Requeue(manager, tx2->GetHash());
+    BOOST_REQUIRE(Fixture::OnItsWay(manager, tx1->GetHash()));
+    BOOST_REQUIRE(Fixture::OnItsWay(manager, tx2->GetHash()));
+
+    // The history read fails as the batch's second lock is taken in
+    int looked_up{0};
+    Fixture::SetAfterLookupHook(manager, [&] {
+        if (++looked_up == 2) throw CoinbaseChainlockReadError("test");
+    });
+    BOOST_CHECK_THROW(Fixture::WorkerStep(manager, peerman), CoinbaseChainlockReadError);
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_REQUIRE_EQUAL(looked_up, 2);
+    BOOST_REQUIRE(manager.IsLocked(tx1->GetHash()) != manager.IsLocked(tx2->GetHash()));
+    const bool first_done{manager.IsLocked(tx1->GetHash())};
+    const auto& done{first_done ? tx1 : tx2};
+    const auto& put_back{first_done ? tx2 : tx1};
+    const auto& put_back_lock{first_done ? lock2 : lock1};
+    BOOST_CHECK(!Fixture::OnItsWay(manager, done->GetHash()));
+    BOOST_CHECK(Fixture::OnItsWay(manager, put_back->GetHash()));
+    BOOST_CHECK(Fixture::HasPending(manager, SerializeHash(*put_back_lock)));
+    // The transaction of the lock that was put back is still kept for it
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(put_back->GetHash()));
+
+    // The next round takes the batch again: nothing is left on its way
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(put_back->GetHash()));
+    BOOST_CHECK(!Fixture::OnItsWay(manager, put_back->GetHash()));
+}
+
+// InstantSend switched off and on again between two of the worker's looks: an entry decided about meanwhile is looked
+// at again, and pinned for its lock.
+BOOST_FIXTURE_TEST_CASE(switched_off_and_on_between_two_looks, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    Fixture::ReviewPins(manager); // this look sees InstantSend on
+    // The lock is stored, and the transaction arrives while InstantSend is off
+    Fixture::Store(manager, *LockFor(tx));
+    BOOST_REQUIRE(manager.IsLocked(tx->GetHash()));
+    SetInstantSend(false);
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_REQUIRE_EQUAL(PinnedUsage(), 0U);
+    SetInstantSend(true);
+    Fixture::ReviewPins(manager); // and so does the next one
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    Trim(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+}
+
+// A lock that was confirmed and archived keeps nothing, though its caches still say that the transaction is locked:
+// the transaction, back in the mempool after a deep reorganisation, goes when room is made.
+BOOST_FIXTURE_TEST_CASE(archived_lock_keeps_nothing, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    Fixture::Store(manager, *lock);
+    const int height{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height())};
+    Fixture::Archive(manager, SerializeHash(*lock), height);
+    BOOST_REQUIRE(manager.IsLocked(tx->GetHash()));
+    BOOST_REQUIRE(Fixture::StoredLock(manager, SerializeHash(*lock)) == nullptr);
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+    Trim(0);
+    BOOST_CHECK(!pool.exists(tx->GetHash()));
+}
+
+// A lock that cannot be read while a transaction is accepted or room is made does not reach either of them: the node
+// is asked to stop, what it was doing completes, and meanwhile the answer is the one that removes nothing.
+BOOST_FIXTURE_TEST_CASE(unreadable_lock_stops_the_node_in_order, LockedMempoolSetup)
+{
+    // The node's way of asking itself to stop, as the daemon sets it up
+    BOOST_REQUIRE(InitShutdownState());
+    const auto tx{MakeTx()};
+    Fixture::SetReadHook(manager, [](std::string_view read) { if (read == "active") throw dbwrapper_error("unreadable for the test"); });
+    BOOST_CHECK_NO_THROW(BOOST_CHECK(Accepts(tx)));
+    BOOST_CHECK_NO_THROW(Trim(0));
+    Fixture::SetReadHook(manager, {});
+    BOOST_CHECK(ShutdownRequested());
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    AbortShutdown();
+}
+
+// A record of the lock index that is there and cannot be decoded is a storage error, not a missing lock: the node is
+// asked to stop, and meanwhile the answer is the one that removes nothing. (The read of the r5 code took it for a
+// missing record: no stop, and room made took the transaction.)
+BOOST_FIXTURE_TEST_CASE(undecodable_lock_index_stops_the_node_in_order, LockedMempoolSetup)
+{
+    BOOST_REQUIRE(InitShutdownState());
+    const auto tx{MakeTx()};
+    Fixture::CorruptTxidIndex(manager, tx->GetHash());
+    BOOST_CHECK_NO_THROW(BOOST_CHECK(Accepts(tx)));
+    BOOST_CHECK(ShutdownRequested());
+    AbortShutdown();
+    BOOST_CHECK_NO_THROW(Trim(0));
+    BOOST_CHECK(ShutdownRequested());
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    AbortShutdown();
+}
+
+// The lock waits for its transaction, and the transaction arrives while the lock is still being processed, after it
+// was queued to wait: the arrival takes the lock out of that queue to be processed again, and marks it as on its way.
+// The run that is ending leaves that mark: the transaction is kept until the next run stores the lock. (In the r5 code
+// the ending run took the new mark, and room made meanwhile took the transaction.)
+BOOST_FIXTURE_TEST_CASE(lock_queued_again_while_it_is_processed_keeps_its_mark, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    const uint256 hash{SerializeHash(*lock)};
+    // The peers are asked once the lock waits: the transaction arrives then, and its arrival takes the lock out of the
+    // queue (TransactionAddedToMempool, AddNonLockedTx)
+    int asked{0};
+    Fixture::SetAskPeersHook(manager, [&](const uint256&) {
+        ++asked;
+        BOOST_REQUIRE(Accepts(tx));
+        Fixture::Requeue(manager, tx->GetHash());
+    });
+    Fixture::Queue(manager, lock);
+    Fixture::WorkerStep(manager, peerman);
+    Fixture::SetAskPeersHook(manager, {});
+    BOOST_REQUIRE_EQUAL(asked, 1);
+    BOOST_REQUIRE(Fixture::HasPending(manager, hash));
+    BOOST_CHECK(Fixture::OnItsWay(manager, tx->GetHash()));
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    // The next run stores it, and its mark goes then
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(!Fixture::OnItsWay(manager, tx->GetHash()));
+}
+
+// The node's own lock is on its way from the moment it is queued: room made before it is processed does not take its
+// transaction. (In the r5 code nothing kept the transaction until the lock was stored.)
+BOOST_FIXTURE_TEST_CASE(own_lock_keeps_its_transaction_until_it_is_processed, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    const auto lock{LockFor(tx)};
+    Fixture::RecoverOwn(manager, lock);
+    BOOST_CHECK(Fixture::OnItsWay(manager, tx->GetHash()));
+    Trim(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(!Fixture::OnItsWay(manager, tx->GetHash()));
+}
+
+// A peer's copy of the lock is in the queue already when the node recovers the signature itself: the hash is verified
+// from then on, so the transaction is kept until the queued copy is processed. (In the r6 code the node's own recovery
+// returned without marking it: room made before the worker's next batch took the transaction.)
+BOOST_FIXTURE_TEST_CASE(own_lock_marks_the_copy_a_peer_sent_first, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    const auto lock{LockFor(tx)};
+    Fixture::Queue(manager, lock);
+    BOOST_REQUIRE(!Fixture::OnItsWay(manager, tx->GetHash()));
+    Fixture::RecoverOwn(manager, lock);
+    BOOST_CHECK(Fixture::OnItsWay(manager, tx->GetHash()));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 1U);
+    Trim(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(!Fixture::OnItsWay(manager, tx->GetHash()));
+}
+
+// A lock of a batch that has passed its checks keeps its transaction until it is stored: room made after the lookup
+// found the transaction does not take it, and the lock is stored, though the queue of those that wait is full. (In the
+// r5 code the transaction went, and the full queue dropped the lock.)
+BOOST_FIXTURE_TEST_CASE(checked_lock_keeps_its_transaction_until_it_is_stored, LockedMempoolSetup)
+{
+    Fixture::Seed(manager, true, 1024);
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_REQUIRE_EQUAL(PinnedUsage(), 0U);
+    const auto lock{LockFor(tx)};
+    Fixture::Queue(manager, lock);
+    Fixture::SetAfterLookupHook(manager, [&] { RaiseMempoolMinFee(); });
+    Fixture::WorkerStep(manager, peerman);
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(!Fixture::OnItsWay(manager, tx->GetHash()));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, true), 1024U);
+}
+
+// The notice of a removal comes late: the transaction has been mined meanwhile, and a child of it in the mempool has
+// been locked since. The notice takes neither its lock nor the child's. (In the r5 code it took both: the child's lock
+// went with the parent's, RemoveChainedInstantSendLocks.) The control: the same notice for a transaction that is gone
+// takes its lock (removal_takes_the_lock_of_a_transaction_that_is_gone).
+BOOST_FIXTURE_TEST_CASE(late_removal_of_a_mined_parent_keeps_the_child_lock, LockedMempoolSetup)
+{
+    const auto parent{MakeTx(/*fee=*/10000, /*outputs=*/2)};
+    const auto parent_lock{AcceptLocked(parent)};
+    // Removed (here for a reorganisation), and mined before the removal is heard of
+    WITH_LOCK(pool.cs, pool.removeRecursive(*parent, MemPoolRemovalReason::REORG));
+    CreateAndProcessBlock({CMutableTransaction{*parent}}, pay_to);
+    BOOST_REQUIRE(!pool.exists(parent->GetHash()));
+    const auto child{MakeChild(parent)};
+    const auto child_lock{AcceptLocked(child)};
+    DeliverRemovals();
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*parent_lock)) != nullptr);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*child_lock)) != nullptr);
+    BOOST_CHECK(manager.IsLocked(child->GetHash()));
+}
+
+// The notice of a removal comes late for a transaction that was mined meanwhile, with nothing built on it: an output of
+// it that is unspent in the active chain shows where it is, and the notice leaves its lock.
+BOOST_FIXTURE_TEST_CASE(late_removal_of_a_mined_transaction_keeps_its_lock, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    const auto lock{AcceptLocked(tx)};
+    WITH_LOCK(pool.cs, pool.removeRecursive(*tx, MemPoolRemovalReason::REORG));
+    CreateAndProcessBlock({CMutableTransaction{*tx}}, pay_to);
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    DeliverRemovals();
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*lock)) != nullptr);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+}
+
+// The notice of a removal comes late, and blocks have spent every output of the transaction by then: the chain's coins
+// no longer show that it was mined. A transaction in the mempool that a stored lock builds on it does: the notice takes
+// no lock. (In the r6 code the lock of the grandchild in the mempool went with the parent's.)
+BOOST_FIXTURE_TEST_CASE(late_removal_of_a_spent_parent_keeps_the_locks_built_on_it, LockedMempoolSetup)
+{
+    const auto parent{MakeTx()};
+    const auto parent_lock{AcceptLocked(parent)};
+    // Removed (here for a reorganisation), and mined before the removal is heard of; a child that is mined too spends
+    // its only output
+    WITH_LOCK(pool.cs, pool.removeRecursive(*parent, MemPoolRemovalReason::REORG));
+    CreateAndProcessBlock({CMutableTransaction{*parent}}, pay_to);
+    const auto child{MakeChild(parent)};
+    const auto child_lock{AcceptLocked(child)};
+    CreateAndProcessBlock({CMutableTransaction{*child}}, pay_to);
+    BOOST_REQUIRE(!pool.exists(parent->GetHash()));
+    BOOST_REQUIRE(!pool.exists(child->GetHash()));
+    const auto grandchild{MakeChild(child)};
+    const auto grandchild_lock{AcceptLocked(grandchild)};
+    DeliverRemovals();
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*parent_lock)) != nullptr);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*child_lock)) != nullptr);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*grandchild_lock)) != nullptr);
+    BOOST_CHECK(manager.IsLocked(grandchild->GetHash()));
+}
+
+// A transaction that is gone takes the locks built on it along, as it always did: also the lock of a child that is not
+// in the mempool and is not heard of on its own (its lock is stored without it, as after a restart that does not load
+// the mempool). The child's lock is gone with the parent's notice. (In the r7 code it stayed, and held the child's
+// other inputs for good.)
+BOOST_FIXTURE_TEST_CASE(removal_takes_the_lock_of_an_absent_child_with_its_parent, LockedMempoolSetup)
+{
+    const auto parent{MakeTx()};
+    const auto parent_lock{AcceptLocked(parent)};
+    const auto child{MakeChild(parent)};
+    const auto child_lock{LockFor(child)};
+    Fixture::Store(manager, *child_lock);
+    BOOST_REQUIRE(!pool.exists(child->GetHash()));
+    BOOST_REQUIRE(Fixture::StoredLock(manager, SerializeHash(*child_lock)) != nullptr);
+    Remove(parent, MemPoolRemovalReason::REORG);
+    BOOST_CHECK(!pool.exists(parent->GetHash()));
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*parent_lock)) == nullptr);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*child_lock)) == nullptr);
+}
+
+// The lookup does not find the transaction. It is mined after that and before the lock is queued to wait, and the
+// block's notice comes in between (the tracking has the transaction as mined; no lock waits for it yet): the lock is
+// stored with the height of the block, and the peers are not asked for it. (In the r5 code the lock waited for a
+// transaction that was mined, and the peers were asked for it.)
+BOOST_FIXTURE_TEST_CASE(transaction_mined_before_its_lock_waits_is_stored_with_its_block, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    std::vector<uint256> asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked.push_back(txid); });
+    Fixture::SetAfterLookupHook(manager, [&] {
+        CreateAndProcessBlock({CMutableTransaction{*tx}}, pay_to);
+        const CBlockIndex* tip{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+        // The block's notice (BlockConnected): the transaction is tracked as mined
+        Fixture::Track(manager, tx, tip);
+    });
+    const auto lock{LockFor(tx)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_CHECK(outcome.step == LockStep::STORED);
+    BOOST_CHECK(!outcome.asked_tx);
+    BOOST_CHECK(asked.empty());
+    BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*lock)));
+    BOOST_REQUIRE(Fixture::StoredLock(manager, SerializeHash(*lock)) != nullptr);
+    // Recorded at the height of its block: the confirmation of that height archives the lock
+    const int height{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height())};
+    BOOST_CHECK_EQUAL(Fixture::ConfirmUpTo(manager, height - 1), 0U);
+    BOOST_CHECK_EQUAL(Fixture::ConfirmUpTo(manager, height), 1U);
+}
+
+// A special transaction that enters the mempool after its lock looked for it and found nothing is handled as it always
+// was: what the lookup found decides, so a full queue of those that wait drops the lock. (In the r5 code the second
+// look found it and stored the lock, which the base never did.) The control: an ordinary transaction is stored then
+// (transaction_arrives_while_the_lock_is_processed).
+BOOST_FIXTURE_TEST_CASE(special_transaction_that_arrived_meanwhile_is_handled_as_before, LockedMempoolSetup)
+{
+    Fixture::Seed(manager, true, 1024);
+    CMutableTransaction mtx{*MakeTx()};
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_ASSET_LOCK;
+    mtx.vExtraPayload = {0x01};
+    const auto special{MakeTransactionRef(mtx)};
+    BOOST_REQUIRE(special->HasExtraPayloadField());
+    TestMemPoolEntryHelper entry;
+    // Put there directly: what makes one valid is of no interest here
+    Fixture::SetAfterLookupHook(manager, [&] {
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special));
+    });
+    const auto lock{LockFor(special)};
+    const auto outcome{Fixture::Process(manager, peerman, lock)};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_REQUIRE(pool.exists(special->GetHash()));
+    BOOST_CHECK(outcome.step == LockStep::DROPPED);
+    BOOST_CHECK(!manager.IsLocked(special->GetHash()));
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// The same chain, with the height from which locked transactions are kept still ahead. The suite above runs with
+// regtest's default, 0: the rules are in force from the start.
+struct LateLockedMempoolSetup : LockedMempoolSetup {
+    static constexpr int KEEP_HEIGHT{140};
+
+    LateLockedMempoolSetup() : LockedMempoolSetup(std::vector<const char*>{"-testactivationheight=islockkeep@140"}) {}
+
+    int TipHeight() { return WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Height()); }
+    //! The node names its tip to the lock manager as each block is connected (ConnectTip) and at startup (init).
+    //! Naming it again changes nothing.
+    void NameTip() { manager.SetTipHeight(TipHeight()); }
+    void MineTo(int height)
+    {
+        BOOST_REQUIRE_GT(height, TipHeight());
+        mineBlocks(height - TipHeight());
+        BOOST_REQUIRE_EQUAL(TipHeight(), height);
+        // Mining moves the clock on
+        mock_time = GetTime<std::chrono::seconds>().count();
+        SetMockTime(mock_time);
+        NameTip();
+    }
+};
+
+// A plain suite whose cases name their fixture: a file holds one fixture suite, the one named after it
+// (test/lint/lint-tests.py).
+BOOST_AUTO_TEST_SUITE(instantsend_mempool_height_tests)
+
+// Before the height the node acts as it did before these rules: a locked transaction is evicted like any other and
+// its lock goes with it, as does the lock of a transaction that is not taken from a peer; and a lock lets no
+// transaction in below the fee floor. With the tip one block below the height the rules hold: the same steps keep the
+// transaction and its lock. They stay in force when the tip falls back.
+BOOST_FIXTURE_TEST_CASE(nothing_is_kept_before_the_height, LateLockedMempoolSetup)
+{
+    BOOST_REQUIRE_EQUAL(Params().GetConsensus().nInstantSendLockedMempoolHeight, KEEP_HEIGHT);
+    BOOST_REQUIRE_LT(TipHeight(), KEEP_HEIGHT - 2);
+    // Until the node names a tip there is none to count from
+    BOOST_CHECK(!manager.KeepsLockedTxs());
+    NameTip();
+    BOOST_CHECK(!manager.KeepsLockedTxs());
+
+    const auto early{MakeTx()};
+    AcceptLocked(early);
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+
+    // Not taken from a peer: the lock goes
+    const auto refused{MakeTx()};
+    AcceptLocked(refused);
+    manager.TransactionRemovedFromMempool(refused);
+    BOOST_CHECK(!manager.IsLocked(refused->GetHash()));
+
+    // The mempool fills up: the locked transaction goes, and its lock with it
+    RaiseMempoolMinFee();
+    BOOST_CHECK(!pool.exists(early->GetHash()));
+    DeliverRemovals();
+    BOOST_CHECK(!manager.IsLocked(early->GetHash()));
+
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, lock).step == LockStep::WAITING);
+    BOOST_CHECK_EQUAL(RejectReason(tx), "mempool min fee not met");
+
+    // Two blocks below the height nothing has changed ...
+    MineTo(KEEP_HEIGHT - 2);
+    BOOST_CHECK(!manager.KeepsLockedTxs());
+    BOOST_CHECK_EQUAL(RejectReason(tx), "mempool min fee not met");
+
+    // ... and one block below it the next block is the first under the rules
+    MineTo(KEEP_HEIGHT - 1);
+    BOOST_CHECK(manager.KeepsLockedTxs());
+    BOOST_REQUIRE(Fixture::HasNoTx(manager, SerializeHash(*lock)));
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+
+    Fixture::Requeue(manager, tx->GetHash());
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_REQUIRE(manager.IsLocked(tx->GetHash()));
+    // Not taken from a peer: the lock stays now
+    manager.TransactionRemovedFromMempool(tx);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+
+    // The rules are not taken back when the tip falls below the height again
+    manager.SetTipHeight(KEEP_HEIGHT - 5);
+    BOOST_CHECK(manager.KeepsLockedTxs());
+}
+
+// The node names its tip to the lock manager right after it connects a block, not in the same step. Until it does the
+// node acts as it did before the height: room is made of locked transactions too, and such a removal takes the lock
+// even when the manager hears of it only once the tip is named. With the tip named, the locked transactions the
+// mempool holds already are pinned at once.
+BOOST_FIXTURE_TEST_CASE(rules_start_when_the_tip_is_named, LateLockedMempoolSetup)
+{
+    MineTo(KEEP_HEIGHT - 2);
+    BOOST_CHECK(!manager.KeepsLockedTxs());
+
+    const auto evicted{MakeTx()};
+    AcceptLocked(evicted);
+    Trim(0);
+    BOOST_REQUIRE(!pool.exists(evicted->GetHash()));
+    // The eviction raised the mempool's minimum feerate: this one pays more
+    const auto held{MakeTx(/*fee=*/100000)};
+    AcceptLocked(held);
+    BOOST_CHECK_EQUAL(PinnedUsage(), 0U);
+
+    // The block one below the height is connected: the rules start with it, before any listener is told of the tip
+    mineBlocks(1);
+    BOOST_REQUIRE_EQUAL(TipHeight(), KEEP_HEIGHT - 1);
+    mock_time = GetTime<std::chrono::seconds>().count();
+    SetMockTime(mock_time);
+    BOOST_CHECK(manager.KeepsLockedTxs());
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    TrimWithReview(0);
+    BOOST_CHECK(pool.exists(held->GetHash()));
+
+    // The removal the mempool made before the tip was named, heard of after it
+    DeliverRemovals();
+    BOOST_CHECK(!manager.IsLocked(evicted->GetHash()));
+    BOOST_CHECK(manager.IsLocked(held->GetHash()));
+}
+
+// Before the height a transaction that arrives while its lock is processed is not looked for a second time: the lock
+// goes to the queue of those that wait, and a full queue drops it, as it always did. From the height on the second
+// look finds the transaction, and the lock is stored.
+BOOST_FIXTURE_TEST_CASE(full_queue_drops_a_lock_before_the_height_as_before, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    Fixture::Seed(manager, true, 1024);
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    Fixture::SetAfterLookupHook(manager, [&] { BOOST_REQUIRE(Accepts(tx)); });
+    BOOST_CHECK(Fixture::Process(manager, peerman, lock).step == LockStep::DROPPED);
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    BOOST_CHECK(!manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*lock)));
+
+    // The control: the same steps once the rules are in force
+    MineTo(KEEP_HEIGHT - 1);
+    BOOST_REQUIRE(manager.KeepsLockedTxs());
+    const auto tx2{MakeTx()};
+    const auto lock2{LockFor(tx2)};
+    Fixture::SetAfterLookupHook(manager, [&] { BOOST_REQUIRE(Accepts(tx2)); });
+    BOOST_CHECK(Fixture::Process(manager, peerman, lock2).step == LockStep::STORED);
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_CHECK(manager.IsLocked(tx2->GetHash()));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, true), 1024U);
+}
+
+// When the arrival of its transaction is announced, a waiting lock removes whatever spends its inputs in the mempool
+// now, also a transaction that holds a stored lock, and that lock goes with the transaction: before the height and
+// from it on, as it always was. The notice can come late: the transaction it names may have left the mempool since.
+BOOST_FIXTURE_TEST_CASE(late_notice_of_arrival_removes_the_other_spender_as_before, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    SyncNode();
+
+    for (const bool keeps : {false, true}) {
+        if (keeps) MineTo(KEEP_HEIGHT - 1);
+        BOOST_REQUIRE_EQUAL(manager.KeepsLockedTxs(), keeps);
+        const auto [late, current]{MakeConflictingPair()};
+
+        const auto waiting{LockFor(late)};
+        BOOST_REQUIRE(Fixture::Process(manager, peerman, waiting).step == LockStep::WAITING);
+        // The recovered signature of these inputs covers the waiting lock: the other one is taken in without one
+        AcceptLocked(current, /*covered=*/false);
+
+        manager.TransactionAddedToMempool(peerman, late);
+        BOOST_CHECK(Fixture::HasPending(manager, SerializeHash(*waiting)));
+        BOOST_CHECK(!pool.exists(current->GetHash()));
+        DeliverRemovals();
+        BOOST_CHECK(!manager.IsLocked(current->GetHash()));
+    }
+}
+
+// A waiting lock leaves the queue of those that wait when it is queued for its checks, and frees its place there, and
+// an old waiting lock is swept whether its transaction is in the mempool or not: before the height and from it on, as
+// it always was. Only the mempool differs: from the height on it keeps the transaction a lock waits for.
+BOOST_FIXTURE_TEST_CASE(waiting_lock_is_queued_and_swept_as_before, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+
+    for (const bool keeps : {false, true}) {
+        if (keeps) MineTo(KEEP_HEIGHT - 1);
+        BOOST_REQUIRE_EQUAL(manager.KeepsLockedTxs(), keeps);
+        const auto tx{MakeTx()};
+        const auto lock{LockFor(tx)};
+        BOOST_REQUIRE(Fixture::Process(manager, peerman, lock).step == LockStep::WAITING);
+        const size_t waiting{Fixture::Size(manager, true)};
+        const uint64_t pinned{PinnedUsage()};
+        BOOST_REQUIRE(Accepts(tx));
+        BOOST_CHECK_EQUAL(PinnedUsage() > pinned, keeps);
+        // Queued for its checks, as the notice of its transaction's arrival queues it
+        Fixture::Retry(manager, tx);
+        BOOST_CHECK(Fixture::HasPending(manager, SerializeHash(*lock)));
+        BOOST_CHECK_EQUAL(Fixture::Size(manager, true), waiting - 1);
+        BOOST_CHECK(!manager.IsWaitingForTx(tx->GetHash()));
+
+        // An old lock whose transaction is in the mempool: the next lock's sweep takes it
+        const auto old_tx{MakeTx()};
+        const auto old_lock{LockFor(old_tx)};
+        BOOST_REQUIRE(Fixture::Process(manager, peerman, old_lock).step == LockStep::WAITING);
+        BOOST_REQUIRE(Accepts(old_tx));
+        Advance(60 * 60 + 1);
+        BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(MakeTx())).step == LockStep::WAITING);
+        BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*old_lock)));
+    }
+}
+
+// Before the height a transaction evicted between its lock's look for it and the lock being stored loses the lock when
+// the removal is heard of, and the peers are not asked for it, as it always was. From the height on the lock waits for
+// the transaction and the peers are asked for it (transaction_leaves_before_its_lock_is_stored).
+BOOST_FIXTURE_TEST_CASE(eviction_before_its_lock_is_stored_takes_the_lock_before_the_height, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    std::vector<uint256> asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked.push_back(txid); });
+    Fixture::SetAfterLookupHook(manager, [&] { Trim(0); });
+    const auto outcome{Fixture::Process(manager, peerman, LockFor(tx))};
+    Fixture::SetAfterLookupHook(manager, {});
+    BOOST_CHECK(outcome.step == LockStep::STORED);
+    BOOST_CHECK(!outcome.asked_tx);
+    BOOST_CHECK(asked.empty());
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    BOOST_REQUIRE(manager.IsLocked(tx->GetHash()));
+    DeliverRemovals();
+    BOOST_CHECK(!manager.IsLocked(tx->GetHash()));
+}
+
+// Before the height a removal takes the lock of its transaction whenever it is heard of, as it always did: a lock
+// stored after a conflict's removal goes when the removal is delivered, though the transaction is back in the mempool.
+// From the height on such a removal takes nothing (removal_takes_the_lock_of_a_transaction_that_is_gone).
+BOOST_FIXTURE_TEST_CASE(old_removal_takes_a_lock_stored_later_before_the_height, LateLockedMempoolSetup)
+{
+    MineTo(KEEP_HEIGHT - 2);
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    WITH_LOCK(pool.cs, pool.removeRecursive(*tx, MemPoolRemovalReason::CONFLICT));
+    SyncWithValidationInterfaceQueue();
+    decltype(recorder.removed) removed;
+    WITH_LOCK(recorder.mutex, removed.swap(recorder.removed));
+    BOOST_REQUIRE(Accepts(tx));
+    const auto lock{LockFor(tx)};
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, lock).step == LockStep::STORED);
+    BOOST_REQUIRE(pool.exists(tx->GetHash()));
+    for (const auto& [removed_tx, reason] : removed) manager.TransactionRemovedFromMempool(removed_tx, reason);
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*lock)) == nullptr);
+}
+
+// The notice of a removal is sent before the height and taken up as the rules start: which rules apply is decided
+// where the notice is acted on, under the mempool's lock, together with whether the transaction is there. It came back
+// meanwhile, with its lock, and keeps it, as the rules say. (In the r5 code the rules were looked at before the
+// mempool's lock was taken, and such a notice took the lock of a transaction that was back.) The control: the same
+// notice before the height takes the lock (old_removal_takes_a_lock_stored_later_before_the_height).
+BOOST_FIXTURE_TEST_CASE(removal_taken_up_as_the_rules_start_is_decided_under_them, LateLockedMempoolSetup)
+{
+    MineTo(KEEP_HEIGHT - 2);
+    const auto tx{MakeTx()};
+    const auto lock{AcceptLocked(tx)};
+    WITH_LOCK(pool.cs, pool.removeRecursive(*tx, MemPoolRemovalReason::CONFLICT));
+    SyncWithValidationInterfaceQueue();
+    decltype(recorder.removed) removed;
+    WITH_LOCK(recorder.mutex, removed.swap(recorder.removed));
+    BOOST_REQUIRE_EQUAL(removed.size(), 1U);
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    // While the notice is taken up the rules start, and the transaction comes back
+    bool started{false};
+    Fixture::SetRemovalHook(manager, [&] {
+        if (started) return;
+        started = true;
+        mineBlocks(1);
+        BOOST_REQUIRE(manager.KeepsLockedTxs());
+        BOOST_REQUIRE(Accepts(tx));
+    });
+    manager.TransactionRemovedFromMempool(removed.front().first, removed.front().second);
+    BOOST_REQUIRE(started);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+    BOOST_CHECK(Fixture::StoredLock(manager, SerializeHash(*lock)) != nullptr);
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+}
+
+// A verified lock taken out of the no-tx queue before the height, whose transaction is in the mempool, keeps that
+// transaction should the rules start before the lock is processed.
+BOOST_FIXTURE_TEST_CASE(requeued_lock_keeps_its_transaction_as_the_rules_start, LateLockedMempoolSetup)
+{
+    MineTo(KEEP_HEIGHT - 2);
+    const auto tx{MakeTx()};
+    const auto lock{LockFor(tx)};
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, lock).step == LockStep::WAITING);
+    BOOST_REQUIRE(Accepts(tx));
+    // The transaction arrived: the lock leaves the no-tx queue for its checks, as it always did
+    Fixture::Requeue(manager, tx->GetHash());
+    BOOST_REQUIRE(!manager.IsWaitingForTx(tx->GetHash()));
+    mineBlocks(1);
+    BOOST_REQUIRE(manager.KeepsLockedTxs());
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    Trim(0);
+    BOOST_CHECK(pool.exists(tx->GetHash()));
+}
+
+// Before the height the entry a child leaves for its parent stays empty when the parent arrives, as it always did:
+// a later lock's search for conflicting blocks finds what it found before. From the height on it is filled in.
+BOOST_FIXTURE_TEST_CASE(parent_tracking_stays_empty_before_the_height, LateLockedMempoolSetup)
+{
+    MineTo(KEEP_HEIGHT - 2);
+    const auto parent{MakeTx()};
+    const auto child{MakeChild(parent)};
+    Fixture::Track(manager, child, nullptr);
+    Fixture::Track(manager, parent, nullptr);
+    BOOST_CHECK(!Fixture::OutpointOwner(manager, parent->vin[0].prevout));
+
+    MineTo(KEEP_HEIGHT - 1);
+    const auto later_parent{MakeTx()};
+    const auto later_child{MakeChild(later_parent)};
+    Fixture::Track(manager, later_child, nullptr);
+    Fixture::Track(manager, later_parent, nullptr);
+    const auto owner{Fixture::OutpointOwner(manager, later_parent->vin[0].prevout)};
+    BOOST_CHECK(owner && *owner == later_parent->GetHash());
+}
+
+// Before the height an unlocked transaction stays tracked when it leaves the mempool or is not taken from a peer, and
+// removing a tracked transaction takes the index entry of the outpoint it spends even when the entry names another
+// spender, as it always was: a later lock's search for conflicting blocks finds what it found before. From the height
+// on the tracking ends with the mempool, and the entry stays with the transaction it names
+// (tracking_ends_with_the_mempool).
+BOOST_FIXTURE_TEST_CASE(tracking_is_as_before_until_the_height, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+
+    for (const bool keeps : {false, true}) {
+        if (keeps) MineTo(KEEP_HEIGHT - 1);
+        BOOST_REQUIRE_EQUAL(manager.KeepsLockedTxs(), keeps);
+        const auto removed{MakeTx()};
+        Fixture::Track(manager, removed, nullptr);
+        manager.TransactionRemovedFromMempool(removed, MemPoolRemovalReason::EXPIRY);
+        BOOST_CHECK_EQUAL(Fixture::IsNonLocked(manager, removed->GetHash()), !keeps);
+        const auto refused{MakeTx()};
+        Fixture::Track(manager, refused, nullptr);
+        manager.TransactionRemovedFromMempool(refused);
+        BOOST_CHECK_EQUAL(Fixture::IsNonLocked(manager, refused->GetHash()), !keeps);
+
+        // Two tracked spenders of one coin: the index names the first
+        const auto [named, other]{MakeConflictingPair()};
+        Fixture::Track(manager, named, nullptr);
+        Fixture::Track(manager, other, nullptr);
+        BOOST_REQUIRE(Fixture::OutpointOwner(manager, named->vin[0].prevout) == named->GetHash());
+        Fixture::Untrack(manager, other->GetHash(), /*keep_mined=*/false);
+        BOOST_CHECK_EQUAL(Fixture::OutpointOwner(manager, named->vin[0].prevout).has_value(), keeps);
+    }
+}
+
+// A lock that cannot be read as the rules start stops neither them nor the block they start with: the entry is pinned,
+// and the node is asked to stop.
+BOOST_FIXTURE_TEST_CASE(unreadable_lock_as_the_rules_start_stops_the_node_in_order, LateLockedMempoolSetup)
+{
+    // The node's way of asking itself to stop, as the daemon sets it up
+    BOOST_REQUIRE(InitShutdownState());
+    MineTo(KEEP_HEIGHT - 2);
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    Fixture::SetReadHook(manager, [](std::string_view read) { if (read == "active") throw dbwrapper_error("unreadable for the test"); });
+    BOOST_CHECK_NO_THROW(mineBlocks(1));
+    Fixture::SetReadHook(manager, {});
+    BOOST_CHECK(manager.KeepsLockedTxs());
+    BOOST_CHECK_GT(PinnedUsage(), 0U);
+    BOOST_CHECK(ShutdownRequested());
+    AbortShutdown();
+}
+
+struct KeepHeightDevNetSetup : BasicTestingSetup {
+    KeepHeightDevNetSetup() : BasicTestingSetup(CBaseChainParams::DEVNET, {"-devnet=islock-keep-tests", "-listen=0", "-islockkeepheight=4000"}) {}
+};
+
+// The height is unset on the release networks and on a devnet, where only its argument sets it; regtest keeps locked
+// transactions from the start.
+BOOST_FIXTURE_TEST_CASE(height_is_set_on_regtest_and_by_a_devnet_argument_only, KeepHeightDevNetSetup)
+{
+    constexpr int never{std::numeric_limits<int>::max()};
+    BOOST_CHECK_EQUAL(Params().GetConsensus().nInstantSendLockedMempoolHeight, 4000);
+
+    ArgsManager plain;
+    BOOST_CHECK_EQUAL(CreateChainParams(plain, CBaseChainParams::DEVNET)->GetConsensus().nInstantSendLockedMempoolHeight, never);
+    ArgsManager args;
+    args.ForceSetArg("-islockkeepheight", "4000");
+    for (const std::string& chain : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET}) {
+        BOOST_CHECK_EQUAL(CreateChainParams(plain, chain)->GetConsensus().nInstantSendLockedMempoolHeight, never);
+        BOOST_CHECK_EQUAL(CreateChainParams(args, chain)->GetConsensus().nInstantSendLockedMempoolHeight, never);
+    }
+    BOOST_CHECK_EQUAL(CreateChainParams(args, CBaseChainParams::REGTEST)->GetConsensus().nInstantSendLockedMempoolHeight, 0);
+
+    // What is no height is refused: the largest int would silently mean never
+    for (const std::string value : {"", "-1", "abc", "4000x", "2147483647", "2147483648"}) {
+        ArgsManager bad;
+        bad.ForceSetArg("-islockkeepheight", value);
+        BOOST_CHECK_EXCEPTION(CreateChainParams(bad, CBaseChainParams::DEVNET), std::runtime_error,
+                              HasReason("Invalid value of islockkeepheight (" + value + ")"));
+    }
+    ArgsManager zero;
+    zero.ForceSetArg("-islockkeepheight", "0");
+    BOOST_CHECK_EQUAL(CreateChainParams(zero, CBaseChainParams::DEVNET)->GetConsensus().nInstantSendLockedMempoolHeight, 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

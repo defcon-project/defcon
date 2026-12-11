@@ -27,6 +27,7 @@
 #include <scheduler.h>
 #include <sync.h>
 #include <streams.h>
+#include <test/util/llmq_chainlocks.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
@@ -48,59 +49,6 @@
 #endif
 
 #include <boost/test/unit_test.hpp>
-
-namespace llmq {
-// The handler has no public mutation API for its validated best ChainLock.
-// Keep the production interface closed: this test-only friend seeds and reads
-// state so the handler's public duplicate-admission path can be exercised.
-struct ChainLocksTestAccess {
-    static void SetBest(CChainLocksHandler& handler, const CChainLockSig& clsig, const uint256& hash)
-    {
-        LOCK(handler.cs);
-        handler.bestChainLockHash = hash;
-        handler.bestChainLock = clsig;
-    }
-
-    //! A validated ChainLock on `pindex`, enabled: what HasConflictingChainLock() reads
-    static void LockAt(CChainLocksHandler& handler, const CBlockIndex* pindex)
-    {
-        const CChainLockSig clsig{pindex->nHeight, pindex->GetBlockHash(), CBLSSignature{}};
-        LOCK(handler.cs);
-        handler.isEnabled = true;
-        handler.bestChainLock = clsig;
-        handler.bestChainLockWithKnownBlock = clsig;
-        handler.bestChainLockBlockIndex = pindex;
-    }
-
-    static size_t SeenCacheSize(const CChainLocksHandler& handler)
-    {
-        LOCK(handler.cs);
-        return handler.seenChainLocks.size();
-    }
-
-    static size_t SeenCacheMaxSize(const CChainLocksHandler& handler)
-    {
-        LOCK(handler.cs);
-        return handler.seenChainLocks.max_size();
-    }
-
-    static void ForgetSeen(CChainLocksHandler& handler, const uint256& hash)
-    {
-        LOCK(handler.cs);
-        handler.seenChainLocks.erase(hash);
-    }
-
-    static void RunOnWorker(CChainLocksHandler& handler, CScheduler::Function f)
-    {
-        handler.scheduler->scheduleFromNow(std::move(f), std::chrono::seconds{0});
-    }
-
-    static bool IsWorkerRunning(const CChainLocksHandler& handler)
-    {
-        return handler.scheduler->AreThreadsServicingQueue();
-    }
-};
-} // namespace llmq
 
 namespace {
 //! The release height: the one place this file names it. It is V23_MAINNET_ACTIVATION_HEIGHT in

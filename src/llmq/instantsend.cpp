@@ -19,12 +19,15 @@
 #include <masternode/sync.h>
 #include <net_processing.h>
 #include <node/blockstorage.h>
+#include <node/storage_error.h>
 #include <spork.h>
 #include <txmempool.h>
 #include <util/irange.h>
 #include <util/ranges.h>
 #include <util/thread.h>
 #include <validation.h>
+
+#include <algorithm>
 
 #include <cxxtimer.hpp>
 
@@ -33,6 +36,22 @@ namespace llmq
 
 static const std::string_view INPUTLOCK_REQUESTID_PREFIX = "inlock";
 static const std::string_view ISLOCK_REQUESTID_PREFIX = "islock";
+
+namespace {
+/** What validation and the mempool ask about locks is read from the lock database, often in the middle of a change to
+ *  the mempool or the chain. A storage error there must not reach them: the node stops in order (HandleStorageError
+ *  names the way out) and, until it does, gets the answer that removes nothing. */
+template <typename T, typename Ask>
+T AnswerOrStop(Ask&& ask, T if_unreadable, const char* where)
+{
+    try {
+        return ask();
+    } catch (const dbwrapper_error&) {
+        HandleStorageError(std::current_exception(), where);
+        return if_unreadable;
+    }
+}
+} // namespace
 
 static const std::string_view DB_ISLOCK_BY_HASH = "is_i";
 static const std::string_view DB_HASH_BY_TXID = "is_tx";
@@ -272,6 +291,22 @@ void CInstantSendDb::RemoveBlockInstantSendLocks(const gsl::not_null<std::shared
     db->WriteBatch(batch);
 }
 
+bool CInstantSendDb::HasActiveInstantSendLock(const uint256& txid) const
+{
+    if (m_read_hook_for_test) m_read_hook_for_test("active");
+    LOCK(cs_db);
+    uint256 hash;
+    if (!txidCache.get(txid, hash)) {
+        // A record that is there and cannot be decoded is not a missing one (Read() takes it for one): it is a
+        // storage error, which those who ask turn into an orderly stop (AnswerOrStop)
+        const auto read{db->TryRead(std::make_tuple(DB_HASH_BY_TXID, txid), hash)};
+        if (!read.has_value()) throw dbwrapper_error(strprintf("the lock index record of transaction %s cannot be read", txid.ToString()));
+        if (!read.value()) return false;
+        txidCache.insert(txid, hash);
+    }
+    return !hash.IsNull() && db->Exists(std::make_tuple(DB_ISLOCK_BY_HASH, hash));
+}
+
 bool CInstantSendDb::KnownInstantSendLock(const uint256& islockHash) const
 {
     LOCK(cs_db);
@@ -424,6 +459,30 @@ std::vector<uint256> CInstantSendDb::RemoveChainedInstantSendLocks(const uint256
 
     db->WriteBatch(batch);
 
+    return result;
+}
+
+std::vector<uint256> CInstantSendDb::GetChainedLockedTxids(const uint256& txid) const
+{
+    LOCK(cs_db);
+    std::vector<uint256> result;
+    std::vector<uint256> stack{txid};
+    std::unordered_set<uint256, StaticSaltedHasher> added;
+    // The walk of RemoveChainedInstantSendLocks, reading only
+    while (!stack.empty()) {
+        const auto children = GetInstantSendLocksByParent(stack.back());
+        stack.pop_back();
+        for (const auto& childIslockHash : children) {
+            const auto childIsLock = GetInstantSendLockByHashInternal(childIslockHash, false);
+            if (!childIsLock) {
+                continue;
+            }
+            if (added.emplace(childIsLock->txid).second) {
+                result.emplace_back(childIsLock->txid);
+                stack.emplace_back(childIsLock->txid);
+            }
+        }
+    }
     return result;
 }
 
@@ -735,15 +794,28 @@ void CInstantSendManager::HandleNewInstantSendLockRecoveredSig(const llmq::CReco
     islock->sig = recoveredSig.sig;
     auto hash = ::SerializeHash(*islock);
 
-    if (WITH_LOCK(cs_pendingLocks, return pendingInstantSendLocks.count(hash)) || db.KnownInstantSendLock(hash)) {
+    {
+        LOCK(cs_pendingLocks);
+        if (pendingInstantSendLocks.count(hash) != 0) {
+            // A peer's copy of this lock is queued already, not verified yet: nothing is added and nothing is read
+            // from the database, as it always was. The node's own recovery has verified this hash, so it is marked as
+            // on its way under the same hold (the mark is read only once the rules are in force): its transaction is
+            // kept until the queued copy is processed.
+            MarkOnItsWay(islock->txid, hash);
+            return;
+        }
+    }
+    if (db.KnownInstantSendLock(hash)) {
         return;
     }
     LOCK(cs_pendingLocks);
     // A locally recovered lock is already verified: it is queued even at the limit, which bounds the unverified
     // locks peers send (ProcessMessageInstantSendLock). Making room by dropping an entry could drop another verified
     // lock -- one leaving the no-tx queue, or another of the node's own -- that is then kept nowhere. Verified locks
-    // come only from the no-tx queue (itself bounded) and the node's own signing, so the queue stays bounded.
+    // come only from the no-tx queue (itself bounded) and the node's own signing, so the queue stays bounded. Its
+    // transaction is kept from here until the lock is processed.
     pendingInstantSendLocks.emplace(hash, std::make_pair(-1, islock));
+    MarkOnItsWay(islock->txid, hash);
 }
 
 PeerMsgRet CInstantSendManager::ProcessMessage(const CNode& pfrom, PeerManager& peerman, std::string_view msg_type,
@@ -916,6 +988,31 @@ bool CInstantSendManager::ProcessPendingInstantSendLocks(PeerManager& peerman)
         return false;
     }
 
+    // A verified lock is marked as on its way (MarkOnItsWay): one from the no-tx queue or of the node's own as it is
+    // queued, one of this batch once it has passed its checks. Its mark goes when the lock is processed or refused for
+    // good (ForgetRequeued), and what is left of the batch's marks goes once the batch is done with. A lock queued
+    // again meanwhile keeps its mark, and so does every lock a batch puts back in the queue.
+    std::vector<std::pair<uint256, uint256>> batch_locks; // txid, lock hash
+    for (const auto& [hash, entry] : pend) batch_locks.emplace_back(entry.second->txid, hash);
+    const auto forget_requeued = [&] {
+        LOCK(cs_pendingLocks);
+        for (const auto& [txid, hash] : batch_locks) ForgetRequeuedLocked(txid, hash);
+    };
+    bool verified{false};
+    try {
+        verified = ProcessPendingInstantSendLocksBatch(peerman, pend);
+    } catch (const CoinbaseChainlockReadError&) {
+        throw; // the batch is back in the queue (RequeueOnHistoryReadError)
+    } catch (...) {
+        forget_requeued();
+        throw;
+    }
+    forget_requeued();
+    return verified && fMoreWork;
+}
+
+bool CInstantSendManager::ProcessPendingInstantSendLocksBatch(PeerManager& peerman, std::unordered_map<uint256, std::pair<NodeId, CInstantSendLockPtr>, StaticSaltedHasher>& pend)
+{
     // The whole batch verifies against the profile resolved at this tip. A lock
     // signed a block earlier under the other profile, right at the switchover,
     // fails verification and is dropped -- the same brink the quorum selection
@@ -946,7 +1043,7 @@ bool CInstantSendManager::ProcessPendingInstantSendLocks(PeerManager& peerman)
         }
     });
 
-    return fMoreWork;
+    return true;
 }
 
 void CInstantSendManager::RequeueOnHistoryReadError(
@@ -1090,6 +1187,15 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
 
     std::unordered_set<uint256, StaticSaltedHasher> badISLocks;
 
+    // The locks that passed their checks are on their way from here until each is processed: the transaction of
+    // each is kept meanwhile, also between its lookup and the lock being stored
+    {
+        LOCK(cs_pendingLocks);
+        for (const auto& [hash, entry] : pend) {
+            if (checked.count(hash) && !batchVerifier.badMessages.count(hash)) MarkOnItsWay(entry.second->txid, hash);
+        }
+    }
+
     if (ban && !batchVerifier.badSources.empty()) {
         LOCK(cs_main);
         for (const auto& nodeId : batchVerifier.badSources) {
@@ -1108,6 +1214,7 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
             // quorum set, the only pass that scores sources.
             LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s: not verified, dropping islock, peer=%d\n", __func__,
                      islock->txid.ToString(), hash.ToString(), nodeId);
+            ForgetRequeued(islock->txid, hash);
             continue;
         }
 
@@ -1115,10 +1222,14 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
             LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s: invalid sig in islock, peer=%d\n", __func__,
                      islock->txid.ToString(), hash.ToString(), nodeId);
             badISLocks.emplace(hash);
+            // The pass that scores sources is the last one: a lock that fails it is refused for good
+            if (ban) ForgetRequeued(islock->txid, hash);
             continue;
         }
 
         ProcessInstantSendLock(nodeId, peerman, hash, islock);
+        // Stored, waiting again or dropped: the lock is on its way no more
+        ForgetRequeued(islock->txid, hash);
 
         // See comment further on top. We pass a reconstructed recovered sig to the signing manager to avoid
         // double-verification of the sig.
@@ -1136,8 +1247,8 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
     return badISLocks;
 }
 
-void CInstantSendManager::ProcessInstantSendLock(NodeId from, PeerManager& peerman, const uint256& hash,
-                                                 const CInstantSendLockPtr& islock)
+CInstantSendManager::LockOutcome CInstantSendManager::ProcessInstantSendLock(NodeId from, PeerManager& peerman, const uint256& hash,
+                                                                              const CInstantSendLockPtr& islock)
 {
     LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s: processing islock, peer=%d\n", __func__,
              islock->txid.ToString(), hash.ToString(), from);
@@ -1146,8 +1257,9 @@ void CInstantSendManager::ProcessInstantSendLock(NodeId from, PeerManager& peerm
         creatingInstantSendLocks.erase(islock->GetRequestId());
         txToCreatingInstantSendLocks.erase(islock->txid);
     }
+    const LockOutcome dropped{LockStep::DROPPED, std::nullopt};
     if (db.KnownInstantSendLock(hash)) {
-        return;
+        return dropped;
     }
 
     uint256 hashBlock;
@@ -1162,14 +1274,14 @@ void CInstantSendManager::ProcessInstantSendLock(NodeId from, PeerManager& peerm
         if (pindexMined != nullptr && clhandler.HasChainLock(pindexMined->nHeight, pindexMined->GetBlockHash())) {
             LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txlock=%s, islock=%s: dropping islock as it already got a ChainLock in block %s, peer=%d\n", __func__,
                      islock->txid.ToString(), hash.ToString(), hashBlock.ToString(), from);
-            return;
+            return dropped;
         }
     }
 
     const auto sameTxIsLock = db.GetInstantSendLockByTxid(islock->txid);
     if (sameTxIsLock != nullptr) {
         // can happen, nothing to do
-        return;
+        return dropped;
     }
     for (const auto& in : islock->inputs) {
         const auto sameOutpointIsLock = db.GetInstantSendLockByInput(in);
@@ -1179,30 +1291,65 @@ void CInstantSendManager::ProcessInstantSendLock(NodeId from, PeerManager& peerm
         }
     }
 
-    if (tx == nullptr) {
-        // put it in a separate pending map and try again later
-        LOCK(cs_pendingLocks);
-        if (!pendingNoTxInstantSendLocks.Contains(hash)) {
-            // A dropped lock (another lock for the transaction waits already, or the queue is full) is kept nowhere: not in the database, not in a queue. Everything below
-            // acts on a lock this node holds -- relaying it, dropping the recovered sigs of its inputs,
-            // resolving block conflicts as if its transaction were known -- so stop here, as if it
-            // had never arrived; a later announcement can bring it again.
-            switch (pendingNoTxInstantSendLocks.Add(hash, std::make_pair(from, islock), GetTime<std::chrono::seconds>())) {
-            case NoTxLockQueue::AddResult::ADDED:
-                break;
-            case NoTxLockQueue::AddResult::HAVE_TXID:
-                LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: a lock for this transaction waits already, dropping islock=%s\n", __func__,
-                         islock->txid.ToString(), hash.ToString());
-                return;
-            case NoTxLockQueue::AddResult::FULL:
-                LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- no-tx islock queue full, dropping islock=%s\n", __func__, hash.ToString());
-                return;
+    if (m_after_lookup_hook_for_test) m_after_lookup_hook_for_test();
+
+    // Whether the rules are in force for this lock. They start under the mempool's lock (SetTipHeight), and are asked
+    // about under it once: everything below is decided on one side of that start.
+    bool keeps{false};
+    {
+        LOCK2(::cs_main, mempool.cs);
+        keeps = KeepsLockedTxs();
+        if (keeps && hashBlock.IsNull()) {
+            // Once the rules are in force a lock is stored only together with its transaction, and where the
+            // transaction is now is decided here, under the mempool's lock: it cannot enter or leave the mempool, nor
+            // can a block be connected, in between. Either it is seen here, or it sees the waiting lock when it is
+            // added or mined (AddNonLockedTx), and the lock is checked again. (Before the rules the transaction is not
+            // looked for again: the lock is stored for the one that was found, or waits, or is dropped by a full
+            // queue, as it always was.)
+            const CTransactionRef looked_up{tx};
+            const CTransactionRef in_mempool{mempool.get(islock->txid)};
+            if ((looked_up != nullptr && looked_up->HasExtraPayloadField()) || (in_mempool != nullptr && in_mempool->HasExtraPayloadField())) {
+                // Special transactions go on as they did before: what the lookup found decides. The lock is stored for
+                // the one it found, or waits for one it did not find (and a full queue drops it).
+                tx = looked_up;
+            } else if (in_mempool != nullptr) {
+                tx = in_mempool;
+            } else {
+                // Not in the mempool now. It left for a block of the active chain, or arrived in one after the lookup
+                // found nothing and the block's notice came before this lock is queued (the tracking has it then):
+                // the chain's coins show it, and the lock is handled as it would have been, had the lookup found the
+                // transaction in that block. Otherwise the lock waits for it, like the lock of a transaction that is
+                // not known, and the peers are asked for it below.
+                tx = nullptr;
+                const CTransactionRef known{looked_up != nullptr ? looked_up : TrackedTx(islock->txid)};
+                if (known != nullptr && !known->HasExtraPayloadField() && (pindexMined = FindUnspentInChain(*known)) != nullptr) {
+                    if (clhandler.HasChainLock(pindexMined->nHeight, pindexMined->GetBlockHash())) return dropped;
+                    tx = known;
+                }
             }
         }
-    } else {
-        db.WriteNewInstantSendLock(hash, *islock);
-        if (pindexMined) {
-            db.WriteInstantSendLockMined(hash, pindexMined->nHeight);
+        if (tx == nullptr) {
+            // put it in a separate pending map and try again later
+            LOCK(cs_pendingLocks);
+            if (!pendingNoTxInstantSendLocks.Contains(hash)) {
+                // A dropped lock (another lock for the transaction waits already, or the queue is full) is kept nowhere: not in the database, not in a queue. Everything below
+                // acts on a lock this node holds -- relaying it, dropping the recovered sigs of its inputs,
+                // resolving block conflicts as if its transaction were known -- so stop here, as if it
+                // had never arrived; a later announcement can bring it again.
+                switch (pendingNoTxInstantSendLocks.Add(hash, std::make_pair(from, islock), GetTime<std::chrono::seconds>())) {
+                case NoTxLockQueue::AddResult::ADDED:
+                    break;
+                case NoTxLockQueue::AddResult::HAVE_TXID:
+                    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: a lock for this transaction waits already, dropping islock=%s\n", __func__,
+                             islock->txid.ToString(), hash.ToString());
+                    return {LockStep::DROPPED, std::nullopt};
+                case NoTxLockQueue::AddResult::FULL:
+                    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- no-tx islock queue full, dropping islock=%s\n", __func__, hash.ToString());
+                    return {LockStep::DROPPED, std::nullopt};
+                }
+            }
+        } else {
+            StoreLockForTx(hash, *islock, *tx, pindexMined);
         }
     }
 
@@ -1221,18 +1368,113 @@ void CInstantSendManager::ProcessInstantSendLock(NodeId from, PeerManager& peerm
         peerman.RelayInvFiltered(inv, islock->txid, ISDLOCK_PROTO_VERSION);
     }
 
-    ResolveBlockConflicts(hash, *islock);
+    // A ChainLock on a transaction the lock conflicts with refuses the lock for good: a stored one is in the database
+    // no more. Once the rules are in force the lock is held nowhere from here (one that waits for its transaction
+    // leaves its queue), and nothing more is done for it. (Before them the steps below ran for such a lock too, and
+    // still do.)
+    const bool refused{ResolveBlockConflicts(hash, *islock)};
+    if (refused && keeps) {
+        if (tx == nullptr) WITH_LOCK(cs_pendingLocks, pendingNoTxInstantSendLocks.TakeByTxid(islock->txid));
+        return dropped;
+    }
 
+    // The transaction the peers were asked for, if any: for the caller (LockOutcome)
+    std::optional<uint256> asked_tx;
     if (tx != nullptr) {
-        RemoveMempoolConflictsForLock(peerman, hash, *islock);
+        // A conflicting transaction took the locked one's place in the mempool
+        if (RemoveMempoolConflictsForLock(peerman, hash, *islock)) asked_tx = islock->txid;
         LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- notify about lock %s for tx %s\n", __func__,
                 hash.ToString(), tx->GetHash().ToString());
         GetMainSignals().NotifyTransactionLock(tx, islock);
         // bump mempool counter to make sure newly locked txes are picked up by getblocktemplate
         mempool.AddTransactionsUpdated(1);
     } else {
-        peerman.AskPeersForTransaction(islock->txid, m_is_masternode);
+        AskPeersForTx(peerman, islock->txid);
+        asked_tx = islock->txid;
     }
+    if (refused) return {LockStep::DROPPED, asked_tx};
+    return {tx != nullptr ? LockStep::STORED : LockStep::WAITING, asked_tx};
+}
+
+void CInstantSendManager::StoreLockForTx(const uint256& hash, const CInstantSendLock& islock, const CTransaction& tx, const CBlockIndex* pindexMined)
+{
+    AssertLockHeld(mempool.cs);
+    db.WriteNewInstantSendLock(hash, islock);
+    if (pindexMined) {
+        db.WriteInstantSendLockMined(hash, pindexMined->nHeight);
+    }
+    // Stored and pinned under one hold of the mempool's lock: the mempool keeps the transaction from here on.
+    // Special transactions go on as they did before (no pin), and so does every transaction before the rules.
+    if (KeepsLockedTxs() && !tx.HasExtraPayloadField()) {
+        mempool.PinInstantSendLocked(islock.txid);
+    }
+}
+
+const CBlockIndex* CInstantSendManager::FindUnspentInChain(const CTransaction& tx) const
+{
+    AssertLockHeld(::cs_main);
+    // The coins of the active chain's tip: an output found there was created by a block of that chain
+    const CCoinsViewCache& coins{m_chainstate.CoinsTip()};
+    for (uint32_t n{0}; n < tx.vout.size(); ++n) {
+        if (const Coin& coin{coins.AccessCoin(COutPoint{tx.GetHash(), n})}; !coin.IsSpent()) {
+            return m_chainstate.m_chain[coin.nHeight];
+        }
+    }
+    return nullptr;
+}
+
+std::optional<std::pair<uint256, NoTxLockQueue::Entry>> CInstantSendManager::RequeueWaitingLock(const uint256& txid)
+{
+    AssertLockHeld(cs_pendingLocks);
+    // The lock goes through the checks again, as before, on the quorums and the profile of the tip it now
+    // meets its transaction at. A verified lock is queued even at the limit (see
+    // HandleNewInstantSendLockRecoveredSig): it must not be stranded in the no-tx queue, nor push out another
+    // verified lock.
+    auto waiting{pendingNoTxInstantSendLocks.TakeByTxid(txid)};
+    if (!waiting) return std::nullopt;
+    // Out of the no-tx queue, the lock is in no queue the mempool asks about until it is processed. The mark tells
+    // HoldsLock that it is on its way (the mempool's own asking, IsWaitingForTx, is as before).
+    MarkOnItsWay(txid, waiting->first);
+    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__, txid.ToString(), waiting->first.ToString());
+    pendingInstantSendLocks.try_emplace(waiting->first, waiting->second);
+    return waiting;
+}
+
+void CInstantSendManager::MarkOnItsWay(const uint256& txid, const uint256& hash)
+{
+    AssertLockHeld(cs_pendingLocks);
+    m_requeued_txids[txid].insert(hash);
+}
+
+void CInstantSendManager::ForgetRequeued(const uint256& txid, const uint256& hash)
+{
+    LOCK(cs_pendingLocks);
+    ForgetRequeuedLocked(txid, hash);
+}
+
+void CInstantSendManager::ForgetRequeuedLocked(const uint256& txid, const uint256& hash)
+{
+    AssertLockHeld(cs_pendingLocks);
+    // Queued again while it was processed (its transaction arrived and took it out of the no-tx queue, or the batch
+    // put it back): the run that takes it next owns the mark
+    if (pendingInstantSendLocks.count(hash) != 0) return;
+    const auto it{m_requeued_txids.find(txid)};
+    if (it == m_requeued_txids.end()) return;
+    it->second.erase(hash);
+    if (it->second.empty()) m_requeued_txids.erase(it);
+}
+
+CTransactionRef CInstantSendManager::TrackedTx(const uint256& txid) const
+{
+    LOCK(cs_nonLocked);
+    const auto it{nonLockedTxs.find(txid)};
+    return it == nonLockedTxs.end() ? nullptr : it->second.tx;
+}
+
+void CInstantSendManager::AskPeersForTx(PeerManager& peerman, const uint256& txid)
+{
+    if (m_ask_peers_hook_for_test) m_ask_peers_hook_for_test(txid);
+    peerman.AskPeersForTransaction(txid, m_is_masternode);
 }
 
 void CInstantSendManager::TransactionAddedToMempool(PeerManager& peerman, const CTransactionRef& tx)
@@ -1241,31 +1483,19 @@ void CInstantSendManager::TransactionAddedToMempool(PeerManager& peerman, const 
         return;
     }
 
-    CInstantSendLockPtr islock{nullptr};
-    {
-        LOCK(cs_pendingLocks);
-        // A verified lock whose transaction arrived is queued even at the limit (see
-        // HandleNewInstantSendLockRecoveredSig): it must not be stranded in the no-tx queue, nor push out
-        // another verified lock.
-        if (auto taken = pendingNoTxInstantSendLocks.TakeByTxid(tx->GetHash())) {
-            // we received an islock earlier
-            LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
-                     tx->GetHash().ToString(), taken->first.ToString());
-            islock = taken->second.second;
-            pendingInstantSendLocks.try_emplace(taken->first, taken->second);
-        }
-    }
+    // we received an islock earlier?
+    const auto requeued{WITH_LOCK(cs_pendingLocks, return RequeueWaitingLock(tx->GetHash()))};
 
-    if (islock == nullptr) {
+    if (!requeued) {
         ProcessTx(*tx, false, Params().GetConsensus());
         // TX is not locked, so make sure it is tracked
         AddNonLockedTx(tx, nullptr);
     } else {
-        RemoveMempoolConflictsForLock(peerman, ::SerializeHash(*islock), *islock);
+        RemoveMempoolConflictsForLock(peerman, requeued->first, *requeued->second.second);
     }
 }
 
-void CInstantSendManager::TransactionRemovedFromMempool(const CTransactionRef& tx)
+void CInstantSendManager::TransactionRemovedFromMempool(const CTransactionRef& tx, std::optional<MemPoolRemovalReason> reason)
 {
     if (tx->vin.empty()) {
         return;
@@ -1274,11 +1504,52 @@ void CInstantSendManager::TransactionRemovedFromMempool(const CTransactionRef& t
     CInstantSendLockPtr islock = db.GetInstantSendLockByTxid(tx->GetHash());
 
     if (islock == nullptr) {
+        // Once the rules are in force, a transaction without a lock is no longer tracked, unless it is mined: this
+        // is also called for a transaction a peer sent that was not accepted. (Before them it stays tracked, as it
+        // always did.)
+        if (KeepsLockedTxs()) RemoveNonLockedTx(tx->GetHash(), false, /*keepMined=*/true);
         return;
     }
 
-    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- transaction %s was removed from mempool\n", __func__, tx->GetHash().ToString());
-    RemoveConflictingLock(::SerializeHash(*islock), *islock);
+    const auto remove_lock = [&] {
+        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- transaction %s was removed from mempool\n", __func__, tx->GetHash().ToString());
+        RemoveConflictingLock(::SerializeHash(*islock), *islock);
+    };
+    // The lock of a special transaction goes with every removal, as it always did: such a transaction can leave the
+    // mempool for reasons other than its inputs
+    if (tx->HasExtraPayloadField()) {
+        remove_lock();
+        return;
+    }
+    if (m_removal_hook_for_test) m_removal_hook_for_test();
+    // For an ordinary transaction, which rules apply, whether it is in the mempool and whether it is mined are looked
+    // at and acted on under one hold of the mempool's lock (cs_main first: the removal of the lock takes it): the
+    // rules cannot start (SetTipHeight), the transaction cannot come back, nor a block be connected, in between.
+    LOCK2(::cs_main, mempool.cs);
+    const bool keeps{KeepsLockedTxs()};
+    // Before the rules, as it always was: the lock goes with every removal, and with a transaction of a peer that was
+    // not accepted
+    if (!keeps) {
+        remove_lock();
+        return;
+    }
+    // Once they are in force, the lock goes only with a removal of the transaction from the mempool. A transaction of
+    // a peer that was not accepted was not removed: it says nothing about the lock.
+    if (!reason) return;
+    // The notification of a removal comes after the removal: the transaction may be back in the mempool since, or in
+    // a block of the active chain. Its coins show that, unless blocks have spent all of its outputs meanwhile: then a
+    // transaction in the mempool that a stored lock builds on it shows it. Such a removal says nothing about the lock.
+    if (mempool.exists(tx->GetHash()) || FindUnspentInChain(*tx) != nullptr || HasLockedDescendantInMempool(tx->GetHash())) return;
+    // The transaction is gone: its lock goes, and the locks built on it go with it, as they always did
+    // (RemoveChainedInstantSendLocks). A transaction built on one that is gone is not in the mempool either, and may not
+    // be heard of on its own: its lock can be stored without it (after a restart that does not load the mempool).
+    remove_lock();
+}
+
+bool CInstantSendManager::HasLockedDescendantInMempool(const uint256& txid) const
+{
+    const auto built_on{db.GetChainedLockedTxids(txid)};
+    return std::any_of(built_on.begin(), built_on.end(), [&](const uint256& descendant) { return mempool.exists(descendant); });
 }
 
 void CInstantSendManager::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
@@ -1322,7 +1593,10 @@ void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlock
         auto& nonLockedTxInfo = it->second;
         nonLockedTxInfo.pindexMined = pindexMined;
 
-        if (did_insert) {
+        // A child that arrived first has left an entry without the transaction, which keeps its children. Once the
+        // rules are in force it is filled in; before, it stays empty, as it always did, so a later lock's search for
+        // conflicting blocks (ResolveBlockConflicts) finds what it found before.
+        if (did_insert || (nonLockedTxInfo.tx == nullptr && KeepsLockedTxs())) {
             nonLockedTxInfo.tx = tx;
             for (const auto &in: tx->vin) {
                 nonLockedTxs[in.prevout.hash].children.emplace(tx->GetHash());
@@ -1332,21 +1606,15 @@ void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlock
     }
     {
         LOCK(cs_pendingLocks);
-        // A verified lock whose transaction arrived is queued even at the limit (see
-        // HandleNewInstantSendLockRecoveredSig): it must not be stranded in the no-tx queue, nor push out
-        // another verified lock.
-        if (auto taken = pendingNoTxInstantSendLocks.TakeByTxid(tx->GetHash())) {
-            // we received an islock earlier, let's put it back into pending and verify/lock
-            LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__,
-                     tx->GetHash().ToString(), taken->first.ToString());
-            pendingInstantSendLocks.try_emplace(taken->first, taken->second);
-        }
+        // we received an islock earlier? let's put it into pending and verify/lock
+        RequeueWaitingLock(tx->GetHash());
+
     }
     LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, pindexMined=%s\n", __func__,
              tx->GetHash().ToString(), pindexMined ? pindexMined->GetBlockHash().ToString() : "");
 }
 
-void CInstantSendManager::RemoveNonLockedTx(const uint256& txid, bool retryChildren)
+void CInstantSendManager::RemoveNonLockedTx(const uint256& txid, bool retryChildren, bool keepMined)
 {
     LOCK(cs_nonLocked);
 
@@ -1355,6 +1623,9 @@ void CInstantSendManager::RemoveNonLockedTx(const uint256& txid, bool retryChild
         return;
     }
     const auto& info = it->second;
+    if (keepMined && info.pindexMined) {
+        return;
+    }
 
     size_t retryChildrenCount = 0;
     if (retryChildren) {
@@ -1376,7 +1647,12 @@ void CInstantSendManager::RemoveNonLockedTx(const uint256& txid, bool retryChild
                     nonLockedTxs.erase(jt);
                 }
             }
-            nonLockedTxsByOutpoints.erase(in.prevout);
+            // The index keeps the first tracked spender of an outpoint, which may be another transaction: once the
+            // rules are in force the entry goes with the transaction it names only. (Before them it goes with any
+            // spender of the outpoint, as it always did.)
+            if (auto kt = nonLockedTxsByOutpoints.find(in.prevout); kt != nonLockedTxsByOutpoints.end() && (kt->second == txid || !KeepsLockedTxs())) {
+                nonLockedTxsByOutpoints.erase(kt);
+            }
         }
     }
 
@@ -1471,7 +1747,7 @@ void CInstantSendManager::HandleFullyConfirmedBlock(const CBlockIndex* pindex)
     }
 }
 
-void CInstantSendManager::RemoveMempoolConflictsForLock(PeerManager& peerman, const uint256& hash,
+bool CInstantSendManager::RemoveMempoolConflictsForLock(PeerManager& peerman, const uint256& hash,
                                                         const CInstantSendLock& islock)
 {
     std::unordered_map<uint256, CTransactionRef, StaticSaltedHasher> toDelete;
@@ -1497,15 +1773,15 @@ void CInstantSendManager::RemoveMempoolConflictsForLock(PeerManager& peerman, co
         }
     }
 
-    if (!toDelete.empty()) {
-        for (const auto& p : toDelete) {
-            RemoveConflictedTx(*p.second);
-        }
-        peerman.AskPeersForTransaction(islock.txid, m_is_masternode);
+    if (toDelete.empty()) return false;
+    for (const auto& p : toDelete) {
+        RemoveConflictedTx(*p.second);
     }
+    AskPeersForTx(peerman, islock.txid);
+    return true;
 }
 
-void CInstantSendManager::ResolveBlockConflicts(const uint256& islockHash, const llmq::CInstantSendLock& islock)
+bool CInstantSendManager::ResolveBlockConflicts(const uint256& islockHash, const llmq::CInstantSendLock& islock)
 {
     // Lets first collect all non-locked TXs which conflict with the given ISLOCK
     std::unordered_map<const CBlockIndex*, std::unordered_map<uint256, CTransactionRef, StaticSaltedHasher>> conflicts;
@@ -1551,7 +1827,7 @@ void CInstantSendManager::ResolveBlockConflicts(const uint256& islockHash, const
         LogPrintf("CInstantSendManager::%s -- txid=%s, islock=%s: at least one conflicted TX already got a ChainLock\n", __func__,
                   islock.txid.ToString(), islockHash.ToString());
         RemoveConflictingLock(islockHash, islock);
-        return;
+        return true;
     }
 
     bool isLockedTxKnown = WITH_LOCK(cs_pendingLocks, return !pendingNoTxInstantSendLocks.Contains(islockHash));
@@ -1591,6 +1867,7 @@ void CInstantSendManager::ResolveBlockConflicts(const uint256& islockHash, const
             assert(false);
         }
     }
+    return false;
 }
 
 void CInstantSendManager::RemoveConflictingLock(const uint256& islockHash, const llmq::CInstantSendLock& islock)
@@ -1733,6 +2010,107 @@ bool CInstantSendManager::IsWaitingForTx(const uint256& txHash) const
     return false;
 }
 
+void CInstantSendManager::InitKeepsLockedTxs()
+{
+    // Where the height is zero the rules hold from the start, before any tip is named
+    m_keeps_locked_txs = Params().GetConsensus().nInstantSendLockedMempoolHeight <= 0;
+}
+
+bool CInstantSendManager::KeepsLockedTxs() const
+{
+    return m_keeps_locked_txs.load();
+}
+
+void CInstantSendManager::SetTipHeight(int height)
+{
+    // The rules hold for the block after the tip. An unset height is the largest int: the comparison cannot
+    // overflow. Once in force they stay: see m_keeps_locked_txs.
+    if (m_keeps_locked_txs.load() || height < Params().GetConsensus().nInstantSendLockedMempoolHeight - 1) return;
+    // Under the mempool's lock nothing is added, removed or asked about in between: the locked transactions that
+    // are in the mempool already are pinned and counted in the same step that puts the rules in force.
+    LOCK(mempool.cs);
+    if (m_keeps_locked_txs.load()) return;
+    // Nothing here throws into the caller (the connection of a block): a lock that cannot be read pins its entry, and
+    // the node stops in order (AnswerOrStop)
+    const auto locked{mempool.EntriesToPin([this](const CTransaction& tx) {
+        return AnswerOrStop([&] { return HoldsLock(tx); }, /*if_unreadable=*/true, "the InstantSend lock database (the start of the rules)");
+    })};
+    m_keeps_locked_txs = true;
+    mempool.PinEntries(locked);
+}
+
+bool CInstantSendManager::HoldsLock(const CTransaction& tx) const
+{
+    // Special transactions go on as they did before locked transactions were kept; with InstantSend switched off no
+    // lock holds anything, and the worker learns that a decision found it off (ReviewMempoolPins)
+    if (tx.HasExtraPayloadField()) return false;
+    if (!IsInstantSendEnabled()) {
+        m_decided_while_off = true;
+        return false;
+    }
+    const uint256& txid{tx.GetHash()};
+    // A stored lock counts while its record is active: an archived one (its transaction was confirmed) keeps nothing,
+    // whatever the caches still hold for it. A lock that waits for the transaction counts, and so does one that has
+    // left the queue of those for its checks and is not processed yet (RequeueWaitingLock).
+    if (db.HasActiveInstantSendLock(txid) || IsWaitingForTx(txid)) return true;
+    return WITH_LOCK(cs_pendingLocks, return m_requeued_txids.count(txid) != 0);
+}
+
+bool CInstantSendManager::KeepsInMempool(const CTransaction& tx) const
+{
+    return KeepsLockedTxs() && AnswerOrStop([&] { return HoldsLock(tx); }, /*if_unreadable=*/true, "the InstantSend lock database (a transaction the mempool keeps)");
+}
+
+void CInstantSendManager::ReviewMempoolPins()
+{
+    // Whether InstantSend has been switched on since the last look is followed before the rules are in force too. Off
+    // in between counts whether this look saw it or a decision about keeping an entry did (HoldsLock): switched off
+    // and on again between two looks is not missed, and the entries decided about meanwhile are looked at again.
+    const bool enabled{IsInstantSendEnabled()};
+    const bool was_off{m_decided_while_off.exchange(false) || !m_pin_review_saw_enabled};
+    const bool switched_on{enabled && was_off};
+    m_pin_review_saw_enabled = enabled;
+    if (!KeepsLockedTxs()) return;
+    // A clock that was set back does not put the review off: it counts as time passed
+    const auto now{GetTime<std::chrono::seconds>()};
+    const bool due{now < m_last_pin_review || now - m_last_pin_review >= PIN_REVIEW_INTERVAL};
+    if (!switched_on && !due && !mempool.HasPinCandidates()) return;
+
+    LOCK(mempool.cs);
+    // Entries the mempool names became ones a lock may keep: their special parent was mined
+    mempool.PinCandidates();
+    // While InstantSend was off no entry was kept for a lock, and the reviews dropped the pins: every entry is
+    // looked at again
+    if (switched_on) mempool.PinEntries(mempool.EntriesToPin([this](const CTransaction& tx) { return KeepsInMempool(tx); }));
+    if (due) {
+        m_last_pin_review = now;
+        mempool.ReviewInstantSendPins();
+    }
+}
+
+bool CInstantSendManager::HasInstantSendEvidence(const CTransaction& tx) const
+{
+    if (!KeepsLockedTxs() || !IsInstantSendEnabled() || tx.HasExtraPayloadField()) {
+        return false;
+    }
+    // Asked while a transaction is accepted: a storage error does not reach that (AnswerOrStop), and the fee floor
+    // applies as it would without evidence
+    return AnswerOrStop([&] {
+        const uint256& txid{tx.GetHash()};
+        if (HoldsLock(tx)) {
+            return true;
+        }
+        const auto llmqType = GetLLMQType();
+        if (llmqType == Consensus::LLMQType::LLMQ_NONE) {
+            return false;
+        }
+        // A recovered signature locks an input to this very transaction: the quorum has committed to it
+        return std::any_of(tx.vin.begin(), tx.vin.end(), [&](const CTxIn& in) {
+            return sigman.HasRecoveredSig(llmqType, ::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, in.prevout)), txid);
+        });
+    }, /*if_unreadable=*/false, "the InstantSend lock database (the fee floor of a transaction with a lock)");
+}
+
 CInstantSendLockPtr CInstantSendManager::GetConflictingLock(const CTransaction& tx) const
 {
     if (!IsInstantSendEnabled()) {
@@ -1763,6 +2141,7 @@ void CInstantSendManager::WorkThreadMain(PeerManager& peerman)
         bool fMoreWork{false};
         try {
             fMoreWork = ProcessPendingInstantSendLocks(peerman);
+            ReviewMempoolPins();
             ProcessPendingRetryLockTxs();
         } catch (const CoinbaseChainlockReadError& e) {
             LogPrintf("%s: local ChainLock history unavailable: %s\n", __func__, e.what());
