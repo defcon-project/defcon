@@ -6,10 +6,13 @@
 #include <config/bitcoin-config.h>
 #endif
 
+#include <addressindex.h>
 #include <bls/bls.h>
 #include <context.h>
 #include <core_io.h>
 #include <interfaces/chain.h>
+#include <key_io.h>
+#include <node/blockstorage.h>
 #include <node/context.h>
 #include <rpc/blockchain.h>
 #include <rpc/client.h>
@@ -17,10 +20,12 @@
 #include <rpc/server.h>
 #include <rpc/util.h>
 #include <test/util/setup_common.h>
+#include <txdb.h>
 #include <univalue.h>
 #include <util/strencodings.h>
 #include <util/string.h>
 #include <util/time.h>
+#include <validation.h>
 #ifdef ENABLE_WALLET
 #include <wallet/rpcwallet.h>
 #endif
@@ -29,6 +34,7 @@
 #endif
 
 #include <algorithm>
+#include <limits>
 #include <set>
 
 #include <boost/test/unit_test.hpp>
@@ -778,6 +784,94 @@ BOOST_AUTO_TEST_CASE(rpc_command_flags)
 #else
     BOOST_CHECK(GetRPCCommandFlags("getcoinjoininfo") == uint8_t{0});
 #endif
+}
+
+// getaddressbalance over an address index written by hand, for what a chain of blocks does not produce:
+// - an entry above the tip (the index is written with every block, the tip that a node loads can be behind it): without
+//   a height every entry counts, as it always did; with a height the entries above it are left out;
+// - sums at the limit of an amount: the largest amount is still given, one more stops the call, for what was received
+//   and for what was spent; what was spent cannot be the lowest number either (it goes out above zero).
+BOOST_AUTO_TEST_CASE(rpc_getaddressbalance_over_an_index_written_by_hand)
+{
+    const bool index_was_on{fAddressIndex};
+    fAddressIndex = true;
+    const int tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Height())};
+    const CAmount most{std::numeric_limits<CAmount>::max()};
+    uint32_t next_tx{0};
+    // One entry of an ordinary transaction (not a generated output), each of a transaction of its own
+    const auto entry = [&](const uint160& of, int height, CAmount amount) {
+        ++next_tx;
+        return CAddressIndexEntry{CAddressIndexKey{AddressType::P2PK_OR_P2PKH, of, height, /*block_tx_pos=*/2,
+                                                   uint256S(ToString(1000 + next_tx)), /*tx_index=*/0, /*tx_spent=*/amount < 0},
+                                  amount};
+    };
+    const auto name = [](const uint160& of) { return EncodeDestination(PKHash{of}); };
+    const auto ask = [&](const uint160& of, const std::string& more = "") {
+        return CallRPC("getaddressbalance {\"addresses\":[\"" + name(of) + "\"]" + more + "}");
+    };
+    const auto stops = [&](const uint160& of, const std::string& message) {
+        try {
+            ask(of);
+        } catch (const std::runtime_error& e) {
+            return std::string{e.what()} == message;
+        }
+        return false;
+    };
+    const std::string too_much{"An amount of the address(es) is more than a number of duffs can hold"};
+
+    const auto address = [](unsigned char n) { return uint160{std::vector<unsigned char>(20, n)}; };
+    const uint160 ahead{address(1)}, received_most{address(2)}, received_more{address(3)};
+    const uint160 spent_most{address(4)}, spent_more{address(5)}, spent_lowest{address(6)}, apart{address(7)};
+    const std::vector<CAddressIndexEntry> entries{
+        // at the tip and one block above it
+        entry(ahead, tip, 10), entry(ahead, tip + 1, 7),
+        // received: the largest amount, and one more
+        entry(received_most, tip, most - 5), entry(received_most, tip, -(most - 5)), entry(received_most, tip, 5),
+        entry(received_more, tip, most - 5), entry(received_more, tip, -(most - 5)), entry(received_more, tip, 6),
+        // spent, with nothing received (what an index that lost entries can hold): the largest amount; the lowest
+        // number, which every sum can hold and which has no counterpart above zero; and one beyond it
+        entry(spent_most, tip, -(most - 5)), entry(spent_most, tip, -5),
+        entry(spent_lowest, tip, -(most - 5)), entry(spent_lowest, tip, -6),
+        entry(spent_more, tip, -(most - 5)), entry(spent_more, tip, -7),
+        // generated outputs that are not mature and the rest are added up apart: neither sum is too much here
+        CAddressIndexEntry{CAddressIndexKey{AddressType::P2PK_OR_P2PKH, apart, tip, /*block_tx_pos=*/0, uint256S("f1"), 0, false}, most - 5},
+        entry(apart, tip, -(most - 5)),
+        CAddressIndexEntry{CAddressIndexKey{AddressType::P2PK_OR_P2PKH, apart, tip, /*block_tx_pos=*/0, uint256S("f2"), 0, false}, 4},
+    };
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.m_block_tree_db->WriteAddressIndex(entries)));
+
+    // Without a height the entry above the tip counts ...
+    UniValue all{ask(ahead)};
+    BOOST_CHECK_EQUAL(all["balance"].get_int64(), 17);
+    BOOST_CHECK_EQUAL(all["received"].get_int64(), 17);
+    BOOST_CHECK_EQUAL(all["txcount"].get_int64(), 2);
+    BOOST_CHECK_EQUAL(all["first_height"].get_int(), tip);
+    BOOST_CHECK_EQUAL(all["last_height"].get_int(), tip + 1);
+    // ... and with the tip's height it does not
+    UniValue at_tip{ask(ahead, ",\"height\":" + ToString(tip))};
+    BOOST_CHECK_EQUAL(at_tip["balance"].get_int64(), 10);
+    BOOST_CHECK_EQUAL(at_tip["received"].get_int64(), 10);
+    BOOST_CHECK_EQUAL(at_tip["txcount"].get_int64(), 1);
+    BOOST_CHECK_EQUAL(at_tip["last_height"].get_int(), tip);
+    BOOST_CHECK_THROW(ask(ahead, ",\"height\":" + ToString(tip + 1)), std::runtime_error);
+
+    // The largest amount received is given; one more stops the call
+    BOOST_CHECK_EQUAL(ask(received_most)["received"].get_int64(), most);
+    BOOST_CHECK(stops(received_more, too_much));
+    // The same for what was spent ...
+    BOOST_CHECK_EQUAL(ask(spent_most)["sent"].get_int64(), most);
+    BOOST_CHECK_EQUAL(ask(spent_most)["balance"].get_int64(), -most);
+    // ... which cannot be the lowest number (every sum can hold it, its counterpart above zero cannot), nor beyond it
+    BOOST_CHECK(stops(spent_lowest, too_much));
+    BOOST_CHECK(stops(spent_more, too_much));
+    // The balance's sums lie between what was spent and what was received, so they fit where those two do: here close
+    // to the limit on both sides
+    BOOST_CHECK_EQUAL(ask(apart)["received"].get_int64(), most - 1);
+    BOOST_CHECK_EQUAL(ask(apart)["balance_immature"].get_int64(), most - 1);
+    BOOST_CHECK_EQUAL(ask(apart)["balance_spendable"].get_int64(), -(most - 5));
+    BOOST_CHECK_EQUAL(ask(apart)["balance"].get_int64(), 4);
+
+    fAddressIndex = index_was_on;
 }
 
 BOOST_AUTO_TEST_SUITE_END()
