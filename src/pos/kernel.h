@@ -51,7 +51,8 @@ std::optional<BlockSpacing> AverageBlockSpacing(const CBlockIndex* tip, int bloc
 /**
  * The network stake weight estimate (GetPoSKernelPS) in whole units, as the RPCs give it: 0 for an estimate that is
  * not positive or not a number (before the strict time rule, block times may fall between proof-of-stake blocks, and
- * the estimate with them), and the largest value for one beyond it. A plain conversion of those is undefined.
+ * the estimate with them), and the largest value for one beyond it. A plain conversion is undefined for an estimate
+ * that is not a number, and for one whose whole part does not fit.
  */
 uint64_t NetworkStakeWeightForRpc(double weight);
 

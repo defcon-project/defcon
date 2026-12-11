@@ -359,7 +359,7 @@ static RPCHelpMan getnetworkstakeinfo()
         "\nReturns the network's staking figures at the chain tip. Needs no wallet: every node gives the same\n"
         "figures for the same tip, whether it stakes or not.\n",
         {
-            {"blocks", RPCArg::Type::NUM, RPCArg::DefaultHint{"one day of blocks: 86400 / targetspacing, 576 on mainnet"}, "The number of blocks up to the tip that avgblocktime is averaged over: a whole number of at least 1. A count above the chain's height, however large, averages over all of its blocks"},
+            {"blocks", RPCArg::Type::NUM, RPCArg::DefaultHint{"one day of blocks: 86400 / targetspacing, 576 on mainnet"}, "The number of blocks up to the tip that avgblocktime is averaged over: a number, whole, from 1 to 9223372036854775807, written without a decimal point or an exponent. A count above the chain's height averages over all of its blocks"},
         },
         RPCResult{
             RPCResult::Type::OBJ, "", "",
@@ -383,11 +383,11 @@ static RPCHelpMan getnetworkstakeinfo()
     const int64_t spacing{params.posTargetSpacing};
     int blocks{static_cast<int>(spacing > 0 ? std::max<int64_t>(1, 86400 / spacing) : 1)};
     if (!request.params[0].isNull()) {
-        // A whole number of at least 1, read as 64 bits: a count beyond the chain, or beyond an int, averages over all
-        // of its blocks
+        // A JSON number that is whole, from 1 to the largest int64: a count beyond the chain, or beyond an int, averages
+        // over all of its blocks. A string or a boolean is not a count, whatever it would read as.
         int64_t requested{0};
-        if (!ParseInt64(request.params[0].getValStr(), &requested) || requested < 1) {
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "blocks must be a whole number of at least 1");
+        if (!request.params[0].isNum() || !ParseInt64(request.params[0].getValStr(), &requested) || requested < 1) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "blocks must be a whole number from 1 to 9223372036854775807");
         }
         blocks = static_cast<int>(std::min<int64_t>(requested, std::numeric_limits<int>::max()));
     }
