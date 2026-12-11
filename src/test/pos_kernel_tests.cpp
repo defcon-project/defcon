@@ -16,6 +16,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -594,6 +595,66 @@ BOOST_AUTO_TEST_CASE(network_stake_weight_uses_the_timestamp_spacing)
     }
     const double attempts_per_second{GetDifficulty(&run.back()) * 4294967296.0 / spacing};
     BOOST_CHECK_CLOSE(GetPoSKernelPS(&run.back(), params), attempts_per_second * 4, 1e-9);
+}
+
+// getnetworkstakeinfo's avgblocktime: the time from the block `blocks` below the tip to the tip, over `blocks`; a
+// shorter chain is averaged over all of its blocks; with nothing to average there is no average.
+BOOST_AUTO_TEST_CASE(average_block_spacing_over_the_last_blocks)
+{
+    // Block i is 10 * i seconds after its parent: block i is at 5 * i * (i + 1).
+    std::vector<CBlockIndex> chain(11);
+    for (size_t i = 0; i < chain.size(); ++i) {
+        chain[i].nHeight = static_cast<int>(i);
+        chain[i].nTime = 1700000000 + 5 * static_cast<uint32_t>(i * (i + 1));
+        chain[i].pprev = i > 0 ? &chain[i - 1] : nullptr;
+    }
+    const CBlockIndex* tip{&chain.back()};
+    const auto check = [&](int blocks, int counted, double seconds) {
+        const std::optional<BlockSpacing> average{AverageBlockSpacing(tip, blocks)};
+        BOOST_REQUIRE(average);
+        BOOST_CHECK_EQUAL(average->blocks, counted);
+        BOOST_CHECK_EQUAL(average->seconds, seconds);
+    };
+    check(1, 1, 100.0);                   // the tip alone: its own interval
+    check(4, 4, (70 + 80 + 90 + 100) / 4.0); // the last four
+    check(10, 10, 55.0);                  // every block above the genesis block: 550 s over 10
+    check(11, 10, 55.0);                  // more than the chain has: the same ten
+    check(std::numeric_limits<int>::max(), 10, 55.0);
+
+    // A block time below its parent's: over that block alone the average is negative.
+    std::vector<CBlockIndex> back(3);
+    for (size_t i = 0; i < back.size(); ++i) {
+        back[i].nHeight = static_cast<int>(i);
+        back[i].pprev = i > 0 ? &back[i - 1] : nullptr;
+    }
+    back[0].nTime = 1000;
+    back[1].nTime = 2000;
+    back[2].nTime = 1900;
+    tip = &back.back();
+    check(1, 1, -100.0);
+    check(2, 2, 450.0);
+
+    // Nothing to average: no tip, the genesis block alone, fewer than one block.
+    BOOST_CHECK(!AverageBlockSpacing(nullptr, 1));
+    BOOST_CHECK(!AverageBlockSpacing(&chain.front(), 1));
+    BOOST_CHECK(!AverageBlockSpacing(&chain.back(), 0));
+    BOOST_CHECK(!AverageBlockSpacing(&chain.back(), -1));
+}
+
+// The network stake weight as the RPCs give it (getstakinginfo, getnetworkstakeinfo): whole units, 0 for an estimate
+// that is not positive or not a number, the largest value for one beyond it. A plain conversion of those is undefined.
+BOOST_AUTO_TEST_CASE(network_stake_weight_for_rpc_is_defined_for_every_estimate)
+{
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(1234.9), 1234U);
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(0.0), 0U);
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(-0.5), 0U);
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(-1.0), 0U);
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(-1e300), 0U);
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(std::numeric_limits<double>::quiet_NaN()), 0U);
+    // the largest double below 2^64 converts exactly; 2^64 and beyond give the largest value
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(std::nextafter(18446744073709551616.0, 0.0)), uint64_t{18446744073709549568ULL});
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(18446744073709551616.0), std::numeric_limits<uint64_t>::max());
+    BOOST_CHECK_EQUAL(NetworkStakeWeightForRpc(std::numeric_limits<double>::infinity()), std::numeric_limits<uint64_t>::max());
 }
 
 BOOST_AUTO_TEST_CASE(kernel_v2_activation_heights_are_pinned)

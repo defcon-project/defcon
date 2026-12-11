@@ -252,6 +252,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "submitchainlock", 2, "blockHeight" },
     { "mnauth", 0, "nodeId" },
     { "setstaking", 0, "id" },
+    { "getnetworkstakeinfo", 0, "blocks" },
 };
 // clang-format on
 

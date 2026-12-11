@@ -10,6 +10,8 @@
 #include <rpc/blockchain.h>
 #include <validation.h>
 
+#include <optional>
+
 /**
  * Check whether the coinstake timestamp meets protocol
  */
@@ -31,6 +33,27 @@ constexpr uint64_t PoSTimestampSpacing(uint32_t mask)
  * Calculate PoS kernel weight for an interval of prior blocks
  */
 double GetPoSKernelPS(CBlockIndex *pindex, const Consensus::Params& params);
+
+/** The average time per block over the last blocks up to a tip (AverageBlockSpacing). */
+struct BlockSpacing {
+    int blocks;     //!< the blocks averaged over, each with the interval from its parent
+    double seconds; //!< the average seconds per block
+};
+
+/**
+ * The average time per block over the last `blocks` blocks up to and including `tip`: the time from the block
+ * `blocks` below the tip to the tip, divided by `blocks`. A shorter chain is averaged over all of its blocks above
+ * the genesis block. Block times need not rise from one block to the next, so over a few blocks the average can be
+ * small or negative. nullopt when there is nothing to average: no tip, the genesis block alone, or `blocks` below 1.
+ */
+std::optional<BlockSpacing> AverageBlockSpacing(const CBlockIndex* tip, int blocks);
+
+/**
+ * The network stake weight estimate (GetPoSKernelPS) in whole units, as the RPCs give it: 0 for an estimate that is
+ * not positive or not a number (before the strict time rule, block times may fall between proof-of-stake blocks, and
+ * the estimate with them), and the largest value for one beyond it. A plain conversion of those is undefined.
+ */
+uint64_t NetworkStakeWeightForRpc(double weight);
 
 /**
  * Expected seconds until a wallet of nWeight finds a kernel against a network
