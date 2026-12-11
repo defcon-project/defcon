@@ -29,6 +29,7 @@
 #include <txmempool.h>
 #include <univalue.h>
 #include <util/check.h>
+#include <util/overflow.h>
 #include <util/strencodings.h>
 #include <util/system.h>
 #include <validation.h>
@@ -36,6 +37,9 @@
 #include <masternode/sync.h>
 #include <spork.h>
 
+#include <limits>
+#include <optional>
+#include <set>
 #include <stdint.h>
 #ifdef HAVE_MALLOC_INFO
 #include <malloc.h>
@@ -867,7 +871,9 @@ static RPCHelpMan getaddressdeltas()
 static RPCHelpMan getaddressbalance()
 {
     return RPCHelpMan{"getaddressbalance",
-        "\nReturns the balance for an address(es) (requires addressindex to be enabled).\n",
+        "\nReturns the balance for an address(es) and a summary of its history (requires addressindex to be enabled).\n"
+        "With height, every figure is the one of the chain up to the block at that height.\n"
+        "An address given more than once has its amounts added up as often; its transactions are counted once.\n",
         {
             {"addresses", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED_NAMED_ARG, "",
                 {
@@ -876,16 +882,21 @@ static RPCHelpMan getaddressbalance()
                             {"address", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The base58check encoded address"},
                         },
                     },
+                    {"height", RPCArg::Type::NUM, RPCArg::DefaultHint{"the height of the tip"}, "A block height of the active chain: a number, whole, from 0 to the height of the tip, written without a decimal point or an exponent"},
                 },
             },
         },
         RPCResult{
             RPCResult::Type::OBJ, "", "",
                 {
-                    {RPCResult::Type::NUM, "balance", "The current total balance in duffs"},
-                    {RPCResult::Type::NUM, "balance_immature", "The current immature balance in duffs"},
-                    {RPCResult::Type::NUM, "balance_spendable", "The current spendable balance in duffs"},
+                    {RPCResult::Type::NUM, "balance", "The total balance in duffs"},
+                    {RPCResult::Type::NUM, "balance_immature", "The immature balance in duffs"},
+                    {RPCResult::Type::NUM, "balance_spendable", "The spendable balance in duffs"},
                     {RPCResult::Type::NUM, "received", "The total number of duffs received (including change)"},
+                    {RPCResult::Type::NUM, "sent", "The total number of duffs spent (including what came back as change)"},
+                    {RPCResult::Type::NUM, "txcount", "The number of different transactions that paid to or spent from the address(es)"},
+                    {RPCResult::Type::NUM, "first_height", /* optional */ true, "The height of the first block with such a transaction (only if there is one)"},
+                    {RPCResult::Type::NUM, "last_height", /* optional */ true, "The height of the last block with such a transaction (only if there is one)"},
                 }},
         RPCExamples{
             HelpExampleCli("getaddressbalance", "'{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"]}'")
@@ -899,6 +910,21 @@ static RPCHelpMan getaddressbalance()
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
     }
 
+    // The height the figures are for, where the object form of the parameter names one: a JSON number that is whole
+    // and not negative (how it compares to the tip is checked below, under the lock the index is read with)
+    const std::string height_error{"height must be a whole number from 0 to the height of the tip"};
+    std::optional<int64_t> requested_height;
+    if (request.params[0].isObject()) {
+        const UniValue& height_value = find_value(request.params[0].get_obj(), "height");
+        if (!height_value.isNull()) {
+            int64_t height{0};
+            if (!height_value.isNum() || !ParseInt64(height_value.getValStr(), &height) || height < 0) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, height_error);
+            }
+            requested_height = height;
+        }
+    }
+
     std::vector<CAddressIndexEntry> addressIndex;
 
     ChainstateManager& chainman = EnsureAnyChainman(request.context);
@@ -906,25 +932,61 @@ static RPCHelpMan getaddressbalance()
     int nHeight;
     {
         LOCK(::cs_main);
+        nHeight = chainman.ActiveChain().Height();
+        // Before anything is read: a height above the tip's reads nothing
+        if (requested_height && *requested_height > nHeight) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, height_error);
+        }
+        // With a height above zero the index is read up to it only. (For the index's reader an end of zero is no end,
+        // CBlockTreeDB::ReadAddressIndex: for height zero everything is read, and the loop below leaves out what is
+        // above it.) Without a height the read is the one it always was.
+        const int end{requested_height ? static_cast<int>(*requested_height) : 0};
         for (const auto& address : addresses) {
-            if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second, addressIndex)) {
+            if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second, addressIndex, 0, end)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
             }
         }
-        nHeight = chainman.ActiveChain().Height();
     }
-
+    if (requested_height) {
+        // The index holds the entries of the active chain's blocks: those up to a height are what the chain held when
+        // the block at that height was its tip, and generated outputs are as mature as they were then
+        nHeight = static_cast<int>(*requested_height);
+    }
 
     CAmount balance = 0;
     CAmount balance_spendable = 0;
     CAmount balance_immature = 0;
     CAmount received = 0;
+    // What was spent, added up as the index holds it: below zero
+    CAmount spent = 0;
+    // The same transaction can have several entries, also under different addresses of the request
+    std::set<uint256> txids;
+    std::optional<int> first_height;
+    std::optional<int> last_height;
+
+    // Every sum is checked. What an address received and spent over time is bounded by no amount, and an index that
+    // has lost entries can hold sums that the amounts of the chain never reach: the call stops at a sum that an amount
+    // cannot hold, where the plain additions would overflow.
+    const std::string amount_error{"An amount of the address(es) is more than a number of duffs can hold"};
+    const auto add = [&](CAmount& sum, const CAmount delta) {
+        const auto checked{CheckedAdd<CAmount>(sum, delta)};
+        if (!checked) throw JSONRPCError(RPC_MISC_ERROR, amount_error);
+        sum = *checked;
+    };
 
     const Consensus::Params& consensus = Params().GetConsensus();
     for (const auto& [indexKey, indexDelta] : addressIndex) {
+        // Only with a height asked for. Without one every entry counts, as it always did: the index can hold entries
+        // of a block above the tip that the node loaded (the index is written with every block, the tip is not).
+        if (requested_height && indexKey.m_block_height > nHeight) continue;
         if (indexDelta > 0) {
-            received += indexDelta;
+            add(received, indexDelta);
+        } else {
+            add(spent, indexDelta);
         }
+        txids.insert(indexKey.m_tx_hash);
+        if (!first_height || indexKey.m_block_height < *first_height) first_height = indexKey.m_block_height;
+        if (!last_height || indexKey.m_block_height > *last_height) last_height = indexKey.m_block_height;
         // Consensus holds back both kinds of generated output under
         // COINBASE_MATURITY (consensus/tx_verify.cpp), and this chain has two:
         // the coinbase, and the coinstake of a proof-of-stake block. The
@@ -942,18 +1004,24 @@ static RPCHelpMan getaddressbalance()
             (indexKey.m_block_tx_pos == 0 ||
              (indexKey.m_block_tx_pos == 1 && indexKey.m_block_height > consensus.lastPowBlock));
         if (generated_output && nHeight - indexKey.m_block_height < COINBASE_MATURITY) {
-            balance_immature += indexDelta;
+            add(balance_immature, indexDelta);
         } else {
-            balance_spendable += indexDelta;
+            add(balance_spendable, indexDelta);
         }
-        balance += indexDelta;
+        add(balance, indexDelta);
     }
+    // What was spent goes out above zero: the lowest number there is has no such counterpart
+    if (spent == std::numeric_limits<CAmount>::min()) throw JSONRPCError(RPC_MISC_ERROR, amount_error);
 
     UniValue result(UniValue::VOBJ);
     result.pushKV("balance", balance);
     result.pushKV("balance_immature", balance_immature);
     result.pushKV("balance_spendable", balance_spendable);
     result.pushKV("received", received);
+    result.pushKV("sent", -spent);
+    result.pushKV("txcount", static_cast<int64_t>(txids.size()));
+    if (first_height) result.pushKV("first_height", *first_height);
+    if (last_height) result.pushKV("last_height", *last_height);
 
     return result;
 

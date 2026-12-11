@@ -7,6 +7,8 @@
 # Test addressindex generation and fetching
 #
 
+from decimal import Decimal
+
 from test_framework.address import keyhash_to_p2pkh, scripthash_to_p2sh
 from test_framework.messages import (
     COutPoint,
@@ -21,7 +23,7 @@ from test_framework.script_util import (
     keyhash_to_p2pkh_script,
     scripthash_to_p2sh_script,
 )
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 
 class AddressIndexTest(BitcoinTestFramework):
 
@@ -416,7 +418,101 @@ class AddressIndexTest(BitcoinTestFramework):
         mempool_deltas = self.nodes[2].getaddressmempool({"addresses": [address1]})
         assert_equal(len(mempool_deltas), 2)
 
+        self.test_address_summary(mining_address, balance_mining)
+
         self.log.info("Passed")
+
+    def test_address_summary(self, mining_address, mining_at_105):
+        self.log.info("Testing the summary of an address and its figures at a height...")
+        sender = self.nodes[0]
+        node = self.nodes[1]
+        # Addresses of node 1's wallet: node 0, which pays, never spends from them
+        address = node.getnewaddress()
+        other = node.getnewaddress()
+
+        def summary(height=None, addresses=None):
+            request = {"addresses": addresses or [address]}
+            if height is not None:
+                request["height"] = height
+            return node.getaddressbalance(request)
+
+        def mine():
+            self.sync_all()
+            self.generate(sender, 1)
+            return node.getblockcount()
+
+        h0 = mine()
+        s0 = summary()
+        assert_equal(s0, {"balance": 0, "balance_immature": 0, "balance_spendable": 0, "received": 0, "sent": 0, "txcount": 0})
+
+        txid1 = sender.sendtoaddress(address, 10)
+        h1 = mine()
+        s1 = summary()
+        assert_equal(s1, {"balance": 10 * COIN, "balance_immature": 0, "balance_spendable": 10 * COIN, "received": 10 * COIN,
+                          "sent": 0, "txcount": 1, "first_height": h1, "last_height": h1})
+
+        sender.sendtoaddress(address, 5)
+        h2 = mine()
+        s2 = summary()
+        assert_equal(s2, {"balance": 15 * COIN, "balance_immature": 0, "balance_spendable": 15 * COIN, "received": 15 * COIN,
+                          "sent": 0, "txcount": 2, "first_height": h1, "last_height": h2})
+
+        # The first coin is spent from the address, to the other one
+        utxo = next(u for u in node.getaddressutxos({"addresses": [address]}) if u["txid"] == txid1)
+        raw = node.createrawtransaction([{"txid": txid1, "vout": utxo["outputIndex"]}], {other: Decimal("9.999")})
+        node.sendrawtransaction(node.signrawtransactionwithwallet(raw)["hex"], 0)
+        h3 = mine()
+        s3 = summary()
+        assert_equal(s3, {"balance": 5 * COIN, "balance_immature": 0, "balance_spendable": 5 * COIN, "received": 15 * COIN,
+                          "sent": 10 * COIN, "txcount": 3, "first_height": h1, "last_height": h3})
+
+        # One transaction that pays both addresses
+        sender.sendmany("", {address: 1, other: 1})
+        h4 = mine()
+        s4 = summary()
+        assert_equal(s4, {"balance": 6 * COIN, "balance_immature": 0, "balance_spendable": 6 * COIN, "received": 16 * COIN,
+                          "sent": 10 * COIN, "txcount": 4, "first_height": h1, "last_height": h4})
+        # A transaction counts once, also where it has entries under both addresses of a request: the spend and the
+        # payment to both are the other address's two transactions
+        assert_equal(summary(addresses=[other])["txcount"], 2)
+        both = summary(addresses=[address, other])
+        assert_equal(both["txcount"], 4)
+        assert_equal(both["first_height"], h1)
+        assert_equal(both["last_height"], h4)
+        assert_equal(both["sent"], 10 * COIN)
+        assert_equal(both["balance"], s4["balance"] + summary(addresses=[other])["balance"])
+        # An address given twice: its amounts are added up twice, as the balance always was; its transactions and
+        # heights are not
+        twice = summary(addresses=[address, address])
+        for field in ("balance", "balance_immature", "balance_spendable", "received", "sent"):
+            assert_equal(twice[field], 2 * s4[field])
+        for field in ("txcount", "first_height", "last_height"):
+            assert_equal(twice[field], s4[field])
+
+        self.log.info("At a height the figures are the ones the chain held then")
+        for height, then in ((0, s0), (h0, s0), (h1, s1), (h2, s2), (h3, s3), (h4, s4)):
+            assert_equal(summary(height), then)
+        # No height, a null and the string form of the request: the tip's figures
+        assert_equal(node.getblockcount(), h4)
+        assert_equal(node.getaddressbalance({"addresses": [address], "height": None}), s4)
+        assert_equal(node.getaddressbalance(address), s4)
+        # Generated outputs are as mature at a height as they were then: the figures read at height 105 above
+        at_105 = summary(105, [mining_address])
+        for field in ("balance", "balance_immature", "balance_spendable", "received"):
+            assert_equal(at_105[field], mining_at_105[field])
+        assert_equal(at_105["balance_immature"], 25 * 11000000 * COIN)
+        assert_equal(at_105["sent"], 0)
+        assert_equal(at_105["txcount"], 105)
+        assert_equal(at_105["first_height"], 1)
+        assert_equal(at_105["last_height"], 105)
+        # ... and are not the tip's: the payments above spent from it since
+        assert summary(addresses=[mining_address])["sent"] > 0
+
+        # A height is a JSON number, whole, from 0 to the tip's, written without a decimal point
+        for bad in (-1, h4 + 1, 2**63, 1.5, 5.0, "5", True):
+            assert_raises_rpc_error(-8, "height must be a whole number from 0 to the height of the tip",
+                                    node.getaddressbalance, {"addresses": [address], "height": bad})
+        assert "A block height of the active chain" in node.help("getaddressbalance")
 
 
 if __name__ == '__main__':
