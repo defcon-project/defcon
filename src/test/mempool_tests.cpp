@@ -591,6 +591,107 @@ inline CTransactionRef make_tx(std::vector<CAmount>&& output_values, std::vector
     return MakeTransactionRef(tx);
 }
 
+BOOST_AUTO_TEST_CASE(LockFeeMultiplierTest)
+{
+    // The feerate asked for a lock doubles once instantsendusage reaches 24 MB, and every 24 MB after that,
+    // up to 1024 times the minimum relay fee
+    const std::vector<std::pair<uint64_t, uint64_t>> pinned_multiplier{
+        {0, 1},
+        {23'999'999, 1},
+        {24'000'000, 2},
+        {24'000'001, 2},
+        {47'999'999, 2},
+        {48'000'000, 4},
+        {48'000'001, 4},
+        {71'999'999, 4},
+        {72'000'000, 8},
+        {72'000'001, 8},
+        {95'999'999, 8},
+        {96'000'000, 16},
+        {96'000'001, 16},
+        {119'999'999, 16},
+        {120'000'000, 32},
+        {120'000'001, 32},
+        {143'999'999, 32},
+        {144'000'000, 64},
+        {144'000'001, 64},
+        {167'999'999, 64},
+        {168'000'000, 128},
+        {168'000'001, 128},
+        {191'999'999, 128},
+        {192'000'000, 256},
+        {192'000'001, 256},
+        {215'999'999, 256},
+        {216'000'000, 512},
+        {216'000'001, 512},
+        {239'999'999, 512},
+        {240'000'000, 1024},
+        {240'000'001, 1024},
+        {500'000'000, 1024},
+        {std::numeric_limits<uint64_t>::max(), 1024},
+    };
+    for (const auto& [pinned, multiplier] : pinned_multiplier) {
+        BOOST_TEST_CONTEXT("pinned usage " << pinned)
+        {
+            BOOST_CHECK_EQUAL(GetLockFeeMultiplier(pinned, MEMPOOL_LOCK_FEE_START_BYTES, MEMPOOL_LOCK_FEE_STEP_BYTES), multiplier);
+        }
+    }
+    BOOST_CHECK_EQUAL(GetLockFeeMultiplier(std::numeric_limits<uint64_t>::max(), 0, 1), 1024);
+    // A step of zero asks the highest feerate from the start
+    BOOST_CHECK_EQUAL(GetLockFeeMultiplier(0, 0, 0), 1024);
+}
+
+BOOST_AUTO_TEST_CASE(LockFeeValueTest)
+{
+    // The feerate asked for a lock is the minimum relay feerate times the multiplier...
+    BOOST_CHECK_EQUAL(GetLockFeePerK(1000, 1), 1000);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(1000, 64), 64000);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(1000, 1024), 1024000);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(0, 1024), 0);
+    // ... and never more than MAX_MONEY, whatever the minimum relay feerate is set to
+    BOOST_CHECK_EQUAL(GetLockFeePerK(MAX_MONEY / 128, 128), MAX_MONEY / 128 * 128);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(MAX_MONEY / 128 + 1, 128), MAX_MONEY);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(MAX_MONEY, 1), MAX_MONEY);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(MAX_MONEY, 2), MAX_MONEY);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(MAX_MONEY, 256), MAX_MONEY);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(MAX_MONEY, 1024), MAX_MONEY);
+    BOOST_CHECK_EQUAL(GetLockFeePerK(std::numeric_limits<CAmount>::max(), 1024), MAX_MONEY);
+
+    // A fee meets a feerate when fee * 1000 >= feerate * size, as with two CFeeRate values...
+    BOOST_CHECK(PaysFeePerK(226, 226, 1000));
+    BOOST_CHECK(!PaysFeePerK(225, 226, 1000));
+    BOOST_CHECK(PaysFeePerK(1, 1, 1));
+    BOOST_CHECK(!PaysFeePerK(0, 1, 1));
+    BOOST_CHECK(PaysFeePerK(2, 1001, 1));
+    BOOST_CHECK(!PaysFeePerK(1, 1001, 1));
+    BOOST_CHECK(PaysFeePerK(1999, 1000, 1999));
+    BOOST_CHECK(!PaysFeePerK(1998, 1000, 1999));
+    for (const CAmount fee : {CAmount{0}, CAmount{1}, CAmount{999}, CAmount{1000}, CAmount{123456}}) {
+        for (const int64_t size : {int64_t{83}, int64_t{226}, int64_t{1000}, int64_t{99999}}) {
+            for (const CAmount rate : {CAmount{1}, CAmount{999}, CAmount{1000}, CAmount{1001}, CAmount{64000}}) {
+                BOOST_CHECK_EQUAL(PaysFeePerK(fee, size, rate), CFeeRate(fee, static_cast<uint32_t>(size)) >= CFeeRate(rate));
+            }
+        }
+    }
+    // ... without overflowing where the products would not fit
+    const CAmount max{std::numeric_limits<CAmount>::max()};
+    // MAX_MONEY per kB for 185 bytes: the product that CFeeRate::GetFee would form does not fit
+    BOOST_CHECK(PaysFeePerK(MAX_MONEY / 1000 * 185, 185, MAX_MONEY));
+    BOOST_CHECK(!PaysFeePerK(MAX_MONEY / 1000 * 185 - 1, 185, MAX_MONEY));
+    BOOST_CHECK(!PaysFeePerK(max, 2000000, MAX_MONEY));
+    BOOST_CHECK(PaysFeePerK(max, 1, max));
+    BOOST_CHECK(!PaysFeePerK(max, 1001, max));
+    BOOST_CHECK(PaysFeePerK(max, 1000, max));
+    BOOST_CHECK(!PaysFeePerK(max - 1, 1000, max));
+    BOOST_CHECK(PaysFeePerK(MAX_MONEY, 100000, MAX_MONEY / 100));
+    BOOST_CHECK(!PaysFeePerK(MAX_MONEY - 1, 100000, MAX_MONEY / 100));
+    // A fee below zero, as a negative delta can make it, meets no feerate; no size does either
+    BOOST_CHECK(!PaysFeePerK(-1, 226, 1000));
+    BOOST_CHECK(!PaysFeePerK(-1, 226, 0));
+    BOOST_CHECK(PaysFeePerK(0, 226, 0));
+    BOOST_CHECK(!PaysFeePerK(1000, 0, 1000));
+}
+
 BOOST_AUTO_TEST_CASE(FeeNoOverflowTest)
 {
     // The same fee as CFeeRate::GetFee() where that can form its product...

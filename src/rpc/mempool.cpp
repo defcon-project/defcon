@@ -392,6 +392,7 @@ UniValue MempoolInfoToJSON(const CTxMemPool& pool, const llmq::CInstantSendManag
     ret.pushKV("maxmempool", maxmempool);
     ret.pushKV("mempoolminfee", ValueFromAmount(std::max(pool.GetMinFee(maxmempool), ::minRelayTxFee).GetFeePerK()));
     ret.pushKV("minrelaytxfee", ValueFromAmount(::minRelayTxFee.GetFeePerK()));
+    ret.pushKV("instantsendminfee", ValueFromAmount(pool.GetInstantSendMinFee().GetFeePerK()));
     ret.pushKV("instantsendusage", pool.GetPinnedUsage());
     ret.pushKV("instantsendkeep", isman.KeepsLockedTxs());
     ret.pushKV("instantsendlocks", (int64_t)isman.GetInstantSendLockCount());
@@ -415,8 +416,9 @@ RPCHelpMan getmempoolinfo()
                 {RPCResult::Type::NUM, "maxmempool", "Maximum memory usage for the mempool"},
                 {RPCResult::Type::STR_AMOUNT, "mempoolminfee", "Minimum fee rate in " + CURRENCY_UNIT + "/kB for tx to be accepted. Is the maximum of minrelaytxfee and minimum mempool fee"},
                 {RPCResult::Type::STR_AMOUNT, "minrelaytxfee", "Current minimum relay fee for transactions"},
+                {RPCResult::Type::STR_AMOUNT, "instantsendminfee", "Minimum fee rate in " + CURRENCY_UNIT + "/kB for a masternode with this mempool to sign an InstantSend lock for an ordinary tx in this mempool: the tx's modified fee rate (its fee with the fee delta set by prioritisetransaction) has to reach it when the masternode decides to sign (a special tx is not kept for its lock, and is locked as before). It rises as instantsendusage grows. During the pause described at instantsendusage the masternode starts no new signing of such a lock, whatever the tx pays. A fall of this fee rate does not by itself offer a tx left out for a lock again. A tx that is not in its mempool when the masternode decides, a mined one for instance, is signed as before"},
                 {RPCResult::Type::NUM, "instantsendusage", "Memory usage of the txs this mempool currently pins for InstantSend locks (the entries it marks to keep): they are not removed to make room. While it is more than half of maxmempool, or " + strprintf("%u", DEFAULT_MAX_MEMPOOL_SIZE / 2) + " MB if that is less, a masternode with this mempool starts no new signing of a lock for an ordinary tx that is in its mempool when it decides (a special tx is not kept for its lock, and is locked as before), until it is back at that amount or less. A tx that is not in its mempool when the masternode decides, a mined one for instance, is signed as before, and a signing already under way can still complete"},
-                {RPCResult::Type::BOOL, "instantsendkeep", "True once the chain is at the height from which txs with an InstantSend lock are kept; until then instantsendusage is 0"},
+                {RPCResult::Type::BOOL, "instantsendkeep", "True once the chain is at the height from which txs with an InstantSend lock are kept; until then instantsendusage is 0 and instantsendminfee does not apply"},
                 {RPCResult::Type::NUM, "instantsendlocks", "Number of unconfirmed InstantSend locks"},
                 {RPCResult::Type::NUM, "unbroadcastcount", "Current number of transactions that haven't passed initial broadcast yet"}
             }},

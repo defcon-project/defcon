@@ -24,6 +24,7 @@
 #include <spork.h>
 #include <txmempool.h>
 #include <util/irange.h>
+#include <util/overflow.h>
 #include <util/ranges.h>
 #include <util/system.h>
 #include <util/thread.h>
@@ -517,34 +518,56 @@ void CInstantSendManager::Stop()
     }
 }
 
+std::optional<CFeeRate> CInstantSendManager::GetLockFeeFloor() const
+{
+    // The mempool does not evict the transactions it pins for locks (instantsendusage: the entries it
+    // currently marks to keep) to make room for better-paying ones, so this masternode starts
+    // no new signing of a lock for an ordinary transaction in it while instantsendusage is more than
+    // half of -maxmempool. A transaction that is not in the mempool, a mined one for instance, is not
+    // left out for this. A mempool larger than the default does not raise the limit: the other nodes
+    // have to hold these transactions too.
+    LOCK(mempool.cs);
+    if (IsLockSigningPaused(mempool.GetPinnedUsage(), gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE))) return std::nullopt;
+    return mempool.GetInstantSendMinFee();
+}
+
+static bool MeetsLockFee(const TxMempoolInfo& info, const CFeeRate& lock_fee)
+{
+    // The fee delta counts: a mixing transaction pays no fee and is prioritised instead
+    return PaysFeePerK(SaturatingAdd(info.fee, info.nFeeDelta), static_cast<int64_t>(info.vsize), lock_fee.GetFeePerK());
+}
+
 bool CInstantSendManager::LeavesOutForMempool(const CTransaction& tx) const
 {
     // The mempool pins no special transaction for its lock, so what the transactions it pins for locks take up there
     // (instantsendusage) is no reason to leave one out
     if (!KeepsLockedTxs() || tx.HasExtraPayloadField()) return false;
+    std::optional<CFeeRate> lock_fee;
     {
-        // Whether the transaction is in the mempool and what the pinned transactions take up there are read under one
-        // hold of the mempool's lock: they belong together
+        // Whether the transaction is in the mempool, whether locks are signed, the feerate asked and the fee the
+        // transaction pays (with its delta) are read under one hold of the mempool's lock: they belong together
         LOCK(mempool.cs);
+        const TxMempoolInfo info{mempool.info(tx.GetHash())};
         // Only a transaction in the mempool takes up any of it. One that is not there is signed as it always was: the
         // transaction of a block (also one whose notice passed while InstantSend was off, or whose outputs are all
         // spent since), or one that left the mempool after it came this way.
-        if (!mempool.exists(tx.GetHash())) return false;
-        // The mempool does not evict the transactions it pins for locks (instantsendusage: the entries it currently
-        // marks to keep) to make room for better-paying ones, so this masternode starts no new signing of a lock for
-        // an ordinary transaction in it while instantsendusage is more than half of -maxmempool. A mempool larger than
-        // the default does not raise the limit: the other nodes have to hold these transactions too.
-        if (!IsLockSigningPaused(mempool.GetPinnedUsage(), gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE))) {
-            return false;
-        }
+        if (!info.tx) return false;
+        lock_fee = GetLockFeeFloor();
+        if (lock_fee && MeetsLockFee(info, *lock_fee)) return false;
     }
-    // Nothing is recorded for a transaction left out, and the end of the pause does not by itself offer it again. A
-    // block that mines it brings it this way again as a transaction of a block, which is not left out; the quorum may
-    // lock it without this node, and its peers announce that lock to it. A retry that waits for it (the lock of a parent
-    // put it there) stays, and brings it this way again too (ProcessPendingRetryLockTxs), also while it is still in the
-    // mempool: it is then asked again whether signing is paused.
-    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: not signing, instantsendusage is more than half of -maxmempool, or %u MB if that is less\n",
-             __func__, tx.GetHash().ToString(), DEFAULT_MAX_MEMPOOL_SIZE / 2);
+    // Leaving a transaction out creates no signing state for it, and neither the end of the pause nor a fall of the
+    // feerate asked does by itself offer it again. A block that mines it brings it this way again as a transaction of
+    // a block, which is not left out; the quorum may lock it without this node, and its peers announce that lock to
+    // it. A retry that waits for it (the lock of a parent put it there) stays, and brings it this way again too
+    // (ProcessPendingRetryLockTxs), also while it is still in the mempool: it is then asked again whether signing is
+    // paused and what it pays.
+    if (!lock_fee) {
+        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: not signing, instantsendusage is more than half of -maxmempool, or %u MB if that is less\n",
+                 __func__, tx.GetHash().ToString(), DEFAULT_MAX_MEMPOOL_SIZE / 2);
+    } else {
+        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: not signing, pays less than %s\n", __func__,
+                 tx.GetHash().ToString(), lock_fee->ToString());
+    }
     if (m_left_out_hook_for_test) m_left_out_hook_for_test(tx.GetHash());
     return true;
 }
@@ -581,9 +604,9 @@ void CInstantSendManager::ProcessTx(const CTransaction& tx, bool fRetroactive, c
     if (!IsInstantSendMempoolSigningEnabled() && !fRetroactive) return;
 
     // A masternode that leaves the transaction out for the mempool's sake takes no part in the signing for now, and
-    // leaving it out records nothing: what it gave before stays (a share for an input, given before the pause began,
-    // counts when it signs later). The quorum may lock the transaction without it: that lock reaches the node as it
-    // reaches every node, announced by its peers (masternode peers announce locks to it too: net_processing).
+    // leaving it out creates no signing state: what it gave before stays (a share for an input, given before the pause
+    // began, counts when it signs later). The quorum may lock the transaction without it: that lock reaches the node as
+    // it reaches every node, announced by its peers (masternode peers announce locks to it too: net_processing).
     if (LeavesOutForMempool(tx)) {
         return;
     }
@@ -762,8 +785,8 @@ void CInstantSendManager::HandleNewInputLockRecoveredSig(const CRecoveredSig& re
     }
 
     // The request id of an input is that of every transaction that spends it, so the record that led here need not be
-    // of this transaction, and signing may have paused since the node gave its share for the input. Whether the node
-    // gives its share for the lock is this transaction's own question, asked now.
+    // of this transaction, and signing may have paused, or the feerate asked risen, since the node gave its share for
+    // the input. Whether the node gives its share for the lock is this transaction's own question, asked now.
     if (LeavesOutForMempool(*tx)) return;
 
     TrySignInstantSendLock(*tx);

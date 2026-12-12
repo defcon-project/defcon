@@ -499,8 +499,9 @@ static RPCHelpMan prioritisetransaction()
             {"txid", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The transaction id."},
             {"fee_delta", RPCArg::Type::NUM, RPCArg::Optional::NO, "The fee value (in duffs) to add (or subtract, if negative).\n"
     "                  Note, that this value is not a fee rate. It is a value to modify absolute fee of the TX.\n"
-    "                  The fee is not actually paid, only the algorithm for selecting transactions into a block\n"
-    "                  considers the transaction as it would have paid a higher (or lower) fee."},
+    "                  The fee is not actually paid. The algorithm for selecting transactions into a block, and on a\n"
+    "                  masternode the decision whether to sign an InstantSend lock for the transaction, consider it\n"
+    "                  as if it had paid a higher (or lower) fee."},
         },
         RPCResult{
             RPCResult::Type::BOOL, "", "Returns true"},

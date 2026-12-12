@@ -937,8 +937,9 @@ struct LockedMempoolSetup : TestChain100Setup {
     //! The pause for as long as it lives: with a mempool of no size, any instantsendusage (a locked transaction pinned
     //! there) is more than half of it. However the case ends, the setting goes back to what it was before (a value
     //! forced there, or none, and then the command line's or the default counts again), so that neither the pause nor
-    //! a failed check reaches the cases after it. A transaction that a disconnected block brings back to the mempool is
-    //! not pinned, and a mempool of no size would trim it away: a block is disconnected without the pause.
+    //! a failed check reaches the cases after it. The transactions that the disconnected blocks of these cases bring
+    //! back to the mempool have no lock and are not pinned, and a mempool of no size would trim them away: a block is
+    //! disconnected without the pause.
     struct PauseOn {
         std::optional<util::SettingsValue> m_forced_before;
         PauseOn()
@@ -1638,16 +1639,19 @@ BOOST_FIXTURE_TEST_CASE(pause_puts_the_mempool_limit_back, LockedMempoolSetup)
         const PauseOn pause;
         BOOST_CHECK_EQUAL(gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE), 0);
     }
-    BOOST_CHECK_EQUAL(gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE), 7);
-
+    const int64_t limit_after{gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE)};
+    const auto after{forced()};
     put_back(before);
+    BOOST_CHECK_EQUAL(limit_after, 7);
+    BOOST_REQUIRE(after);
+    BOOST_CHECK_EQUAL(after->get_str(), "7");
 }
 
-// Only a transaction in the mempool is left out during the pause. Not one of a block, also where the node has not
-// tracked its block (the notice of the block may have passed while InstantSend was off) and where blocks have spent all
-// of its outputs since; not one the node finds in no mempool and no block either. A later step (a retry, a signature
-// for one of its inputs) may meet such a transaction: it is signed as it always was. The control: back in the mempool
-// once its block is disconnected, it is left out.
+// Only a transaction in the mempool is left out: during the pause (here), as while one pays less than the
+// feerate asked. Not one of a block, also where the node has not tracked its block (the notice of the block may have
+// passed while InstantSend was off) and where blocks have spent all of its outputs since; not one the node finds in no
+// mempool and no block either. A later step (a retry, a signature for one of its inputs) may meet such a transaction:
+// it is signed as it always was. The control: back in the mempool once its block is disconnected, it is left out.
 BOOST_FIXTURE_TEST_CASE(only_a_transaction_in_the_mempool_is_left_out, LockedMempoolSetup)
 {
     // Mined, its only output spent in the next block
@@ -2196,10 +2200,10 @@ BOOST_FIXTURE_TEST_CASE(masternode_that_holds_back_its_share_records_nothing, Lo
 }
 
 // A signature for an input brings the node's share for the lock only where the node would sign the transaction now: the
-// request id of an input is that of every transaction that spends it, and signing may have paused since the node gave
-// its share for the input. Here the node took part, then the pause began: the input's signature finds the
-// transaction left out (the test's hook on what is left out shows that the question was asked, and its answer). The
-// control: without the pause nothing is left out.
+// request id of an input is that of every transaction that spends it, and signing may have paused, or the feerate
+// asked risen, since the node gave its share for the input. Here the node took part, then the pause began: the input's
+// signature finds the transaction left out (the test's hook on what is left out shows that the question was asked, and
+// its answer). The control: without the pause nothing is left out.
 BOOST_FIXTURE_TEST_CASE(input_signature_asks_whether_the_node_signs_the_transaction_now, LockedMempoolSetup)
 {
     AcceptLocked(MakeTx());
@@ -2312,10 +2316,16 @@ BOOST_FIXTURE_TEST_CASE(nothing_is_kept_before_the_height, LateLockedMempoolSetu
 }
 
 // Before the height the node asks nothing of a transaction in its mempool (it pins nothing there then either), and it
-// never asks a special transaction, also during the pause. The control: an ordinary transaction like the first one is
-// left out during the pause once the rules hold.
+// never asks a special transaction: not during the pause, and not where the transaction pays nothing once its fee delta
+// counts, which the feerate asked in this test (at least the minimum relay fee, which is positive here) does not let
+// through. The control: an ordinary transaction like the first one is left out in both ways once the rules hold.
 BOOST_FIXTURE_TEST_CASE(nothing_is_asked_before_the_height_nor_of_a_special_transaction, LateLockedMempoolSetup)
 {
+    const auto pay_nothing = [&](const CTransaction& tx) {
+        const CAmount fee{WITH_LOCK(pool.cs, return pool.info(tx.GetHash()).fee)};
+        BOOST_REQUIRE_GT(fee, 0);
+        pool.PrioritiseTransaction(tx.GetHash(), -fee);
+    };
     NameTip();
     BOOST_REQUIRE(!manager.KeepsLockedTxs());
     const auto early{MakeTx()};
@@ -2324,6 +2334,8 @@ BOOST_FIXTURE_TEST_CASE(nothing_is_asked_before_the_height_nor_of_a_special_tran
         const PauseOn pause;
         BOOST_CHECK(!Fixture::LeavesOut(manager, *early));
     }
+    pay_nothing(*early);
+    BOOST_CHECK(!Fixture::LeavesOut(manager, *early));
 
     MineTo(KEEP_HEIGHT - 1);
     BOOST_REQUIRE(manager.KeepsLockedTxs());
@@ -2344,11 +2356,19 @@ BOOST_FIXTURE_TEST_CASE(nothing_is_asked_before_the_height_nor_of_a_special_tran
     const auto ordinary{MakeTx()};
     BOOST_REQUIRE(Accepts(ordinary));
 
-    const PauseOn pause;
+    {
+        const PauseOn pause;
+        BOOST_CHECK(!Fixture::LeavesOut(manager, *special));
+        BOOST_CHECK(LeftOut().empty());
+        BOOST_CHECK(Fixture::LeavesOut(manager, *ordinary));
+        BOOST_CHECK(LeftOut() == std::vector<uint256>{ordinary->GetHash()});
+    }
+
+    pay_nothing(*special);
+    pay_nothing(*ordinary);
     BOOST_CHECK(!Fixture::LeavesOut(manager, *special));
-    BOOST_CHECK(LeftOut().empty());
     BOOST_CHECK(Fixture::LeavesOut(manager, *ordinary));
-    BOOST_CHECK(LeftOut() == std::vector<uint256>{ordinary->GetHash()});
+    BOOST_CHECK(LeftOut() == (std::vector<uint256>{ordinary->GetHash(), ordinary->GetHash()}));
 }
 
 // The node names its tip to the lock manager right after it connects a block, not in the same step. Until it does the

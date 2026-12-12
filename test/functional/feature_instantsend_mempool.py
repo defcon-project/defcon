@@ -5,9 +5,17 @@
 """InstantSend locks and the room the mempool keeps for them.
 
 The mempool does not evict the transactions it pins for locks (instantsendusage: the entries it currently
-marks to keep) to make room, so while instantsendusage is more than half of the mempool, a masternode starts
-no new signing of a lock for an ordinary transaction that is in its mempool when it decides; a mined one is
-signed as before.
+marks to keep) to make room, so masternodes limit which ordinary transactions in their mempool they sign
+locks for:
+- the feerate a masternode asks to sign a lock doubles once instantsendusage reaches a set number of bytes
+  (here -instantsendfeestart), and falls back when the pinned transactions are mined; that fall does not
+  offer a transaction left out again;
+- a fee delta counts towards that feerate;
+- a masternode that leaves a transaction out holds back its share of the signing; the lock the quorum signs
+  without it reaches it from its peers, which announce locks to masternodes too;
+- while instantsendusage is more than half of the mempool, a masternode starts no new signing of a lock for
+  an ordinary transaction that is in its mempool when it decides; a special transaction is not left out for
+  this, nor a mined one, which is signed as before.
 A node whose mempool minimum fee has risen still takes in a transaction that pays less, once a quorum has
 committed to it: a lock that waits for it, or a recovered signature that locks one of its inputs to it.
 All of this holds from one block below a height on (regtest: from the start); getmempoolinfo says whether it does.
@@ -19,6 +27,7 @@ from test_framework.messages import COIN, CInv, CTxOut, hash256, msg_inv, ser_st
 from test_framework.p2p import P2PInterface
 from test_framework.script import CScript, OP_EQUAL, OP_HASH160
 from test_framework.test_framework import DashTestFramework
+from test_framework.test_node import ErrorMatch
 from test_framework.util import (
     assert_equal,
     assert_greater_than,
@@ -29,6 +38,7 @@ from test_framework.util import (
 
 IS_LLMQ_TYPE = 104  # llmq_test_instantsend
 MAX_MEMPOOL_MB = 5  # of the masternodes: the smallest allowed
+LOCK_FEE_START = 10000  # their -instantsendfeestart, in bytes
 BIG_OUTPUTS = 2600  # of 32 bytes each: about the largest standard transaction
 CHAINLOCKS_OFF = 4070908800
 
@@ -51,7 +61,8 @@ class LockP2PConn(P2PInterface):
 
 class InstantSendMempoolTest(DashTestFramework):
     def set_test_params(self):
-        mn_args = [f"-maxmempool={MAX_MEMPOOL_MB}"]
+        # The feerate asked for a lock doubles once, at LOCK_FEE_START
+        mn_args = [f"-maxmempool={MAX_MEMPOOL_MB}", f"-instantsendfeestart={LOCK_FEE_START}", "-instantsendfeestep=1000000000"]
         # Node 0 controls and mines, node 1 sends, the rest are masternodes. The last one takes the
         # non-standard transactions that fill its mempool: the other nodes refuse them.
         self.set_dash_test_params(6, 4, extra_args=[[], [], mn_args, mn_args, mn_args, mn_args + ["-acceptnonstdtxn=1"]])
@@ -66,6 +77,9 @@ class InstantSendMempoolTest(DashTestFramework):
         self.relayfee = self.nodes[0].getnetworkinfo()["relayfee"]
         self.coins = self.fund(self.sender, 120)
 
+        self.test_lock_fee_steps()
+        self.test_fee_delta_counts()
+        self.test_lock_signed_without_this_masternode()
         self.test_signing_pause()
         self.test_committed_tx_enters_below_min_fee()
         self.test_keep_height()
@@ -108,6 +122,9 @@ class InstantSendMempoolTest(DashTestFramework):
     def usage(self, node):
         return node.getmempoolinfo()["instantsendusage"]
 
+    def lock_fee(self, node):
+        return node.getmempoolinfo()["instantsendminfee"]
+
     def has_lock(self, node, txid):
         return node.getrawtransaction(txid, True)["instantlock_internal"]
 
@@ -134,6 +151,112 @@ class InstantSendMempoolTest(DashTestFramework):
             self.generate(miner, 1, sync_fun=self.sync_blocks)
         for node in self.mns:
             assert_equal(self.usage(node), 0)
+
+    def raise_lock_fee(self):
+        """Locked transactions, until every masternode asks twice the minimum relay feerate for a lock; returns them."""
+        txids = []
+        while any(self.usage(node) < LOCK_FEE_START for node in self.mns):
+            for node in self.mns:
+                # the two are read apart, and a lock may come in between: the step is only ever passed upwards
+                fee, usage = self.lock_fee(node), self.usage(node)
+                assert fee == self.relayfee or usage >= LOCK_FEE_START
+            txid = self.send(self.coins.pop(), 4)
+            for node in self.mns:
+                self.wait_for_instantlock(txid, node)
+            txids.append(txid)
+            assert len(txids) <= 40
+        for node in self.mns:
+            assert_equal(self.lock_fee(node), 2 * self.relayfee)
+        self.log.info(f"{len(txids)} transactions were locked, instantsendusage is {self.usage(self.mns[0])} bytes")
+        return txids
+
+    def test_lock_fee_steps(self):
+        self.log.info("The feerate asked for a lock doubles once instantsendusage reaches -instantsendfeestart")
+        mn = self.mns[0]
+        for node in self.mns:
+            assert_equal(self.usage(node), 0)
+            assert_equal(self.lock_fee(node), self.relayfee)
+        fillers = self.raise_lock_fee()
+        assert_greater_than(len(fillers), 2)
+
+        self.log.info("A transaction that pays less is relayed, not locked; one that pays the feerate asked is locked")
+        cheap = self.send(self.coins.pop(), 1.5)
+        self.wait_in_mempools([cheap], self.nodes)
+        # The control: sent later, it is locked while the cheaper one is not
+        double = self.send(self.coins.pop(), 3)
+        for node in self.nodes:
+            self.wait_for_instantlock(double, node)
+        self.wait_for_instantlock(cheap, mn, expected=False, timeout=3)
+        for node in self.nodes:
+            assert not self.has_lock(node, cheap)
+
+        self.log.info("The locked transactions are mined: the feerate asked falls, and that does not offer the one left out again")
+        # A block of the locked ones alone: the one left out stays unconfirmed
+        self.wait_in_mempools(fillers + [double], [self.nodes[0]])
+        self.generateblock(self.nodes[0], output=self.nodes[0].getnewaddress(), transactions=fillers + [double])
+        for node in self.mns:
+            assert_equal(self.usage(node), 0)
+            assert_equal(self.lock_fee(node), self.relayfee)
+        # The control: one sent now that pays as little is locked
+        again = self.send(self.coins.pop(), 1.5)
+        for node in self.nodes:
+            self.wait_for_instantlock(again, node)
+        for node in self.nodes:
+            assert cheap in node.getrawmempool()
+            assert not self.has_lock(node, cheap)
+        self.mine_mempools()
+
+    def test_fee_delta_counts(self):
+        self.log.info("A fee delta counts towards the feerate asked for a lock")
+        mn = self.mns[0]
+        self.raise_lock_fee()
+        delta_hex, with_delta = self.build_tx(self.coins.pop(), 1.5)
+        for node in self.mns:
+            node.prioritisetransaction(with_delta, COIN // 10)
+        assert_equal(self.sender.sendrawtransaction(delta_hex, 0), with_delta)
+        # The control: the same fee without the delta
+        without = self.send(self.coins.pop(), 1.5)
+        self.wait_in_mempools([with_delta, without], self.nodes)
+        for node in self.nodes:
+            self.wait_for_instantlock(with_delta, node)
+        self.wait_for_instantlock(without, mn, expected=False, timeout=3)
+        for node in self.mns:
+            assert not self.has_lock(node, without)
+            assert without in node.getrawmempool()
+        self.mine_mempools()
+
+    def test_lock_signed_without_this_masternode(self):
+        self.log.info("A masternode that holds back its share gets the lock the quorum signs without it from its peers")
+        # A member of the quorum: it would be creating the lock if it signed
+        qhash = self.nodes[0].quorum("list")["llmq_test_instantsend"][0]
+        members = {m["proTxHash"] for m in self.nodes[0].quorum("info", IS_LLMQ_TYPE, qhash)["members"]}
+        mn = next(info.node for info in self.mninfo if info.proTxHash in members)
+        self.raise_lock_fee()
+        tx_hex, txid = self.build_tx(self.coins.pop(), 3)
+        # This masternode alone sees it pay 1.5 times the minimum relay feerate: enough to take it in, less than the
+        # twice it asks for a lock. The others lock it.
+        delta = -int(int(self.relayfee * COIN) * 1.5 * len(bytes.fromhex(tx_hex)) / 1000)
+        mn.prioritisetransaction(txid, delta)
+        # Its peers that are not masternodes go: the lock comes from masternodes only. It holds back its share, so it
+        # is not creating the lock and cannot rebuild it from the quorum's signature: its peers have to announce it.
+        for peer in mn.getpeerinfo():
+            if not peer.get("verified_proregtx_hash"):
+                mn.disconnectnode(nodeid=peer["id"])
+        self.wait_until(lambda: mn.getpeerinfo() and all(p.get("verified_proregtx_hash") for p in mn.getpeerinfo()))
+        # It has the transaction before any other node, so no lock for it can reach it first: a lock that came
+        # first would wait for the transaction, whose arrival would then bring that lock instead of the question
+        with mn.assert_debug_log([f"LeavesOutForMempool -- txid={txid}: not signing, pays less than"], timeout=60):
+            assert_equal(mn.sendrawtransaction(tx_hex, 0), txid)
+        assert_equal(self.sender.sendrawtransaction(tx_hex, 0), txid)
+        self.wait_in_mempools([txid], self.mns)
+        for node in self.mns:
+            if node is not mn:
+                self.wait_for_lock_itself(txid, node)
+        self.wait_for_lock_itself(txid, mn)
+        mn.prioritisetransaction(txid, -delta)
+        self.connect_nodes(mn.index, 0)
+        self.connect_nodes(mn.index, 1)
+        self.mine_mempools()
 
     def test_signing_pause(self):
         self.log.info("The masternodes start no new signing of a lock for an ordinary transaction in their mempools while instantsendusage is more than half of the mempool")
@@ -286,6 +409,17 @@ class InstantSendMempoolTest(DashTestFramework):
 
         def keeps():
             return node.getmempoolinfo()["instantsendkeep"]
+
+        self.log.info("The regtest switches of the feerate steps take whole numbers only: a mistyped value stops the node")
+        # The control: the masternodes of this test run with both switches set
+        self.stop_node(0)
+        for bad in ("-instantsendfeestart=1x", "-instantsendfeestart=abc", "-instantsendfeestart=-1", "-instantsendfeestep=0", "-instantsendfeestep=1.5"):
+            node.assert_start_raises_init_error(node.extra_args + [bad], "Error: -instantsendfeestart must be a whole number that is not negative and -instantsendfeestep one that is positive")
+        # Negated, a switch would read as 0 or 1, and the check of the whole number would not see what followed it:
+        # negating them is refused
+        for name in ("instantsendfeestart", "instantsendfeestep"):
+            node.assert_start_raises_init_error(node.extra_args + [f"-no{name}=abc"], f"Negating of -{name} is meaningless and therefore forbidden", match=ErrorMatch.PARTIAL_REGEX)
+        self.start_node(0)
 
         self.log.info("Restarted at the height with a mempool of one megabyte: the tip is named before the mempool is "
                       "loaded, so every locked transaction is taken back and kept, above the limit")
