@@ -123,6 +123,12 @@ static inline int64_t GetVirtualTransactionSize(const CTransaction& tx)
     return GetVirtualTransactionSize(tx, 0, 0);
 }
 
+/** Whether a masternode starts no new signing of a lock for an ordinary transaction in its mempool: the
+ *  transactions the mempool pins for locks (instantsendusage: the entries it currently marks to keep, which
+ *  it does not evict to make room) take up more than half of the mempool limit. A limit above the default
+ *  counts as the default: the other nodes have to hold these transactions too. */
+bool IsLockSigningPaused(uint64_t pinned_usage, int64_t max_mempool_mb);
+
 /** The fee for size bytes at fee_per_k per kB, as CFeeRate::GetFee() gives it for a feerate that is not
  *  negative (rounded down, at least one unit for a feerate above zero), computed without the overflow of
  *  its product. A negative feerate, which no caller passes, gives no fee: 0. No value if the fee itself

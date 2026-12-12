@@ -2,11 +2,14 @@
 # Copyright (c) 2026 The DeFCoN Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""InstantSend-locked transactions in a full mempool.
+"""InstantSend locks and the room the mempool keeps for them.
 
+The mempool does not evict the transactions it pins for locks (instantsendusage: the entries it currently
+marks to keep) to make room, so while instantsendusage is more than half of the mempool, a masternode starts
+no new signing of a lock for an ordinary transaction that is in its mempool when it decides; a mined one is
+signed as before.
 A node whose mempool minimum fee has risen still takes in a transaction that pays less, once a quorum has
-committed to it: a lock that waits for it, or a recovered signature that locks one of its inputs to it. A
-locked transaction is not removed from the mempool to make room.
+committed to it: a lock that waits for it, or a recovered signature that locks one of its inputs to it.
 All of this holds from one block below a height on (regtest: from the start); getmempoolinfo says whether it does.
 """
 
@@ -27,6 +30,7 @@ from test_framework.util import (
 IS_LLMQ_TYPE = 104  # llmq_test_instantsend
 MAX_MEMPOOL_MB = 5  # of the masternodes: the smallest allowed
 BIG_OUTPUTS = 2600  # of 32 bytes each: about the largest standard transaction
+CHAINLOCKS_OFF = 4070908800
 
 
 class LockP2PConn(P2PInterface):
@@ -62,6 +66,7 @@ class InstantSendMempoolTest(DashTestFramework):
         self.relayfee = self.nodes[0].getnetworkinfo()["relayfee"]
         self.coins = self.fund(self.sender, 120)
 
+        self.test_signing_pause()
         self.test_committed_tx_enters_below_min_fee()
         self.test_keep_height()
 
@@ -106,6 +111,13 @@ class InstantSendMempoolTest(DashTestFramework):
     def has_lock(self, node, txid):
         return node.getrawtransaction(txid, True)["instantlock_internal"]
 
+    def wait_in_mempools(self, txids, nodes):
+        # The nodes announce transactions on their mocked clock: it has to move for one to travel
+        def check():
+            self.bump_mocktime(1)
+            return all(txid in node.getrawmempool() for node in nodes for txid in txids)
+        self.wait_until(check, sleep=0.5)
+
     def wait_for_lock_itself(self, txid, node, timeout=60):
         # wait_for_instantlock is content with a ChainLock on the transaction's block
         def check():
@@ -122,6 +134,58 @@ class InstantSendMempoolTest(DashTestFramework):
             self.generate(miner, 1, sync_fun=self.sync_blocks)
         for node in self.mns:
             assert_equal(self.usage(node), 0)
+
+    def test_signing_pause(self):
+        self.log.info("The masternodes start no new signing of a lock for an ordinary transaction in their mempools while instantsendusage is more than half of the mempool")
+        mn = self.mns[0]
+        limit = MAX_MEMPOOL_MB * 1000000 // 2
+        locked_count = 0
+        while True:
+            paused = [self.usage(node) > limit for node in self.mns]
+            assert all(paused) or not any(paused)
+            txid = self.send(self.coins.pop(), 4, big=True)
+            self.wait_in_mempools([txid], self.mns)
+            if paused[0]:
+                self.wait_for_instantlock(txid, mn, expected=False, timeout=3)
+                break
+            # The control: while instantsendusage is not above the limit, the same masternodes sign
+            for node in self.mns:
+                self.wait_for_instantlock(txid, node)
+            locked_count += 1
+            assert locked_count <= 40
+        self.log.info(f"{locked_count} large transactions were locked, instantsendusage is {self.usage(mn)} bytes")
+        assert_greater_than(locked_count, 10)
+        for node in self.mns:
+            assert not self.has_lock(node, txid)
+
+        self.log.info("During the pause a transaction is relayed, and no masternode starts signing a lock for it, whatever it pays")
+        parent_hex, parent = self.build_tx(self.coins.pop(), 20)
+        assert_equal(self.sender.sendrawtransaction(parent_hex, 0), parent)
+        parent_value = Decimal(tx_from_hex(parent_hex).vout[0].nValue) / COIN
+        child_hex, child = self.build_tx({"txid": parent, "vout": 0, "amount": parent_value}, 20)
+        assert_equal(self.sender.sendrawtransaction(child_hex, 0), child)
+        self.wait_in_mempools([parent, child], self.nodes)
+        self.wait_for_instantlock(parent, mn, expected=False, timeout=3)
+        for node in self.mns:
+            assert not self.has_lock(node, parent)
+            assert not self.has_lock(node, child)
+
+        self.log.info("Mined, both are locked while the pause lasts: the child after its parent, in the same block")
+        # Without ChainLocks: one on their block would stand in for the locks
+        self.nodes[0].sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", CHAINLOCKS_OFF)
+        self.wait_for_sporks_same()
+        self.generateblock(self.nodes[0], output=self.nodes[0].getnewaddress(), transactions=[parent_hex, child_hex], sync_fun=self.sync_blocks)
+        for node in self.mns:
+            assert_greater_than(self.usage(node), limit)
+        for node in [self.nodes[0]] + self.mns:
+            self.wait_for_lock_itself(parent, node)
+            self.wait_for_lock_itself(child, node)
+        for node in self.mns:
+            assert_greater_than(self.usage(node), limit)
+            assert txid in node.getrawmempool() and not self.has_lock(node, txid)
+        self.nodes[0].sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", 0)
+        self.wait_for_sporks_same()
+        self.mine_mempools()
 
     def test_committed_tx_enters_below_min_fee(self):
         self.log.info("Raise the mempool minimum fee of one masternode")

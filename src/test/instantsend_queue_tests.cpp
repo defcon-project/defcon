@@ -249,6 +249,11 @@ struct InstantSendQueueTest {
         const auto it = manager.nonLockedTxs.find(txid);
         return it != manager.nonLockedTxs.end() && it->second.pindexMined != nullptr;
     }
+    static void AddPendingRetry(CInstantSendManager& manager, const uint256& txid) { WITH_LOCK(manager.cs_pendingRetry, manager.pendingRetryTxs.insert(txid)); }
+    static bool PendingRetry(const CInstantSendManager& manager, const uint256& txid)
+    {
+        return WITH_LOCK(manager.cs_pendingRetry, return manager.pendingRetryTxs.count(txid) > 0);
+    }
 
     static std::optional<uint256> OutpointOwner(const CInstantSendManager& manager, const COutPoint& outpoint)
     {
@@ -277,6 +282,8 @@ struct InstantSendQueueTest {
         BOOST_REQUIRE(sigman.HasRecoveredSig(llmq_type, id, txid));
     }
 
+    //! What ProcessTx decides for a transaction before it signs: whether it leaves it out for the mempool's sake.
+    static bool LeavesOut(CInstantSendManager& manager, const CTransaction& tx) { return manager.LeavesOutForMempool(tx); }
     //! The worker's look at the mempool's pins, as it makes it in each of its rounds.
     static void ReviewPins(CInstantSendManager& manager) { manager.ReviewMempoolPins(); }
 
@@ -292,7 +299,29 @@ struct InstantSendQueueTest {
     }
     //! A transaction arrived for a lock that waits: the lock is queued for its checks (AddNonLockedTx does this).
     static void Requeue(CInstantSendManager& manager, const uint256& txid) { WITH_LOCK(manager.cs_pendingLocks, manager.RequeueWaitingLock(txid)); }
+    static void ProcessTx(CInstantSendManager& manager, const CTransaction& tx, bool retroactive)
+    {
+        manager.ProcessTx(tx, retroactive, Params().GetConsensus());
+    }
+    static void SetMasternode(CInstantSendManager& manager, bool on) { manager.m_is_masternode = on; }
     static void SetRemovalHook(CInstantSendManager& manager, std::function<void()> hook) { manager.m_removal_hook_for_test = std::move(hook); }
+    static void SetLeftOutHook(CInstantSendManager& manager, std::function<void(const uint256&)> hook) { manager.m_left_out_hook_for_test = std::move(hook); }
+    //! One retry step of the worker (ProcessPendingRetryLockTxs)
+    static void RetryPending(CInstantSendManager& manager) { manager.ProcessPendingRetryLockTxs(); }
+    //! Whether the lock manager has recorded the request id of an input, as it does when it takes part in the signing
+    //! (TrySignInputLocks)
+    static bool InputRequested(const CInstantSendManager& manager, const COutPoint& outpoint)
+    {
+        LOCK(manager.cs_inputReqests);
+        return manager.inputRequestIds.count(::SerializeHash(std::make_pair(std::string_view{"inlock"}, outpoint))) != 0;
+    }
+    //! A recovered signature that locks an input to a transaction, as the signing manager hands it to the lock manager
+    //! once it has verified and stored it (CRecoveredSigsListener)
+    static void HearInputSig(CInstantSendManager& manager, const COutPoint& outpoint, const uint256& txid)
+    {
+        const uint256 id{::SerializeHash(std::make_pair(std::string_view{"inlock"}, outpoint))};
+        (void)manager.HandleNewRecoveredSig(CRecoveredSig{manager.GetLLMQType(), Params().GenesisBlock().GetHash(), id, txid, CBLSLazySignature{}});
+    }
     //! The index record that names the lock of a transaction, written so that it cannot be decoded. The txid cache has
     //! no entry for a transaction that was never looked up.
     static void CorruptTxidIndex(CInstantSendManager& manager, const uint256& txid)
@@ -752,6 +781,9 @@ struct LockedMempoolSetup : TestChain100Setup {
     CKey spork_key;
     CBLSSecretKey bls_key;
     RemovalRecorder recorder;
+    Mutex left_out_mutex;
+    //! The transactions the lock manager has left out for the mempool's sake, in their order
+    std::vector<uint256> left_out GUARDED_BY(left_out_mutex);
 
     explicit LockedMempoolSetup(const std::vector<const char*>& extra_args = {}) : TestChain100Setup{extra_args}
     {
@@ -770,6 +802,7 @@ struct LockedMempoolSetup : TestChain100Setup {
         SetInstantSend(true);
         // Last, once nothing above can fail: a constructor that fails does not run the destructor that unregisters
         RegisterValidationInterface(&recorder);
+        Fixture::SetLeftOutHook(manager, [this](const uint256& txid) { WITH_LOCK(left_out_mutex, left_out.push_back(txid)); });
     }
     ~LockedMempoolSetup()
     {
@@ -780,6 +813,7 @@ struct LockedMempoolSetup : TestChain100Setup {
         Fixture::SetAskPeersHook(manager, {});
         Fixture::SetReadHook(manager, {});
         Fixture::SetRemovalHook(manager, {});
+        Fixture::SetLeftOutHook(manager, {});
         SetMockTime(0);
     }
 
@@ -793,6 +827,8 @@ struct LockedMempoolSetup : TestChain100Setup {
             manager.TransactionRemovedFromMempool(tx, reason);
         }
     }
+
+    std::vector<uint256> LeftOut() { return WITH_LOCK(left_out_mutex, return left_out); }
 
     void SetInstantSend(bool on)
     {
@@ -897,6 +933,35 @@ struct LockedMempoolSetup : TestChain100Setup {
         Trim(0);
         BOOST_REQUIRE(!pool.exists(tx->GetHash()));
     }
+
+    //! The pause for as long as it lives: with a mempool of no size, any instantsendusage (a locked transaction pinned
+    //! there) is more than half of it. However the case ends, the setting goes back to what it was before (a value
+    //! forced there, or none, and then the command line's or the default counts again), so that neither the pause nor
+    //! a failed check reaches the cases after it. A transaction that a disconnected block brings back to the mempool is
+    //! not pinned, and a mempool of no size would trim it away: a block is disconnected without the pause.
+    struct PauseOn {
+        std::optional<util::SettingsValue> m_forced_before;
+        PauseOn()
+        {
+            gArgs.LockSettings([&](util::Settings& settings) {
+                const auto it{settings.forced_settings.find("maxmempool")};
+                if (it != settings.forced_settings.end()) m_forced_before = it->second;
+            });
+            gArgs.ForceSetArg("-maxmempool", "0");
+        }
+        ~PauseOn()
+        {
+            gArgs.LockSettings([&](util::Settings& settings) {
+                if (m_forced_before) {
+                    settings.forced_settings["maxmempool"] = *m_forced_before;
+                } else {
+                    settings.forced_settings.erase("maxmempool");
+                }
+            });
+        }
+        PauseOn(const PauseOn&) = delete;
+        PauseOn& operator=(const PauseOn&) = delete;
+    };
 
     uint64_t PinnedUsage() { return WITH_LOCK(pool.cs, return pool.GetPinnedUsage()); }
     void Trim(size_t limit)
@@ -1538,6 +1603,156 @@ BOOST_FIXTURE_TEST_CASE(chainlocked_conflict_refuses_a_lock_for_good, LockedMemp
     BOOST_CHECK(!manager.IsLocked(locked->GetHash()));
 }
 
+// The test's pause puts -maxmempool back as it found it: a value forced before stays, and where none was forced none is
+// left behind, so that the command line's value (or the default) counts again in the cases after it.
+BOOST_FIXTURE_TEST_CASE(pause_puts_the_mempool_limit_back, LockedMempoolSetup)
+{
+    const auto forced = [] {
+        std::optional<util::SettingsValue> value;
+        gArgs.LockSettings([&](util::Settings& settings) {
+            const auto it{settings.forced_settings.find("maxmempool")};
+            if (it != settings.forced_settings.end()) value = it->second;
+        });
+        return value;
+    };
+    const auto put_back = [](const std::optional<util::SettingsValue>& value) {
+        gArgs.LockSettings([&](util::Settings& settings) {
+            if (value) {
+                settings.forced_settings["maxmempool"] = *value;
+            } else {
+                settings.forced_settings.erase("maxmempool");
+            }
+        });
+    };
+    const auto before{forced()};
+
+    put_back(std::nullopt);
+    {
+        const PauseOn pause;
+        BOOST_CHECK_EQUAL(gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE), 0);
+    }
+    BOOST_CHECK(!forced());
+
+    gArgs.ForceSetArg("-maxmempool", "7");
+    {
+        const PauseOn pause;
+        BOOST_CHECK_EQUAL(gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE), 0);
+    }
+    BOOST_CHECK_EQUAL(gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE), 7);
+
+    put_back(before);
+}
+
+// Only a transaction in the mempool is left out during the pause. Not one of a block, also where the node has not
+// tracked its block (the notice of the block may have passed while InstantSend was off) and where blocks have spent all
+// of its outputs since; not one the node finds in no mempool and no block either. A later step (a retry, a signature
+// for one of its inputs) may meet such a transaction: it is signed as it always was. The control: back in the mempool
+// once its block is disconnected, it is left out.
+BOOST_FIXTURE_TEST_CASE(only_a_transaction_in_the_mempool_is_left_out, LockedMempoolSetup)
+{
+    // Mined, its only output spent in the next block
+    const auto spent{MakeTx()};
+    CreateAndProcessBlock({CMutableTransaction{*spent}}, pay_to);
+    CreateAndProcessBlock({CMutableTransaction{*MakeChild(spent)}}, pay_to);
+    // Mined, in the tip
+    const auto mined{MakeTx()};
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*mined}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    // In no mempool and no block
+    const auto stranger{MakeTx()};
+    for (const auto& tx : {spent, mined}) {
+        BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+        BOOST_REQUIRE(!Fixture::IsMined(manager, tx->GetHash()));
+    }
+
+    AcceptLocked(MakeTx());
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    {
+        const PauseOn pause;
+        for (const auto& tx : {spent, mined, stranger}) {
+            BOOST_CHECK(!Fixture::LeavesOut(manager, *tx));
+        }
+        BOOST_CHECK(LeftOut().empty());
+    }
+
+    BlockValidationState state;
+    BOOST_REQUIRE(m_node.chainman->ActiveChainstate().InvalidateBlock(state, index));
+    BOOST_REQUIRE(pool.exists(mined->GetHash()));
+    const PauseOn pause;
+    BOOST_CHECK(Fixture::LeavesOut(manager, *mined));
+    BOOST_CHECK(LeftOut() == std::vector<uint256>{mined->GetHash()});
+}
+
+// A transaction that waits to be retried (the lock of its parent put it there) keeps waiting when it is left out. Mined
+// while InstantSend is off, its block is not looked at (BlockConnected) and no removal is notified for it: the retry is
+// what reaches it once InstantSend is on again, as it always did. The control: before the retry, the node has not
+// taken part.
+BOOST_FIXTURE_TEST_CASE(left_out_transaction_keeps_its_retry, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    Fixture::Track(manager, tx, nullptr);
+    Fixture::AddPendingRetry(manager, tx->GetHash());
+    AcceptLocked(MakeTx());
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    {
+        // Left out on the path a masternode signs on
+        const PauseOn pause;
+        SyncNode();
+        Fixture::SetMasternode(manager, true);
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        Fixture::SetMasternode(manager, false);
+    }
+    BOOST_REQUIRE(LeftOut() == std::vector<uint256>{tx->GetHash()});
+    BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
+
+    SetInstantSend(false);
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*tx}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    manager.BlockConnected(std::make_shared<const CBlock>(block), index);
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    SetInstantSend(true);
+    Fixture::RetryPending(manager);
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+}
+
+// During the pause the node does not leave out the transaction of a block, which is not in its mempool. The
+// notification of a block can arrive after the block was disconnected again: its transaction, back in the mempool by
+// then, is left out. What counts is whether the transaction is in the mempool.
+BOOST_FIXTURE_TEST_CASE(pause_leaves_out_the_transaction_of_a_disconnected_block, LockedMempoolSetup)
+{
+    AcceptLocked(MakeTx());
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    const auto tx{MakeTx()};
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*tx}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+
+    {
+        const PauseOn pause;
+        BOOST_CHECK(!Fixture::LeavesOut(manager, *tx));
+        BOOST_CHECK(LeftOut().empty());
+    }
+
+    BlockValidationState state;
+    BOOST_REQUIRE(m_node.chainman->ActiveChainstate().InvalidateBlock(state, index));
+    BOOST_REQUIRE(WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip()) == index->pprev);
+    BOOST_REQUIRE(pool.exists(tx->GetHash()));
+    // The late notification of the block, on the path a masternode signs on: the transaction is left out there
+    SyncNode();
+    const PauseOn pause;
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/true);
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(LeftOut() == std::vector<uint256>{tx->GetHash()});
+}
+
 // The minimum relay fee is asked of a transaction a lock waits for too, alone and in a package, also at a feerate
 // whose product with the size does not fit an amount. The product used to wrap around there, to a fee any
 // transaction pays.
@@ -1946,6 +2161,67 @@ BOOST_FIXTURE_TEST_CASE(special_transaction_that_arrived_meanwhile_is_handled_as
     BOOST_CHECK(!manager.IsLocked(special->GetHash()));
 }
 
+// A masternode holds back its share for the mempool's sake (here the pause: instantsendusage is more than half of its
+// mempool's limit) and records nothing of the signing: not the request id of an input, also once the quorum has locked
+// the input without it. The lock that the quorum signs without it reaches it from its peers, as it reaches every node:
+// locks are announced to masternode peers too (net_processing). When the node signs later it starts as with a
+// transaction it sees for the first time: the request id of the input shows that it got to its own share (there is no
+// quorum in this test).
+BOOST_FIXTURE_TEST_CASE(masternode_that_holds_back_its_share_records_nothing, LockedMempoolSetup)
+{
+    AcceptLocked(MakeTx());
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    {
+        // The pause is on
+        const PauseOn pause;
+        SyncNode();
+        Fixture::SetMasternode(manager, true);
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        BOOST_CHECK(LeftOut() == std::vector<uint256>{tx->GetHash()});
+        BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+        // The quorum locks the input without this node: the signature is stored and told, and nothing is recorded or
+        // built
+        Fixture::CoverInput(manager, *m_node.llmq_ctx->sigman, peerman, tx->vin[0].prevout, tx->GetHash());
+        Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+        BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+        BOOST_CHECK_EQUAL(Fixture::Size(manager, false), 0U);
+    }
+
+    // The pause is over: the node takes part, with the input's signature there already
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+}
+
+// A signature for an input brings the node's share for the lock only where the node would sign the transaction now: the
+// request id of an input is that of every transaction that spends it, and signing may have paused since the node gave
+// its share for the input. Here the node took part, then the pause began: the input's signature finds the
+// transaction left out (the test's hook on what is left out shows that the question was asked, and its answer). The
+// control: without the pause nothing is left out.
+BOOST_FIXTURE_TEST_CASE(input_signature_asks_whether_the_node_signs_the_transaction_now, LockedMempoolSetup)
+{
+    AcceptLocked(MakeTx());
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    Fixture::CoverInput(manager, *m_node.llmq_ctx->sigman, peerman, tx->vin[0].prevout, tx->GetHash());
+    Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+    BOOST_CHECK(LeftOut().empty());
+
+    {
+        const PauseOn pause;
+        Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+    }
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(LeftOut() == std::vector<uint256>{tx->GetHash()});
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 // The same chain, with the height from which locked transactions are kept still ahead. The suite above runs with
@@ -2033,6 +2309,46 @@ BOOST_FIXTURE_TEST_CASE(nothing_is_kept_before_the_height, LateLockedMempoolSetu
     // The rules are not taken back when the tip falls below the height again
     manager.SetTipHeight(KEEP_HEIGHT - 5);
     BOOST_CHECK(manager.KeepsLockedTxs());
+}
+
+// Before the height the node asks nothing of a transaction in its mempool (it pins nothing there then either), and it
+// never asks a special transaction, also during the pause. The control: an ordinary transaction like the first one is
+// left out during the pause once the rules hold.
+BOOST_FIXTURE_TEST_CASE(nothing_is_asked_before_the_height_nor_of_a_special_transaction, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto early{MakeTx()};
+    BOOST_REQUIRE(Accepts(early));
+    {
+        const PauseOn pause;
+        BOOST_CHECK(!Fixture::LeavesOut(manager, *early));
+    }
+
+    MineTo(KEEP_HEIGHT - 1);
+    BOOST_REQUIRE(manager.KeepsLockedTxs());
+    AcceptLocked(MakeTx());
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    CMutableTransaction mtx{*MakeTx()};
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_ASSET_LOCK;
+    mtx.vExtraPayload = {0x01};
+    const auto special{MakeTransactionRef(mtx)};
+    BOOST_REQUIRE(special->HasExtraPayloadField());
+    {
+        // Put there directly: what makes one valid is of no interest here
+        TestMemPoolEntryHelper entry;
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special));
+    }
+    const auto ordinary{MakeTx()};
+    BOOST_REQUIRE(Accepts(ordinary));
+
+    const PauseOn pause;
+    BOOST_CHECK(!Fixture::LeavesOut(manager, *special));
+    BOOST_CHECK(LeftOut().empty());
+    BOOST_CHECK(Fixture::LeavesOut(manager, *ordinary));
+    BOOST_CHECK(LeftOut() == std::vector<uint256>{ordinary->GetHash()});
 }
 
 // The node names its tip to the lock manager right after it connects a block, not in the same step. Until it does the

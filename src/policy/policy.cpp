@@ -181,6 +181,12 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
     return true;
 }
 
+bool IsLockSigningPaused(uint64_t pinned_usage, int64_t max_mempool_mb)
+{
+    const int64_t limit_mb{std::clamp<int64_t>(max_mempool_mb, 0, DEFAULT_MAX_MEMPOOL_SIZE)};
+    return pinned_usage > static_cast<uint64_t>(limit_mb) * 1000000 / 2;
+}
+
 std::optional<CAmount> GetFeeNoOverflow(CAmount fee_per_k, int64_t size)
 {
     if (fee_per_k <= 0 || size <= 0) return 0;

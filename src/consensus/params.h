@@ -346,12 +346,11 @@ struct Params {
      *  because the activation arguments land here. Unset everywhere else. */
     std::optional<int> nDfcnScaleMixingHeightOverride{};
     /** The height from which a node keeps InstantSend-locked transactions, and their locks, when its mempool makes
-     *  room or the transaction grows old there, and takes in a transaction a quorum has committed to below its
-     *  mempool's minimum feerate (CInstantSendManager::KeepsLockedTxs). Nothing limits the memory the kept
-     *  transactions take until masternodes hold back their signing while such transactions fill their mempools,
-     *  which is a change of its own: no public network gets a height here before its release has that change.
-     *  The rule holds for the block after the tip: from the first tip at this
-     *  height minus one. A running node does not take it back when its chain falls below the height again; one that
+     *  room or the transaction grows old there, takes in a transaction a quorum has committed to below its mempool's
+     *  minimum feerate, and, as a masternode, limits which ordinary transactions in its mempool it signs locks for
+     *  while the transactions it pins for locks (instantsendusage) fill it (CInstantSendManager::KeepsLockedTxs). The
+     *  rule holds for the block after the tip: from the first tip at this height minus one. A running node does not
+     *  take it back when its chain falls below the height again; one that
      *  starts with its tip below it starts without the rule. Not consensus: the nodes' policy, height-keyed so that the
      *  nodes of a release change it together (a node that keeps a lock refuses a block that conflicts with it, one
      *  that dropped the lock does not). Unset, an unreachable height, changes nothing; regtest sets 0
