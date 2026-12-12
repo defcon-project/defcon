@@ -24,6 +24,10 @@
 
 #include <cxxtimer.hpp>
 
+#include <algorithm>
+#include <map>
+#include <set>
+
 namespace llmq
 {
 namespace {
@@ -775,6 +779,130 @@ bool CSigSharesManager::CollectPendingSigSharesToVerify(
     return true;
 }
 
+std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
+    const std::unordered_map<NodeId, std::vector<CSigShare>>& sig_shares_by_node,
+    const std::function<bool(const CSigShare&)>& skip,
+    const std::function<CBLSPublicKey(const CSigShare&)>& pub_key_share, std::set<NodeId>& bad_sources,
+    size_t& verify_count)
+{
+    // It's ok to perform insecure batched verification here as we verify against the quorum public key shares,
+    // which are not craftable by individual entities, making the rogue public key attack impossible.
+    CBLSBatchVerifier<NodeId, SigShareKey> batchVerifier(false, true);
+
+    // The shares that are not skipped, each as its node sent it, and how many times each came. They are counted before
+    // any node is dropped below, so whether a share came more than once does not depend on which nodes are dropped.
+    std::map<SigShareKey, size_t> times;
+    std::vector<std::pair<NodeId, std::vector<const CSigShare*>>> considered;
+    for (const auto& [nodeId, v] : sig_shares_by_node) {
+        auto& kept{considered.emplace_back(nodeId, std::vector<const CSigShare*>{}).second};
+        for (const auto& sigShare : v) {
+            if (skip(sigShare)) continue;
+            kept.push_back(&sigShare);
+            ++times[sigShare.GetKey()];
+        }
+    }
+
+    // only the shares that go into the verification are processed after it, each one as its node sent it
+    std::unordered_map<NodeId, std::vector<CSigShare>> verified;
+    for (const auto& [nodeId, kept] : considered) {
+        auto& pushed = verified[nodeId];
+        for (const CSigShare* sigShare : kept) {
+            // we didn't check this earlier because we use a lazy BLS signature and tried to avoid doing the expensive
+            // deserialization in the message thread
+            if (!sigShare->sigShare.Get().IsValid()) {
+                // a bad source: none of its shares in this batch are verified or processed, and the node is banned
+                pushed.clear();
+                batchVerifier.badSources.emplace(nodeId);
+                // don't process any additional shares from this node
+                break;
+            }
+            pushed.emplace_back(*sigShare);
+        }
+    }
+
+    // The batch checks a sum, which has to count each share once: copies of a share in it would weigh that share more
+    // than the others, and different wrong signatures for it could make up for each other. A share that came more than
+    // once (from different nodes, or twice from one; counted above) is therefore verified on its own instead, once for
+    // each different signature it came with, and a node that sent a wrong one is a bad source. This is all done before
+    // anything goes into the batch, so no share of a node found bad here is in it.
+    std::map<SigShareKey, std::vector<std::pair<NodeId, const CSigShare*>>> copies;
+    for (const auto& [nodeId, pushed] : verified) {
+        for (const auto& sigShare : pushed) {
+            copies[sigShare.GetKey()].emplace_back(nodeId, &sigShare);
+        }
+    }
+    for (const auto& [key, senders] : copies) {
+        if (times.at(key) < 2) continue;
+        std::vector<std::pair<CBLSSignature, bool>> checked;
+        for (const auto& [nodeId, sigShare] : senders) {
+            const CBLSSignature sig{sigShare->sigShare.Get()};
+            auto it{std::find_if(checked.begin(), checked.end(), [&](const auto& c) { return c.first == sig; })};
+            if (it == checked.end()) {
+                verify_count++;
+                it = checked.emplace(checked.end(), sig, sig.VerifyInsecure(pub_key_share(*sigShare), sigShare->GetSignHash()));
+            }
+            if (!it->second) batchVerifier.badSources.emplace(nodeId);
+        }
+    }
+
+    // The batch verifier keeps one copy of a message, the one pushed first, under every source that pushed it. So when
+    // the copies of a share went into the batch, a wrong copy pushed first made the batch of every node that sent the
+    // share fail, and that node's shares were then verified one by one. A node that sent a share of which a copy came
+    // from a node found bad above (by a wrong copy, or dropped for a share that does not decode) has its other shares
+    // verified one by one, whichever copy came first: two of its wrong shares cannot make up for each other then.
+    std::set<SigShareKey> copied_from_bad;
+    for (const auto& [nodeId, kept] : considered) {
+        if (!batchVerifier.badSources.count(nodeId)) continue;
+        for (const CSigShare* sigShare : kept) {
+            if (times.at(sigShare->GetKey()) > 1) copied_from_bad.emplace(sigShare->GetKey());
+        }
+    }
+    std::set<NodeId> one_by_one;
+    for (const auto& [nodeId, kept] : considered) {
+        for (const CSigShare* sigShare : kept) {
+            if (copied_from_bad.count(sigShare->GetKey())) one_by_one.emplace(nodeId);
+        }
+    }
+
+    // The rest, each a share that came once, goes into the batch. Had the shares of a node found bad above gone into it,
+    // a wrong one among them would have made it fail, and the batch then verifies each node's shares on their own. So,
+    // once a node is found bad, the rest is verified node by node at once: wrong shares of different nodes are not
+    // summed then, and cannot make up for each other. On the same shares, this can take more checks than one batch for
+    // all, which takes one sum when none of its shares is wrong (as when the only node found bad was dropped for a
+    // share that does not decode, and sent nothing wrong before it): here it takes a sum for each node, and a check for
+    // each share of a node verified one by one. The batch's own fallback, when every node in it fails, takes a sum for
+    // all, one for each node and a check for each share; the caller collects at most 32 shares for a batch.
+    const bool node_by_node{!batchVerifier.badSources.empty()};
+    for (const auto& [nodeId, pushed] : verified) {
+        if (batchVerifier.badSources.count(nodeId)) continue;
+        const bool share_by_share{one_by_one.count(nodeId) > 0};
+        for (const auto& sigShare : pushed) {
+            if (times.at(sigShare.GetKey()) > 1) continue;
+            verify_count++;
+            batchVerifier.PushMessage(nodeId, sigShare.GetKey(), sigShare.GetSignHash(), sigShare.sigShare.Get(),
+                                      pub_key_share(sigShare));
+            if (share_by_share) {
+                batchVerifier.Verify();
+                batchVerifier.ClearMessages();
+                // none of a bad source's shares are processed, so the rest of them need no check
+                if (batchVerifier.badSources.count(nodeId)) break;
+            }
+        }
+        if (node_by_node) {
+            batchVerifier.Verify();
+            batchVerifier.ClearMessages();
+        }
+    }
+
+    batchVerifier.Verify();
+
+    for (const auto& nodeId : batchVerifier.badSources) {
+        verified.erase(nodeId);
+        bad_sources.emplace(nodeId);
+    }
+    return verified;
+}
+
 bool CSigSharesManager::ProcessPendingSigShares(PeerManager& peerman, const CConnman& connman)
 {
     std::unordered_map<NodeId, std::vector<CSigShare>> sigSharesByNodes;
@@ -786,57 +914,38 @@ bool CSigSharesManager::ProcessPendingSigShares(PeerManager& peerman, const CCon
         return false;
     }
 
-    // It's ok to perform insecure batched verification here as we verify against the quorum public key shares,
-    // which are not craftable by individual entities, making the rogue public key attack impossible
-    CBLSBatchVerifier<NodeId, SigShareKey> batchVerifier(false, true);
-
-    cxxtimer::Timer prepareTimer(true);
+    cxxtimer::Timer verifyTimer(true);
     size_t verifyCount = 0;
-    for (const auto& [nodeId, v] : sigSharesByNodes) {
-        for (const auto& sigShare : v) {
-            if (sigman.HasRecoveredSigForId(sigShare.getLlmqType(), sigShare.getId())) {
-                continue;
-            }
-
-            // we didn't check this earlier because we use a lazy BLS signature and tried to avoid doing the expensive
-            // deserialization in the message thread
-            if (!sigShare.sigShare.Get().IsValid()) {
-                BanNode(nodeId, peerman);
-                // don't process any additional shares from this node
-                break;
-            }
-
+    std::set<NodeId> badSources;
+    const auto verified = VerifySigShareBatch(
+        sigSharesByNodes,
+        [&](const CSigShare& sigShare) { return sigman.HasRecoveredSigForId(sigShare.getLlmqType(), sigShare.getId()); },
+        [&](const CSigShare& sigShare) {
             auto quorum = quorums.at(std::make_pair(sigShare.getLlmqType(), sigShare.getQuorumHash()));
             auto pubKeyShare = quorum->GetPubKeyShare(sigShare.getQuorumMember());
 
             if (!pubKeyShare.IsValid()) {
                 // this should really not happen (we already ensured we have the quorum vvec,
                 // so we should also be able to create all pubkey shares)
-                LogPrintf("CSigSharesManager::%s -- pubKeyShare is invalid, which should not be possible here\n", __func__);
+                LogPrintf("CSigSharesManager::ProcessPendingSigShares -- pubKeyShare is invalid, which should not be possible here\n");
                 assert(false);
             }
-
-            batchVerifier.PushMessage(nodeId, sigShare.GetKey(), sigShare.GetSignHash(), sigShare.sigShare.Get(), pubKeyShare);
-            verifyCount++;
-        }
-    }
-    prepareTimer.stop();
-
-    cxxtimer::Timer verifyTimer(true);
-    batchVerifier.Verify();
+            return pubKeyShare;
+        },
+        badSources, verifyCount);
     verifyTimer.stop();
 
-    LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- verified sig shares. count=%d, pt=%d, vt=%d, nodes=%d\n", __func__, verifyCount, prepareTimer.count(), verifyTimer.count(), sigSharesByNodes.size());
+    // the time covers the whole step: the shares decoded and put together, and verified
+    LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- verified sig shares. count=%d, time=%d, nodes=%d\n", __func__, verifyCount, verifyTimer.count(), sigSharesByNodes.size());
 
-    for (const auto& [nodeId, v] : sigSharesByNodes) {
-        if (batchVerifier.badSources.count(nodeId) != 0) {
-            LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- invalid sig shares from other node, banning peer=%d\n",
-                     __func__, nodeId);
-            // this will also cause re-requesting of the shares that were sent by this node
-            BanNode(nodeId, peerman);
-            continue;
-        }
+    for (const auto& nodeId : badSources) {
+        LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- invalid sig shares from other node, banning peer=%d\n",
+                 __func__, nodeId);
+        // this will also cause re-requesting of the shares that were sent by this node
+        BanNode(nodeId, peerman);
+    }
 
+    for (const auto& [nodeId, v] : verified) {
         ProcessPendingSigShares(v, quorums, peerman, connman);
     }
 
@@ -959,18 +1068,13 @@ void CSigSharesManager::TryRecoverSig(PeerManager& peerman, const CQuorumCPtr& q
 
     auto rs = std::make_shared<CRecoveredSig>(quorum->params.type, quorum->qc->quorumHash, id, msgHash, recoveredSig);
 
-    // There should actually be no need to verify the self-recovered signatures as it should always succeed. Let's
-    // however still verify it from time to time, so that we have a chance to catch bugs. We do only this sporadic
-    // verification because this is unbatched and thus slow verification that happens here.
-    if (((recoveredSigsCounter++) % 100) == 0) {
-        auto signHash = rs->buildSignHash();
-        bool valid = recoveredSig.VerifyInsecure(quorum->qc->quorumPublicKey, signHash);
-        if (!valid) {
-            // this should really not happen as we have verified all signature shares before
-            LogPrintf("CSigSharesManager::%s -- own recovered signature is invalid. id=%s, msgHash=%s\n", __func__,
-                      id.ToString(), msgHash.ToString());
-            return;
-        }
+    // The shares were verified before, so the recovered signature should always be valid. It is verified anyway, every
+    // time: an invalid one would be relayed, and the peers that receive it could drop this node. The verification is
+    // unbatched, but there is only one per recovered signature.
+    if (!recoveredSig.VerifyInsecure(quorum->qc->quorumPublicKey, rs->buildSignHash())) {
+        LogPrintf("CSigSharesManager::%s -- own recovered signature is invalid. id=%s, msgHash=%s\n", __func__,
+                  id.ToString(), msgHash.ToString());
+        return;
     }
 
     sigman.ProcessRecoveredSig(rs, peerman);
