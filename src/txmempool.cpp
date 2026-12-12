@@ -484,7 +484,8 @@ void CTxMemPoolEntry::UpdateAncestorState(int64_t modifySize, CAmount modifyFee,
 }
 
 CTxMemPool::CTxMemPool(CBlockPolicyEstimator* estimator, int check_ratio)
-    : m_check_ratio(check_ratio), minerPolicyEstimator(estimator)
+    : m_check_ratio(check_ratio), minerPolicyEstimator(estimator),
+      m_lock_fee_start_bytes(MEMPOOL_LOCK_FEE_START_BYTES), m_lock_fee_step_bytes(MEMPOOL_LOCK_FEE_STEP_BYTES)
 {
     _clear(); //lock free clear
 }
@@ -1836,6 +1837,20 @@ void CTxMemPool::PinCandidates()
     // Forgotten once all were looked at
     m_pin_candidates.clear();
     m_has_pin_candidates = false;
+}
+
+CFeeRate CTxMemPool::GetInstantSendMinFee() const
+{
+    AssertLockHeld(cs);
+    const uint64_t multiplier{GetLockFeeMultiplier(m_pinned_usage, m_lock_fee_start_bytes, m_lock_fee_step_bytes)};
+    return CFeeRate{GetLockFeePerK(::minRelayTxFee.GetFeePerK(), multiplier)};
+}
+
+void CTxMemPool::SetLockFeeSteps(uint64_t start_bytes, uint64_t step_bytes)
+{
+    LOCK(cs);
+    m_lock_fee_start_bytes = start_bytes;
+    m_lock_fee_step_bytes = step_bytes;
 }
 
 void CTxMemPool::ReviewInstantSendPins()

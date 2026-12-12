@@ -181,10 +181,24 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
     return true;
 }
 
+uint64_t GetLockFeeMultiplier(uint64_t pinned_usage, uint64_t start_bytes, uint64_t step_bytes)
+{
+    if (pinned_usage < start_bytes) return 1;
+    const uint64_t steps{step_bytes > 0 ? (pinned_usage - start_bytes) / step_bytes : MEMPOOL_LOCK_FEE_MAX_DOUBLINGS};
+    return uint64_t{1} << (1 + std::min(steps, MEMPOOL_LOCK_FEE_MAX_DOUBLINGS - 1));
+}
+
 bool IsLockSigningPaused(uint64_t pinned_usage, int64_t max_mempool_mb)
 {
     const int64_t limit_mb{std::clamp<int64_t>(max_mempool_mb, 0, DEFAULT_MAX_MEMPOOL_SIZE)};
     return pinned_usage > static_cast<uint64_t>(limit_mb) * 1000000 / 2;
+}
+
+CAmount GetLockFeePerK(CAmount min_relay_fee_per_k, uint64_t multiplier)
+{
+    if (min_relay_fee_per_k <= 0 || multiplier == 0) return 0;
+    if (multiplier > static_cast<uint64_t>(MAX_MONEY) || min_relay_fee_per_k > MAX_MONEY / static_cast<CAmount>(multiplier)) return MAX_MONEY;
+    return min_relay_fee_per_k * static_cast<CAmount>(multiplier);
 }
 
 std::optional<CAmount> GetFeeNoOverflow(CAmount fee_per_k, int64_t size)
@@ -200,6 +214,28 @@ std::optional<CAmount> GetFeeNoOverflow(CAmount fee_per_k, int64_t size)
     if (part > max - whole) return std::nullopt;
     const CAmount fee{whole + part};
     return fee == 0 ? CAmount{1} : fee;
+}
+
+bool PaysFeePerK(CAmount fee, int64_t vsize, CAmount fee_per_k)
+{
+    if (vsize <= 0) return false;
+    if (fee_per_k <= 0) return fee >= 0;
+    // The question is fee * 1000 >= fee_per_k * vsize. With fee_per_k = 1000 * q + p and
+    // vsize = 1000 * a + b it reads fee >= q * vsize + p * a + ceil(p * b / 1000), and a sum that
+    // would not fit is more than any fee.
+    constexpr CAmount max{std::numeric_limits<CAmount>::max()};
+    const CAmount q{fee_per_k / 1000};
+    const CAmount p{fee_per_k % 1000};
+    const CAmount a{vsize / 1000};
+    const CAmount b{vsize % 1000};
+    if (q > max / vsize) return false;
+    CAmount needed{q * vsize};
+    if (p > 0 && a > (max - needed) / p) return false;
+    needed += p * a;
+    const CAmount tail{(p * b + 999) / 1000};
+    if (tail > max - needed) return false;
+    needed += tail;
+    return fee >= needed;
 }
 
 int64_t GetVirtualTransactionSize(int64_t nSize, int64_t nSigOp, unsigned int bytes_per_sigop)
