@@ -12,6 +12,10 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <set>
+#include <unordered_map>
+#include <vector>
+
 using namespace llmq;
 
 namespace {
@@ -33,6 +37,50 @@ CSigShare MakeSigShare(uint32_t nonce, Consensus::LLMQType llmq_type = Consensus
     CSigShare sig_share{llmq_type, GetTestQuorumHash(1), GetTestQuorumHash(2), GetTestQuorumHash(nonce), 1, CBLSLazySignature{}};
     sig_share.UpdateKey();
     return sig_share;
+}
+
+// The share of quorum member 1 for the session of MakeSigShare(nonce), signed with sk
+CSigShare MakeSignedSigShare(uint32_t nonce, const CBLSSecretKey& sk)
+{
+    CSigShare sig_share{MakeSigShare(nonce)};
+    const bool legacy{bls::bls_legacy_scheme.load()};
+    sig_share.sigShare.Set(sk.Sign(sig_share.GetSignHash(), legacy), legacy);
+    return sig_share;
+}
+
+bool SkipNone(const CSigShare&) { return false; }
+
+// one and minus one among the secret keys (minus one is the order of the group, less one)
+const CBLSSecretKey& SecretOne()
+{
+    static const CBLSSecretKey one{ParseHex("0000000000000000000000000000000000000000000000000000000000000001")};
+    return one;
+}
+const CBLSSecretKey& SecretMinusOne()
+{
+    static const CBLSSecretKey minus_one{ParseHex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000")};
+    return minus_one;
+}
+
+// The share with its signature moved by `times` times the signature of one on another share's sign hash: a wrong
+// signature, which one moved the other way makes up for in a sum
+CSigShare Moved(CSigShare sig_share, const uint256& other_hash, int times)
+{
+    const bool legacy{bls::bls_legacy_scheme.load()};
+    CBLSSignature sig{sig_share.sigShare.Get()};
+    const CBLSSecretKey& unit{times > 0 ? SecretOne() : SecretMinusOne()};
+    for (int i = 0; i < (times > 0 ? times : -times); ++i) {
+        sig.AggregateInsecure(unit.Sign(other_hash, legacy));
+    }
+    sig_share.sigShare.Set(sig, legacy);
+    return sig_share;
+}
+
+CBLSSignature Sum(const std::vector<CSigShare>& sig_shares)
+{
+    CBLSSignature sum{sig_shares.at(0).sigShare.Get()};
+    for (size_t i = 1; i < sig_shares.size(); ++i) sum.AggregateInsecure(sig_shares[i].sigShare.Get());
+    return sum;
 }
 
 } // namespace
@@ -297,6 +345,348 @@ BOOST_AUTO_TEST_CASE(sig_shares_inv_accepts_max_quorum_size)
         BOOST_CHECK_EQUAL(decoded.sessionId, original.sessionId);
         BOOST_CHECK(decoded.inv == original.inv);
         BOOST_CHECK(stream.empty());
+    }
+}
+
+// Two nodes send the same share (one session, one member) with different signatures in one batch: each signature is
+// verified as its node sent it. The node whose signature is wrong is a bad source, and the share processed is the other
+// node's, with the right signature. Every way round: either node sends the wrong one, and the map is filled in either
+// order (the order of its walk follows from that, and is not set).
+BOOST_AUTO_TEST_CASE(same_share_from_two_nodes_is_verified_for_each)
+{
+    CBLSSecretKey sk_member, sk_other;
+    sk_member.MakeNewKey();
+    sk_other.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare right{MakeSignedSigShare(3, sk_member)};
+    const CSigShare wrong{MakeSignedSigShare(3, sk_other)}; // it decodes, but it is not member 1's signature
+    BOOST_REQUIRE(right.GetKey() == wrong.GetKey());
+    BOOST_REQUIRE(wrong.sigShare.Get().IsValid());
+
+    for (const NodeId bad : {NodeId{1}, NodeId{2}}) {
+        for (const bool good_first : {true, false}) {
+            const NodeId good{bad == 1 ? 2 : 1};
+            std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+            if (good_first) {
+                by_node[good].push_back(right);
+                by_node[bad].push_back(wrong);
+            } else {
+                by_node[bad].push_back(wrong);
+                by_node[good].push_back(right);
+            }
+            std::set<NodeId> bad_sources;
+            size_t verify_count{0};
+            const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                                    bad_sources, verify_count)};
+            BOOST_CHECK_EQUAL(verify_count, 2U);
+            BOOST_CHECK(bad_sources == std::set<NodeId>{bad});
+            BOOST_REQUIRE_EQUAL(verified.size(), 1U);
+            BOOST_REQUIRE_EQUAL(verified.count(good), 1U);
+            BOOST_REQUIRE_EQUAL(verified.at(good).size(), 1U);
+            BOOST_CHECK(verified.at(good)[0].sigShare.Get() == right.sigShare.Get());
+        }
+    }
+}
+
+// Two nodes send the same share with two different wrong signatures that add up to twice the right one, the sum of two
+// right copies: the batch, which checks that sum only, would take both, and the first one processed would be stored.
+// A share that came more than once is verified on its own, once for each different signature: both nodes are bad
+// sources, and neither copy is processed.
+BOOST_AUTO_TEST_CASE(wrong_signatures_of_one_share_that_add_up_are_not_processed)
+{
+    CBLSSecretKey sk_member;
+    sk_member.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CBLSSecretKey& one{SecretOne()};
+    const CBLSSecretKey& minus_one{SecretMinusOne()};
+    BOOST_REQUIRE(one.IsValid() && minus_one.IsValid());
+    CBLSSecretKey sk_up{sk_member};
+    CBLSSecretKey sk_down{sk_member};
+    sk_up.AggregateInsecure(one);
+    sk_down.AggregateInsecure(minus_one);
+    const CSigShare up{MakeSignedSigShare(9, sk_up)};
+    const CSigShare down{MakeSignedSigShare(9, sk_down)};
+    const CSigShare right{MakeSignedSigShare(9, sk_member)};
+    BOOST_REQUIRE(up.GetKey() == down.GetKey());
+    BOOST_REQUIRE(!up.sigShare.Get().VerifyInsecure(pk_member, up.GetSignHash()));
+    BOOST_REQUIRE(!down.sigShare.Get().VerifyInsecure(pk_member, down.GetSignHash()));
+    CBLSSignature sum{up.sigShare.Get()};
+    sum.AggregateInsecure(down.sigShare.Get());
+    CBLSSignature twice{right.sigShare.Get()};
+    twice.AggregateInsecure(right.sigShare.Get());
+    BOOST_REQUIRE(sum == twice);
+
+    std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+    by_node[1].push_back(up);
+    by_node[2].push_back(down);
+    std::set<NodeId> bad_sources;
+    size_t verify_count{0};
+    const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                            bad_sources, verify_count)};
+    BOOST_CHECK_EQUAL(verify_count, 2U);
+    BOOST_CHECK(bad_sources == (std::set<NodeId>{1, 2}));
+    BOOST_CHECK(verified.empty());
+}
+
+// A share that is left out of the verification, because its request has a recovered signature already, is not
+// processed either: the recovered signature may be gone by the time the shares are processed. Its wrong signature does
+// not make the node a bad source, and the node's other share is processed.
+BOOST_AUTO_TEST_CASE(share_left_out_of_the_verification_is_not_processed)
+{
+    CBLSSecretKey sk_member, sk_other;
+    sk_member.MakeNewKey();
+    sk_other.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare skipped{MakeSignedSigShare(4, sk_other)};
+    const CSigShare kept{MakeSignedSigShare(5, sk_member)};
+
+    std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+    by_node[1].push_back(skipped);
+    by_node[1].push_back(kept);
+    std::set<NodeId> bad_sources;
+    size_t verify_count{0};
+    const auto verified{VerifySigShareBatch(
+        by_node, [&](const CSigShare& sig_share) { return sig_share.GetKey() == skipped.GetKey(); },
+        [&](const CSigShare&) { return pk_member; }, bad_sources, verify_count)};
+    BOOST_CHECK_EQUAL(verify_count, 1U);
+    BOOST_CHECK(bad_sources.empty());
+    BOOST_REQUIRE_EQUAL(verified.count(1), 1U);
+    BOOST_REQUIRE_EQUAL(verified.at(1).size(), 1U);
+    BOOST_CHECK(verified.at(1)[0].GetKey() == kept.GetKey());
+}
+
+// A share that does not decode makes its node a bad source: none of its shares are processed, the one before it
+// included, while the share of another node is.
+BOOST_AUTO_TEST_CASE(undecodable_share_drops_its_node_from_the_batch)
+{
+    CBLSSecretKey sk_member;
+    sk_member.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare before{MakeSignedSigShare(6, sk_member)};
+    CSigShare undecodable{MakeSigShare(7)};
+    CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+    const std::vector<uint8_t> junk(CBLSSignature::SerSize, 0xff);
+    stream.write(MakeByteSpan(junk));
+    stream >> undecodable.sigShare;
+    BOOST_REQUIRE(!undecodable.sigShare.Get().IsValid());
+    const CSigShare other{MakeSignedSigShare(8, sk_member)};
+
+    std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+    by_node[1].push_back(before);
+    by_node[1].push_back(undecodable);
+    by_node[2].push_back(other);
+    std::set<NodeId> bad_sources;
+    size_t verify_count{0};
+    const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                            bad_sources, verify_count)};
+    BOOST_CHECK_EQUAL(verify_count, 1U);
+    BOOST_CHECK(bad_sources == std::set<NodeId>{1});
+    BOOST_REQUIRE_EQUAL(verified.size(), 1U);
+    BOOST_REQUIRE_EQUAL(verified.count(2), 1U);
+    BOOST_REQUIRE_EQUAL(verified.at(2).size(), 1U);
+    BOOST_CHECK(verified.at(2)[0].GetKey() == other.GetKey());
+}
+
+// Two nodes send the same wrong signature for one share, and one of them a second share whose wrong signature makes
+// up for both copies in a sum: counted twice, the copies would take the batch, and the wrong share would be stored. A
+// share that came more than once is verified on its own, once for its signature, before anything goes into the batch:
+// both nodes are bad sources, and nothing is processed.
+BOOST_AUTO_TEST_CASE(copies_of_a_share_do_not_weigh_more_in_the_batch)
+{
+    CBLSSecretKey sk_member;
+    sk_member.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare a_right{MakeSignedSigShare(10, sk_member)};
+    const CSigShare c_right{MakeSignedSigShare(11, sk_member)};
+    const CSigShare a_wrong{Moved(a_right, a_right.GetSignHash(), 1)};
+    const CSigShare c_wrong{Moved(c_right, a_right.GetSignHash(), -2)};
+    BOOST_REQUIRE(!a_wrong.sigShare.Get().VerifyInsecure(pk_member, a_wrong.GetSignHash()));
+    BOOST_REQUIRE(!c_wrong.sigShare.Get().VerifyInsecure(pk_member, c_wrong.GetSignHash()));
+    BOOST_REQUIRE(Sum({a_wrong, a_wrong, c_wrong}) == Sum({a_right, a_right, c_right}));
+
+    std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+    by_node[1].push_back(a_wrong);
+    by_node[1].push_back(c_wrong);
+    by_node[2].push_back(a_wrong);
+    std::set<NodeId> bad_sources;
+    size_t verify_count{0};
+    const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                            bad_sources, verify_count)};
+    BOOST_CHECK_EQUAL(verify_count, 1U);
+    BOOST_CHECK(bad_sources == (std::set<NodeId>{1, 2}));
+    BOOST_CHECK(verified.empty());
+}
+
+// A node sends a share whose wrong signature another node's wrong share makes up for in a sum, and, after it, a wrong
+// signature for a share that a third node sends right. That node is a bad source before anything goes into the batch,
+// so its first share is not in the batch either: the other node's wrong share is verified alone there and fails. Only
+// the third node's share is processed.
+BOOST_AUTO_TEST_CASE(share_of_a_bad_source_is_not_left_in_the_batch)
+{
+    CBLSSecretKey sk_member, sk_other;
+    sk_member.MakeNewKey();
+    sk_other.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare a_right{MakeSignedSigShare(12, sk_member)};
+    const CSigShare c_right{MakeSignedSigShare(13, sk_member)};
+    const CSigShare a_wrong{Moved(a_right, a_right.GetSignHash(), 1)};
+    const CSigShare c_wrong{Moved(c_right, a_right.GetSignHash(), -1)};
+    BOOST_REQUIRE(Sum({a_wrong, c_wrong}) == Sum({a_right, c_right}));
+    const CSigShare b_right{MakeSignedSigShare(14, sk_member)};
+    const CSigShare b_wrong{MakeSignedSigShare(14, sk_other)};
+
+    std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+    by_node[1].push_back(a_wrong);
+    by_node[1].push_back(b_wrong);
+    by_node[2].push_back(c_wrong);
+    by_node[3].push_back(b_right);
+    std::set<NodeId> bad_sources;
+    size_t verify_count{0};
+    const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                            bad_sources, verify_count)};
+    BOOST_CHECK_EQUAL(verify_count, 3U);
+    BOOST_CHECK(bad_sources == (std::set<NodeId>{1, 2}));
+    BOOST_REQUIRE_EQUAL(verified.size(), 1U);
+    BOOST_REQUIRE_EQUAL(verified.count(3), 1U);
+    BOOST_REQUIRE_EQUAL(verified.at(3).size(), 1U);
+    BOOST_CHECK(verified.at(3)[0].sigShare.Get() == b_right.sigShare.Get());
+}
+
+// Two nodes each send a share with a wrong signature, the two making up for each other in a sum, and two other nodes
+// send the same wrong signature for a third share. The copies are found wrong on their own, and their nodes are bad
+// sources. Without them the two wrong shares would add up right in the batch; a batch with them would fail and verify
+// each node's shares on its own. So, once a node is found bad, the rest is verified node by node: the two nodes are bad
+// sources too, and only a fifth node's right share is processed.
+BOOST_AUTO_TEST_CASE(wrong_shares_of_two_nodes_that_add_up_fail_once_another_node_is_bad)
+{
+    CBLSSecretKey sk_member, sk_other;
+    sk_member.MakeNewKey();
+    sk_other.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare a_right{MakeSignedSigShare(15, sk_member)};
+    const CSigShare c_right{MakeSignedSigShare(16, sk_member)};
+    const CSigShare a_wrong{Moved(a_right, a_right.GetSignHash(), 1)};
+    const CSigShare c_wrong{Moved(c_right, a_right.GetSignHash(), -1)};
+    BOOST_REQUIRE(!a_wrong.sigShare.Get().VerifyInsecure(pk_member, a_wrong.GetSignHash()));
+    BOOST_REQUIRE(!c_wrong.sigShare.Get().VerifyInsecure(pk_member, c_wrong.GetSignHash()));
+    BOOST_REQUIRE(Sum({a_wrong, c_wrong}) == Sum({a_right, c_right}));
+    const CSigShare b_wrong{MakeSignedSigShare(17, sk_other)};
+    const CSigShare d_right{MakeSignedSigShare(18, sk_member)};
+
+    std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+    by_node[1].push_back(a_wrong);
+    by_node[2].push_back(c_wrong);
+    by_node[3].push_back(b_wrong);
+    by_node[4].push_back(b_wrong);
+    by_node[5].push_back(d_right);
+    std::set<NodeId> bad_sources;
+    size_t verify_count{0};
+    const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                            bad_sources, verify_count)};
+    BOOST_CHECK_EQUAL(verify_count, 4U);
+    BOOST_CHECK(bad_sources == (std::set<NodeId>{1, 2, 3, 4}));
+    BOOST_REQUIRE_EQUAL(verified.size(), 1U);
+    BOOST_REQUIRE_EQUAL(verified.count(5), 1U);
+    BOOST_REQUIRE_EQUAL(verified.at(5).size(), 1U);
+    BOOST_CHECK(verified.at(5)[0].sigShare.Get() == d_right.sigShare.Get());
+}
+
+// A node sends a share and one that does not decode, in either order: the node is dropped. Another node sends the same
+// share with a wrong signature, and a second share whose wrong signature makes up for it in a sum. The share came
+// twice, also with the dropped node's copy counted (sent after the share that does not decode, too), so the other
+// node's copy is verified on its own and fails: that node is a bad source too, and nothing is processed. Counted without
+// the dropped node's copy, the two wrong shares would add up right in that node's own batch.
+BOOST_AUTO_TEST_CASE(share_of_a_dropped_node_counts_as_a_copy)
+{
+    CBLSSecretKey sk_member;
+    sk_member.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare a_right{MakeSignedSigShare(19, sk_member)};
+    const CSigShare c_right{MakeSignedSigShare(20, sk_member)};
+    const CSigShare a_wrong{Moved(a_right, a_right.GetSignHash(), 1)};
+    const CSigShare c_wrong{Moved(c_right, a_right.GetSignHash(), -1)};
+    BOOST_REQUIRE(Sum({a_wrong, c_wrong}) == Sum({a_right, c_right}));
+    CSigShare undecodable{MakeSigShare(21)};
+    CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+    const std::vector<uint8_t> junk(CBLSSignature::SerSize, 0xff);
+    stream.write(MakeByteSpan(junk));
+    stream >> undecodable.sigShare;
+    BOOST_REQUIRE(!undecodable.sigShare.Get().IsValid());
+
+    for (const bool undecodable_first : {false, true}) {
+        std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+        if (undecodable_first) by_node[1].push_back(undecodable);
+        by_node[1].push_back(a_right);
+        if (!undecodable_first) by_node[1].push_back(undecodable);
+        by_node[2].push_back(a_wrong);
+        by_node[2].push_back(c_wrong);
+        std::set<NodeId> bad_sources;
+        size_t verify_count{0};
+        const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                                bad_sources, verify_count)};
+        BOOST_CHECK_EQUAL(verify_count, 1U);
+        BOOST_CHECK(bad_sources == (std::set<NodeId>{1, 2}));
+        BOOST_CHECK(verified.empty());
+    }
+}
+
+// A node sends a share with a wrong signature, and another node sends it right, with two more shares whose wrong
+// signatures make up for each other in a sum; a third node sends a share right. The first node is found bad before the
+// batch, by its copy, or by a share that does not decode after it (its copy is not verified then). Had the copies gone
+// into the batch, a wrong copy pushed first would have stood for the share under both nodes, and the second node's
+// batch would have failed with it. The second node's other shares are verified one by one instead, whichever copy came
+// first, and fail: both nodes are bad sources, and only the third node's share is processed. Verified in one batch of
+// that node, its two wrong shares would add up right. Every way round: the map is filled in either order.
+BOOST_AUTO_TEST_CASE(right_copy_does_not_let_wrong_shares_of_its_node_add_up)
+{
+    CBLSSecretKey sk_member, sk_other;
+    sk_member.MakeNewKey();
+    sk_other.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare k_right{MakeSignedSigShare(22, sk_member)};
+    const CSigShare k_wrong{MakeSignedSigShare(22, sk_other)};
+    const CSigShare x_right{MakeSignedSigShare(23, sk_member)};
+    const CSigShare y_right{MakeSignedSigShare(24, sk_member)};
+    const CSigShare x_wrong{Moved(x_right, x_right.GetSignHash(), 1)};
+    const CSigShare y_wrong{Moved(y_right, x_right.GetSignHash(), -1)};
+    BOOST_REQUIRE(x_wrong.GetSignHash() != y_wrong.GetSignHash());
+    BOOST_REQUIRE(!x_wrong.sigShare.Get().VerifyInsecure(pk_member, x_wrong.GetSignHash()));
+    BOOST_REQUIRE(!y_wrong.sigShare.Get().VerifyInsecure(pk_member, y_wrong.GetSignHash()));
+    BOOST_REQUIRE(Sum({x_wrong, y_wrong}) == Sum({x_right, y_right}));
+    const CSigShare d_right{MakeSignedSigShare(25, sk_member)};
+    CSigShare undecodable{MakeSigShare(26)};
+    CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+    const std::vector<uint8_t> junk(CBLSSignature::SerSize, 0xff);
+    stream.write(MakeByteSpan(junk));
+    stream >> undecodable.sigShare;
+    BOOST_REQUIRE(!undecodable.sigShare.Get().IsValid());
+
+    for (const bool dropped : {false, true}) {
+        for (const bool bad_first : {true, false}) {
+            std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+            const auto fill_bad{[&] {
+                by_node[1].push_back(k_wrong);
+                if (dropped) by_node[1].push_back(undecodable);
+            }};
+            if (bad_first) fill_bad();
+            by_node[2].push_back(k_right);
+            by_node[2].push_back(x_wrong);
+            by_node[2].push_back(y_wrong);
+            if (!bad_first) fill_bad();
+            by_node[3].push_back(d_right);
+            std::set<NodeId> bad_sources;
+            size_t verify_count{0};
+            const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                                    bad_sources, verify_count)};
+            // the copies (two signatures, or the second node's alone), the first of the second node's wrong shares,
+            // and the third node's share
+            BOOST_CHECK_EQUAL(verify_count, dropped ? 3U : 4U);
+            BOOST_CHECK(bad_sources == (std::set<NodeId>{1, 2}));
+            BOOST_REQUIRE_EQUAL(verified.size(), 1U);
+            BOOST_REQUIRE_EQUAL(verified.count(3), 1U);
+            BOOST_REQUIRE_EQUAL(verified.at(3).size(), 1U);
+            BOOST_CHECK(verified.at(3)[0].sigShare.Get() == d_right.sigShare.Get());
+        }
     }
 }
 

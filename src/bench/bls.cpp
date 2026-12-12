@@ -105,7 +105,8 @@ static void BLS_Verify_Normal(benchmark::Bench& bench)
     // Benchmark.
     size_t i = 0;
     bench.minEpochIterations(20).run([&] {
-        bool valid = sigs[i].VerifyInsecure(pubKeys[i], msgHashes[i]);
+        // the vectors are signed with the basic scheme, so they are verified with it too
+        bool valid = sigs[i].VerifyInsecure(pubKeys[i], msgHashes[i], /*specificLegacyScheme=*/false);
         if (valid && invalid[i]) {
             std::cout << "expected invalid but it is valid" << std::endl;
             assert(false);

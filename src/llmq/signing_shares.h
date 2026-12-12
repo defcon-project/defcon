@@ -17,9 +17,11 @@
 #include <uint256.h>
 
 #include <atomic>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -445,7 +447,6 @@ private:
     const CSporkManager& m_sporkman;
 
     int64_t lastCleanupTime{0};
-    std::atomic<uint32_t> recoveredSigsCounter{0};
 
 public:
     explicit CSigSharesManager(CSigningManager& _sigman, const CActiveMasternodeManager* const mn_activeman,
@@ -529,6 +530,23 @@ private:
     void SignPendingSigShares(const CConnman& connman, PeerManager& peerman);
     void WorkThreadMain(CConnman& connman, PeerManager& peerman);
 };
+
+/** Verifies in one batch the sig shares collected from each node, and returns the ones to process: of each node that
+ *  sent none that failed, the shares that were verified, each one as that node sent it. A share that came more than
+ *  once (counted over all the shares that are not skipped, those of a node dropped included) is verified on its own
+ *  instead, once for each different signature, before anything goes into the batch. A node that sent a share that
+ *  failed, or one that does not decode, is added to bad_sources, and none of its shares are returned; once a node is
+ *  found bad before the batch, the other nodes' shares are verified node by node instead of in one batch, and one by
+ *  one those of a node that sent a share of which a copy came from a node found bad. A share for which skip() is true
+ *  is neither verified nor returned. verify_count grows by the number of shares and signatures given to verify: one for
+ *  each share that goes into the batch (into a node's own batch, or on its own), and one for each different signature
+ *  of a share that came more than once; the verifications the batch repeats when it fails (node by node, then share by
+ *  share) are not counted, and neither are the shares of a node verified one by one that come after one that fails. */
+std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
+    const std::unordered_map<NodeId, std::vector<CSigShare>>& sig_shares_by_node,
+    const std::function<bool(const CSigShare&)>& skip,
+    const std::function<CBLSPublicKey(const CSigShare&)>& pub_key_share, std::set<NodeId>& bad_sources,
+    size_t& verify_count);
 } // namespace llmq
 
 #endif // BITCOIN_LLMQ_SIGNING_SHARES_H

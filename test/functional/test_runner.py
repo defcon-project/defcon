@@ -128,6 +128,7 @@ BASE_SCRIPTS = [
     'p2p_timeouts.py --v2transport',
     'p2p_llmq_signing_vectors.py --v1transport',
     'p2p_llmq_signing_vectors.py --v2transport',
+    'p2p_llmq_sigshare_invalid.py',
     'feature_llmq_dkg_invalid_share.py',
     'feature_bip68_sequence.py',
     'mempool_updatefromblock.py',

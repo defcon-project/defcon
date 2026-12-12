@@ -119,6 +119,7 @@
 45   p2p_instantsend_masternode_announce.py # an InstantSend lock is announced between two masternodes that asked each other for recovered signatures
 42   p2p_llmq_signing_vectors.py            # malformed LLMQ signing and DKG messages within the size cap are scored and the peer dropped; both transports
 41   mempool_accept.py                      # testmempoolaccept: each reason a lone transaction is refused for, amounts above MAX_MONEY among them
+40   p2p_llmq_sigshare_invalid.py           # a sig share whose signature does not decode: the peer is dropped with its whole batch, and the real share of that member still completes the signature
 40   rpc_fundrawtransaction.py              # fundrawtransaction: coin selection, change position, fees and its options
 40   tool_wallet.py                         # defcon-wallet: create, info, dump and createfromdump, salvage; both wallets
 40   feature_dsl_list_change.py             # the Sentinel tick speaks from the epoch base's list: a masternode registered or revoked mid-epoch (SF1-L)
