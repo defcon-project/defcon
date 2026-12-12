@@ -449,6 +449,10 @@ protected:
     CAmount m_total_fee GUARDED_BY(cs);       //!< sum of all mempool tx's fees (NOT modified fee)
     uint64_t cachedInnerUsage GUARDED_BY(cs); //!< sum of dynamic memory usage of all the map elements (NOT the maps themselves)
     uint64_t m_pinned_usage GUARDED_BY(cs){0}; //!< share of DynamicMemoryUsage() taken by the transactions pinned by an InstantSend lock
+    //! Usage of pinned transactions from which the feerate asked for a lock doubles, and every how many
+    //! more bytes it doubles again, see GetLockFeeMultiplier(). Only tests change them.
+    uint64_t m_lock_fee_start_bytes GUARDED_BY(cs);
+    uint64_t m_lock_fee_step_bytes GUARDED_BY(cs);
 
     mutable int64_t lastRollingFeeUpdate GUARDED_BY(cs);
     mutable bool blockSinceLastRollingFeeBump GUARDED_BY(cs);
@@ -797,6 +801,13 @@ public:
         AssertLockHeld(cs);
         return m_pinned_usage;
     }
+    /** The feerate an ordinary transaction in this mempool has to pay for a masternode to sign an InstantSend
+     *  lock for it, once the rules for locked transactions hold and while signing is not paused: the minimum
+     *  relay fee times GetLockFeeMultiplier() of the pinned transactions' usage. getmempoolinfo reports it as
+     *  it is, also during the pause. */
+    CFeeRate GetInstantSendMinFee() const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Set the steps of that feerate. Regtest only: tests scale them down. */
+    void SetLockFeeSteps(uint64_t start_bytes, uint64_t step_bytes) EXCLUSIVE_LOCKS_REQUIRED(!cs);
 
     /**
      * Calculate the ancestor and descendant count for the given transaction.

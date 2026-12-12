@@ -764,6 +764,8 @@ void SetupServerArgs(ArgsManager& argsman)
     argsman.AddArg("-acceptnonstdtxn", strprintf("Relay and mine \"non-standard\" transactions (%sdefault: %u)", "testnet/regtest only; ", !testnetChainParams->RequireStandard()), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
     argsman.AddArg("-dustrelayfee=<amt>", strprintf("Fee rate (in %s/kB) used to define dust, the value of an output such that it will cost more than its value in fees at this fee rate to spend it. (default: %s)", CURRENCY_UNIT, FormatMoney(DUST_RELAY_TX_FEE)), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
     argsman.AddArg("-incrementalrelayfee=<amt>", strprintf("Fee rate (in %s/kB) used to define cost of relay, used for mempool limiting and BIP 125 replacement. (default: %s)", CURRENCY_UNIT, FormatMoney(DEFAULT_INCREMENTAL_RELAY_FEE)), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::NODE_RELAY);
+    argsman.AddArg("-instantsendfeestart=<n>", strprintf("instantsendusage in bytes (the transactions the mempool pins for InstantSend locks) from which a masternode doubles the feerate it asks to sign a lock for a transaction in its mempool (regtest only; default: %u)", MEMPOOL_LOCK_FEE_START_BYTES), ArgsManager::ALLOW_ANY | ArgsManager::DISALLOW_NEGATION | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+    argsman.AddArg("-instantsendfeestep=<n>", strprintf("Further instantsendusage in bytes after which that feerate doubles again (regtest only; default: %u)", MEMPOOL_LOCK_FEE_STEP_BYTES), ArgsManager::ALLOW_ANY | ArgsManager::DISALLOW_NEGATION | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
     argsman.AddArg("-bytespersigop", strprintf("Equivalent bytes per sigop in transactions for relay and mining (default: %u)", DEFAULT_BYTES_PER_SIGOP), ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     argsman.AddArg("-datacarrier", strprintf("Relay and mine data carrier transactions (default: %u)", DEFAULT_ACCEPT_DATACARRIER), ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
     argsman.AddArg("-datacarriersize", strprintf("Maximum size of data in data carrier transactions we relay and mine (default: %u)", MAX_OP_RETURN_RELAY), ArgsManager::ALLOW_ANY, OptionsCategory::NODE_RELAY);
@@ -1269,6 +1271,19 @@ bool AppInitParameterInteraction(const ArgsManager& args)
     int64_t nMempoolSizeMin = args.GetArg("-limitdescendantsize", DEFAULT_DESCENDANT_SIZE_LIMIT) * 1000 * 40;
     if (nMempoolSizeMax < 0 || nMempoolSizeMax < nMempoolSizeMin)
         return InitError(strprintf(_("-maxmempool must be at least %d MB"), std::ceil(nMempoolSizeMin / 1000000.0)));
+    if (args.IsArgSet("-instantsendfeestart") || args.IsArgSet("-instantsendfeestep")) {
+        if (!chainparams.IsMockableChain()) {
+            return InitError(Untranslated("-instantsendfeestart and -instantsendfeestep are only supported on regtest"));
+        }
+        // Whole numbers only: a mistyped value must stop the node, not stand for another number
+        int64_t fee_start{0};
+        int64_t fee_step{1};
+        if ((args.IsArgSet("-instantsendfeestart") && !ParseInt64(args.GetArg("-instantsendfeestart", ""), &fee_start)) ||
+            (args.IsArgSet("-instantsendfeestep") && !ParseInt64(args.GetArg("-instantsendfeestep", ""), &fee_step)) ||
+            fee_start < 0 || fee_step <= 0) {
+            return InitError(Untranslated("-instantsendfeestart must be a whole number that is not negative and -instantsendfeestep one that is positive"));
+        }
+    }
     // incremental relay fee sets the minimum feerate increase necessary for BIP 125 replacement in the mempool
     // and the amount the mempool min fee increases above the feerate of txs evicted due to mempool limiting.
     if (args.IsArgSet("-incrementalrelayfee")) {
@@ -1861,6 +1876,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     for (bool fLoaded = false; !fLoaded && !ShutdownRequested();) {
         node.mempool = std::make_unique<CTxMemPool>(node.fee_estimator.get(), mempool_check_ratio);
+        if (args.IsArgSet("-instantsendfeestart") || args.IsArgSet("-instantsendfeestep")) {
+            // Checked in AppInitParameterInteraction: regtest only, not negative and positive
+            node.mempool->SetLockFeeSteps(args.GetArg("-instantsendfeestart", MEMPOOL_LOCK_FEE_START_BYTES),
+                                          args.GetArg("-instantsendfeestep", MEMPOOL_LOCK_FEE_STEP_BYTES));
+        }
 
         node.chainman = std::make_unique<ChainstateManager>();
         ChainstateManager& chainman = *node.chainman;

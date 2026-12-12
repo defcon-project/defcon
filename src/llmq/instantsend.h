@@ -392,10 +392,15 @@ private:
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests);
     /** Whether ProcessTx leaves the transaction out for what the transactions the mempool pins for locks take up there
      *  (instantsendusage): once the rules are in force, this node starts no signing of a lock for an ordinary
-     *  transaction in its mempool while signing is paused (IsLockSigningPaused); the quorum may still lock it without
-     *  this node. One that is not in the mempool is never left out. Nothing is recorded for what it leaves out, and
-     *  the end of the pause does not by itself offer it again; a retry that waits for it stays, and asks again. */
+     *  transaction in its mempool while signing is paused, nor while it pays less than the feerate asked (with its fee
+     *  delta); the quorum may still lock it without this node. One that is not in the mempool is never left out.
+     *  Leaving one out creates no signing state, and neither the end of the pause nor a fall of the feerate asked
+     *  does by itself offer it again; a retry that waits for it stays, and asks again. */
     [[nodiscard]] bool LeavesOutForMempool(const CTransaction& tx) const;
+
+    /** The feerate an ordinary transaction in the mempool has to pay for this node to sign a lock for it, or nullopt
+     *  while signing is paused (IsLockSigningPaused) */
+    [[nodiscard]] std::optional<CFeeRate> GetLockFeeFloor() const;
     bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
     bool CheckCanLock(const COutPoint& outpoint, bool printDebug, const uint256& txHash,
                       const Consensus::Params& params) const;

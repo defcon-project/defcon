@@ -52,6 +52,15 @@ static constexpr unsigned int MAX_STANDARD_SCRIPTSIG_SIZE{1650};
 static constexpr unsigned int DUST_RELAY_TX_FEE{3000};
 /** Default for -minrelaytxfee, minimum relay fee for transactions */
 static constexpr unsigned int DEFAULT_MIN_RELAY_TX_FEE{1000};
+/** Once the rules for locked transactions hold (the keep height), and while signing is not paused
+ *  (IsLockSigningPaused), a masternode signs a lock for an ordinary transaction in its mempool that pays
+ *  the minimum relay fee until the transactions its mempool pins for locks (instantsendusage: the entries it
+ *  currently marks to keep, which it does not evict) take up this many bytes of its memory... */
+static constexpr uint64_t MEMPOOL_LOCK_FEE_START_BYTES{24'000'000};
+/** ...then the feerate it asks doubles, and again every time they take up this many more... */
+static constexpr uint64_t MEMPOOL_LOCK_FEE_STEP_BYTES{24'000'000};
+/** ...up to this many times */
+static constexpr uint64_t MEMPOOL_LOCK_FEE_MAX_DOUBLINGS{10};
 /** Default for -limitancestorcount, max number of in-mempool ancestors */
 static constexpr unsigned int DEFAULT_ANCESTOR_LIMIT{25};
 /** Default for -limitancestorsize, maximum kilobytes of tx + all in-mempool ancestors */
@@ -123,11 +132,21 @@ static inline int64_t GetVirtualTransactionSize(const CTransaction& tx)
     return GetVirtualTransactionSize(tx, 0, 0);
 }
 
+/** The multiple of the minimum relay fee an ordinary transaction in its mempool has to pay for a masternode to
+ *  sign an InstantSend lock for it, once the rules for locked transactions hold and while signing is not
+ *  paused (IsLockSigningPaused), when the transactions the mempool pins for locks take up pinned_usage bytes
+ *  (instantsendusage): 1 below start_bytes, then doubling at start_bytes and every step_bytes after it, at
+ *  most MEMPOOL_LOCK_FEE_MAX_DOUBLINGS times; with a step_bytes of 0, the most from start_bytes on. */
+uint64_t GetLockFeeMultiplier(uint64_t pinned_usage, uint64_t start_bytes, uint64_t step_bytes);
+
 /** Whether a masternode starts no new signing of a lock for an ordinary transaction in its mempool: the
  *  transactions the mempool pins for locks (instantsendusage: the entries it currently marks to keep, which
  *  it does not evict to make room) take up more than half of the mempool limit. A limit above the default
  *  counts as the default: the other nodes have to hold these transactions too. */
 bool IsLockSigningPaused(uint64_t pinned_usage, int64_t max_mempool_mb);
+
+/** The feerate asked for a lock, per kB: the minimum relay feerate times the multiplier, at most MAX_MONEY. */
+CAmount GetLockFeePerK(CAmount min_relay_fee_per_k, uint64_t multiplier);
 
 /** The fee for size bytes at fee_per_k per kB, as CFeeRate::GetFee() gives it for a feerate that is not
  *  negative (rounded down, at least one unit for a feerate above zero), computed without the overflow of
@@ -135,5 +154,9 @@ bool IsLockSigningPaused(uint64_t pinned_usage, int64_t max_mempool_mb);
  *  does not fit, nor for a size above a thousandth of the largest amount, far beyond any transaction,
  *  where the computation would not. */
 std::optional<CAmount> GetFeeNoOverflow(CAmount fee_per_k, int64_t size);
+
+/** Whether a fee paid for vsize bytes amounts to at least fee_per_k per kB. Unlike a comparison of two
+ *  CFeeRate, this cannot overflow, whatever the fee and the feerate are. */
+bool PaysFeePerK(CAmount fee, int64_t vsize, CAmount fee_per_k);
 
 #endif // BITCOIN_POLICY_POLICY_H
