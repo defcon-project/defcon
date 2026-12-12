@@ -614,6 +614,26 @@ BOOST_AUTO_TEST_CASE(FeeNoOverflowTest)
     BOOST_CHECK(GetFeeNoOverflow(std::numeric_limits<CAmount>::max(), 1000));
 }
 
+BOOST_AUTO_TEST_CASE(LockSigningPauseTest)
+{
+    // Signing pauses once instantsendusage is more than half of the mempool limit: at exactly
+    // half it still goes on
+    BOOST_CHECK(!IsLockSigningPaused(0, 300));
+    BOOST_CHECK(!IsLockSigningPaused(149'999'999, 300));
+    BOOST_CHECK(!IsLockSigningPaused(150'000'000, 300));
+    BOOST_CHECK(IsLockSigningPaused(150'000'001, 300));
+    // A smaller limit lowers the threshold...
+    BOOST_CHECK(!IsLockSigningPaused(2'500'000, 5));
+    BOOST_CHECK(IsLockSigningPaused(2'500'001, 5));
+    // ... a larger one than the default does not raise it
+    BOOST_CHECK(!IsLockSigningPaused(150'000'000, 1000));
+    BOOST_CHECK(IsLockSigningPaused(150'000'001, 1000));
+    // A limit that makes no sense counts as none
+    BOOST_CHECK(IsLockSigningPaused(1, 0));
+    BOOST_CHECK(IsLockSigningPaused(1, -5));
+    BOOST_CHECK(!IsLockSigningPaused(0, -5));
+}
+
 BOOST_AUTO_TEST_CASE(MempoolAncestryTests)
 {
     size_t ancestors, descendants;

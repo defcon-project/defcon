@@ -264,7 +264,8 @@ private:
     CTxMemPool& mempool;
     const CMasternodeSync& m_mn_sync;
 
-    const bool m_is_masternode;
+    //! Set at construction; only a unit test of the signing path changes it
+    bool m_is_masternode;
 
     std::thread workThread;
     CThreadInterrupt workInterrupt;
@@ -342,6 +343,8 @@ private:
     std::function<void(const uint256&)> m_ask_peers_hook_for_test;
     /** For tests: called as the notice of an ordinary transaction's removal is taken up, before anything is decided */
     std::function<void()> m_removal_hook_for_test;
+    /** For tests: called with a transaction LeavesOutForMempool left out */
+    std::function<void(const uint256&)> m_left_out_hook_for_test;
 
 public:
     /** What ProcessInstantSendLock did with a lock */
@@ -387,6 +390,12 @@ private:
 
     void ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests);
+    /** Whether ProcessTx leaves the transaction out for what the transactions the mempool pins for locks take up there
+     *  (instantsendusage): once the rules are in force, this node starts no signing of a lock for an ordinary
+     *  transaction in its mempool while signing is paused (IsLockSigningPaused); the quorum may still lock it without
+     *  this node. One that is not in the mempool is never left out. Nothing is recorded for what it leaves out, and
+     *  the end of the pause does not by itself offer it again; a retry that waits for it stays, and asks again. */
+    [[nodiscard]] bool LeavesOutForMempool(const CTransaction& tx) const;
     bool CheckCanLock(const CTransaction& tx, bool printDebug, const Consensus::Params& params) const;
     bool CheckCanLock(const COutPoint& outpoint, bool printDebug, const uint256& txHash,
                       const Consensus::Params& params) const;
