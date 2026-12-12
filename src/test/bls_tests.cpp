@@ -606,6 +606,87 @@ BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_honest_tests)
     FuncVerifyContributionSharesHonest(false);
 }
 
+// An invalid operand (such as a DKG contribution share that decrypts to all zero
+// bytes) must make the worker's aggregate invalid instead of reaching the
+// validity assert of AggregateInsecure(), in one batch and across several, and a
+// contribution share that is not a valid key must be blamed alone.
+void FuncAggregateInvalidOperand(const bool legacy_scheme)
+{
+    bls::bls_legacy_scheme.store(legacy_scheme);
+
+    CBLSWorker worker;
+    worker.Start();
+
+    const uint256 hash = GetRandHash();
+    for (const size_t count : {size_t{2}, size_t{40}}) { // one batch of 16, and three
+        for (const size_t bad : {size_t{0}, count - 1}) {
+            std::vector<CBLSSecretKey> sks(count);
+            std::vector<CBLSPublicKey> pks(count);
+            std::vector<CBLSSignature> sigs(count);
+            for (const size_t i : irange::range(count)) {
+                sks[i].MakeNewKey();
+                pks[i] = sks[i].GetPublicKey();
+                sigs[i] = sks[i].Sign(hash, legacy_scheme);
+            }
+            for (const bool parallel : {false, true}) {
+                BOOST_CHECK(worker.AggregateSecretKeys(sks, parallel).IsValid());
+            }
+            sks[bad] = CBLSSecretKey{};
+            pks[bad] = CBLSPublicKey{};
+            sigs[bad] = CBLSSignature{};
+            for (const bool parallel : {false, true}) {
+                BOOST_CHECK_MESSAGE(!worker.AggregateSecretKeys(sks, parallel).IsValid(),
+                                    "secret keys, count " << count << " bad " << bad << " parallel " << parallel);
+                BOOST_CHECK_MESSAGE(!worker.AsyncAggregatePublicKeys(pks, parallel).get().IsValid(),
+                                    "public keys, count " << count << " bad " << bad << " parallel " << parallel);
+                BOOST_CHECK_MESSAGE(!worker.AsyncAggregateSigs(sigs, parallel).get().IsValid(),
+                                    "signatures, count " << count << " bad " << bad << " parallel " << parallel);
+            }
+        }
+    }
+
+    constexpr size_t QUORUM_SIZE{CBLSWorker::CONTRIBUTION_VERIFY_BATCH_SIZE + 2};
+    constexpr int THRESHOLD{6};
+    std::vector<CBLSId> ids;
+    ids.reserve(QUORUM_SIZE);
+    for (const size_t i : irange::range(QUORUM_SIZE)) {
+        uint256 id;
+        WriteLE64(id.begin(), i + 1);
+        ids.emplace_back(id);
+    }
+    std::vector<BLSVerificationVectorPtr> vvecs;
+    std::vector<CBLSSecretKey> skContributions;
+    for ([[maybe_unused]] const size_t i : irange::range(QUORUM_SIZE)) {
+        BLSVerificationVectorPtr vvec;
+        std::vector<CBLSSecretKey> skShares;
+        BOOST_REQUIRE(worker.GenerateContributions(THRESHOLD, ids, vvec, skShares));
+        vvecs.emplace_back(std::move(vvec));
+        skContributions.emplace_back(skShares[0]);
+    }
+    // the invalid share first in its batch (the first operand of the aggregation) and further in it
+    for (const size_t bad_idx : {size_t{0}, size_t{3}}) {
+        std::vector<CBLSSecretKey> shares{skContributions};
+        shares[bad_idx] = CBLSSecretKey{};
+        for (const bool aggregated : {true, false}) {
+            const auto result = worker.VerifyContributionShares(ids[0], vvecs, shares, /*parallel=*/true, aggregated);
+            BOOST_REQUIRE_EQUAL(result.size(), QUORUM_SIZE);
+            for (const size_t i : irange::range(QUORUM_SIZE)) {
+                BOOST_CHECK_MESSAGE(result[i] == (i != bad_idx), "index " << i << " got " << (result[i] ? "true" : "false")
+                                                                           << " (bad " << bad_idx
+                                                                           << (aggregated ? ", aggregated)" : ", one by one)"));
+            }
+        }
+    }
+
+    worker.Stop();
+}
+
+BOOST_AUTO_TEST_CASE(bls_aggregate_invalid_operand_tests)
+{
+    FuncAggregateInvalidOperand(true);
+    FuncAggregateInvalidOperand(false);
+}
+
 // dash 1132a25b: a DKG justification path can reach
 // CBLSWorker::AsyncVerifyContributionShare() with a null verification vector when
 // the corresponding member's contribution was never received (e.g. on a non-member
