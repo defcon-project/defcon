@@ -144,6 +144,7 @@
 24   wallet_txn_doublespend.py              # the wallet's accounting when a double-spend of its funding transactions confirms instead
 24   feature_csv_activation.py              # BIP68, BIP112 and BIP113 (relative locktime, CHECKSEQUENCEVERIFY, median-time locktime) in blocks
 24   p2p_sendheaders_compressed.py          # the same with compressed headers (sendheaders2)
+24   feature_tx_negative_version.py         # a transaction with a negative version: its id is that of its own bytes, the mempool refuses it, and so does a block, whichever merkle root it carries
 23   wallet_combineoutputs.py               # combineoutputs: previews, batches smallest first, exactly the reported inputs and no change; both wallets
 23   feature_llmq_q60_proto_floor.py        # the peer protocol floor from the formation lead, against the real predecessor version
 22   wallet_send.py                         # the send call: given inputs, change address and position, fee rates, locktime

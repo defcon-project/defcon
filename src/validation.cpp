@@ -322,6 +322,11 @@ static bool ContextualCheckTransaction(const CTransaction& tx, TxValidationState
         } else if (tx.nType != TRANSACTION_NORMAL) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-type");
         }
+        // Earlier releases wrote a negative nVersion back sign-extended over nType (as nType 0xffff), so a block with
+        // such a transaction was taken only by the nodes that had the block maker's own bytes
+        if (tx.nVersion < 0) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-version");
+        }
     }
 
     // Size limits
@@ -2168,6 +2173,19 @@ bool CChainState::ConnectBlock(const CBlock& block, BlockValidationState& state,
             return AbortNode(state, "Corrupt block found indicating potential hardware failure; shutting down");
         }
         return error("%s: Consensus::CheckBlock: %s", __func__, state.ToString());
+    }
+
+    // The rule of ContextualCheckTransaction() against a negative transaction version, once more, as the note above
+    // says: an earlier release stored such a transaction sign-extended (as nType 0xffff), the form whose txid its
+    // merkle root has, and a block it stored is connected here without that check (an indexed side branch,
+    // -reindex-chainstate).
+    if (pindex->nHeight >= m_params.GetConsensus().DIP0003Height) {
+        for (const auto& tx : block.vtx) {
+            if (tx->nVersion < 0) {
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-version",
+                                     strprintf("transaction %s has a negative version", tx->GetHash().ToString()));
+            }
+        }
     }
 
     bool fProofOfStake = block.IsProofOfStake();
