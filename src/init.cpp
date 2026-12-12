@@ -1974,6 +1974,11 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                 strLoadError = Untranslated("Blocks refused at or above the v23.1 activation height have to be validated again");
                 full_reindex_only = true;
                 break;
+            case ChainstateLoadingError::ERROR_TX_VERSIONS_NEED_REVALIDATION:
+                // Not translated, as the messages above.
+                strLoadError = Untranslated("A stored block either holds a transaction with a negative version, which an earlier version accepted, or cannot be read to check for one, and the blocks have to be validated again");
+                full_reindex_only = true;
+                break;
             case ChainstateLoadingError::ERROR_GENERIC_BLOCKDB_OPEN_FAILED:
                 strLoadError = _("Error opening block database");
                 break;

@@ -136,6 +136,14 @@ enum BlockStatus : uint32_t {
      * this, so a block index one of them wrote at or above the height carries no mark and is validated again.
      */
     BLOCK_V231_RULES         =  1024,
+
+    /**
+     * Set once this node has checked a block at or above the DIP3 height against the rule that refuses a transaction
+     * of a negative version (bad-txns-version): when it connects the block, or when the chain is loaded and the block
+     * is read from disk for it. A version from before the rule never sets it. See
+     * CChainState::NeedsTxVersionRevalidation().
+     */
+    BLOCK_TX_VERSION_CHECKED =  2048,
 };
 
 /** The block chain is a tree shaped structure starting with the
