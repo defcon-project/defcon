@@ -965,9 +965,15 @@ PeerMsgRet CQuorumManager::ProcessMessage(CNode& pfrom, CConnman& connman, const
 
         // Check if request has ENCRYPTED_CONTRIBUTIONS data
         if (request.GetDataMask() & CQuorumDataRequest::ENCRYPTED_CONTRIBUTIONS) {
-            assert(m_mn_activeman);
+            // Only a masternode can decrypt them. A node that watches quorums can still ask for them (quorum getdata):
+            // it takes none of them and writes nothing of the answer (a verification vector that came with them is
+            // already set above, in memory only).
+            if (m_mn_activeman == nullptr) {
+                return errorHandler("Encrypted contributions received, but this node is not a masternode", 0); // Don't bump score because we asked for it
+            }
 
-            if (WITH_LOCK(pQuorum->cs_vvec_shShare, return pQuorum->quorumVvec->size() != size_t(pQuorum->params.threshold))) {
+            if (WITH_LOCK(pQuorum->cs_vvec_shShare, return pQuorum->quorumVvec == nullptr ||
+                                                           pQuorum->quorumVvec->size() != size_t(pQuorum->params.threshold))) {
                 return errorHandler("No valid quorum verification vector available", 0); // Don't bump score because we asked for it
             }
 
@@ -987,17 +993,26 @@ PeerMsgRet CQuorumManager::ProcessMessage(CNode& pfrom, CConnman& connman, const
                 return errorHandler("invalid encrypted contribution vector size", 100);
             }
 
+            // The peer passes on what the members encrypted for this node, and it can check none of it: a part that
+            // does not decrypt, or decrypts to a wrong share, may be the fault of the member that wrote it (one that
+            // justified it in the DKG, with this node's real share, for one) or of a peer that changed it on the way,
+            // and nothing here tells which. No score for these; the data is refused all the same.
             std::vector<CBLSSecretKey> vecSecretKeys;
             vecSecretKeys.resize(vecEncrypted.size());
             for (const auto i : irange::range(vecEncrypted.size())) {
                 if (!m_mn_activeman->Decrypt(vecEncrypted[i], memberIdx, vecSecretKeys[i], PROTOCOL_VERSION)) {
-                    return errorHandler("Failed to decrypt");
+                    return errorHandler("Failed to decrypt", 0);
+                }
+                // an invalid secret key (all zero bytes, for one) does not go into the aggregate below: it is refused
+                // here, with its own reason
+                if (!vecSecretKeys[i].IsValid()) {
+                    return errorHandler("invalid contribution share", 0);
                 }
             }
 
             CBLSSecretKey secretKeyShare = blsWorker.AggregateSecretKeys(vecSecretKeys);
             if (!pQuorum->SetSecretKeyShare(secretKeyShare, *m_mn_activeman)) {
-                return errorHandler("Invalid secret key share received");
+                return errorHandler("Invalid secret key share received", 0);
             }
         }
         WITH_LOCK(cs_db, pQuorum->WriteContributions(*db));
