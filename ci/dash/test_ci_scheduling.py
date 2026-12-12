@@ -932,7 +932,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'p2p_unbacked_pos_headers.py', 'feature_pos_staking_refusal_log.py',
             'feature_dsl_sign_wait.py', 'feature_dsl_commitment_v2.py',
             'feature_addressindex_coinstake.py', 'feature_addressindex.py', 'feature_addressindex_type_boundary.py',
-            'p2p_instantsend.py', 'rpc_verifyislock.py', 'rpc_bls.py',
+            'p2p_instantsend.py', 'p2p_instantsend_masternode_announce.py', 'rpc_verifyislock.py', 'rpc_bls.py',
             'rpc_masternode_lists_unconnected.py',
             'p2p_unbacked_deep_fork.py',
             'p2p_unbacked_requested_blocks.py',

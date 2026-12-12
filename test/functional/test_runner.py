@@ -115,6 +115,7 @@ BASE_SCRIPTS = [
     'feature_instantsend_mempool.py',
     # vv Tests less than 2m vv
     'p2p_instantsend.py',
+    'p2p_instantsend_masternode_announce.py',
     'feature_llmq_is_nonrotation.py',
     'feature_llmq_no_rotation.py',
     'feature_llmq_is_nonrotated_verify.py',
