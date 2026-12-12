@@ -463,6 +463,11 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
                 return false;
             }
         }
+        // The same for the rule against a negative version, from DIP3 on (ContextualCheckTransaction()): an entry that
+        // came in before (where non-standard transactions are taken) would otherwise fail every template after it.
+        if (it->GetTx().nVersion < 0 && nHeight >= chainparams.GetConsensus().DIP0003Height) {
+            return false;
+        }
 
         const auto& txid = it->GetTx().GetHash();
         if (!m_isman.RejectConflictingBlocks() || !m_isman.IsInstantSendEnabled() || m_isman.IsLocked(txid)) {

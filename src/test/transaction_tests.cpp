@@ -331,6 +331,29 @@ BOOST_AUTO_TEST_CASE(basic_transaction_tests)
     BOOST_CHECK_MESSAGE(!CheckTransaction(CTransaction(tx), state) || !state.IsValid(), "Transaction with duplicate txins should be invalid.");
 }
 
+BOOST_AUTO_TEST_CASE(tx_version_type_roundtrip)
+{
+    // nVersion and nType share one 32-bit field on the wire; a negative nVersion must not sign-extend over nType
+    for (const auto& [version, type, wire] : std::vector<std::tuple<int16_t, uint16_t, std::string>>{
+             {-1, TRANSACTION_NORMAL, "ffff0000"}, {-1, 0xffff, "ffffffff"}, {-32768, TRANSACTION_NORMAL, "00800000"},
+             {3, TRANSACTION_PROVIDER_REGISTER, "03000100"}}) {
+        CMutableTransaction tx;
+        tx.nVersion = version;
+        tx.nType = type;
+        CDataStream mutable_stream(SER_NETWORK, PROTOCOL_VERSION);
+        mutable_stream << tx;
+        CDataStream stream(SER_NETWORK, PROTOCOL_VERSION);
+        stream << CTransaction(tx);
+        BOOST_CHECK_EQUAL(HexStr(stream), HexStr(mutable_stream));
+        BOOST_CHECK_EQUAL(HexStr(stream).substr(0, 8), wire);
+
+        CMutableTransaction tx_read;
+        stream >> tx_read;
+        BOOST_CHECK_EQUAL(tx_read.nVersion, version);
+        BOOST_CHECK_EQUAL(tx_read.nType, type);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(test_Get)
 {
     FillableSigningProvider keystore;
