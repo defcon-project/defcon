@@ -116,6 +116,9 @@ private:
     const bool spendsCoinbase;      //!< keep track of transactions that spend a coinbase
     //! Not removed to make room or for its age: holds an InstantSend lock, or a descendant does
     bool m_instantsend_pinned{false};
+    //! While the lock manager has left the entry out for the mempool's sake and not offered it again since: how many
+    //! levels of the feerate asked for a lock it pays (CTxMemPool::MarkLockLeftOut); -1 otherwise
+    int8_t m_lock_left_out_level{-1};
     const int64_t sigOpCount;       //!< Legacy sig ops plus P2SH sig op count
     int64_t feeDelta{0};            //!< Used for determining the priority of the transaction for mining in a block
     LockPoints lockPoints;          //!< Track the height and time at which tx was final
@@ -151,6 +154,8 @@ public:
     const LockPoints& GetLockPoints() const { return lockPoints; }
     bool IsInstantSendPinned() const { return m_instantsend_pinned; }
     void SetInstantSendPinned(bool pinned) { m_instantsend_pinned = pinned; }
+    int8_t GetLockLeftOutLevel() const { return m_lock_left_out_level; }
+    void SetLockLeftOutLevel(int8_t level) { m_lock_left_out_level = level; }
 
     // Adjusts the descendant state.
     void UpdateDescendantState(int64_t modifySize, CAmount modifyFee, int64_t modifyCount);
@@ -352,6 +357,10 @@ struct TxMempoolInfo
     /** The fee delta. */
     int64_t nFeeDelta;
 };
+
+/** Whether a transaction in the mempool pays fee_per_k per kB, the feerate asked for an InstantSend lock: its fee and
+ *  its delta count (a mixing transaction pays no fee and is prioritised instead), added without overflow. */
+bool PaysLockFee(const TxMempoolInfo& info, CAmount fee_per_k);
 
 /** Reason why a transaction was removed from the mempool,
  * this is passed to the notification signal.
@@ -808,6 +817,17 @@ public:
     CFeeRate GetInstantSendMinFee() const EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** Set the steps of that feerate. Regtest only: tests scale them down. */
     void SetLockFeeSteps(uint64_t start_bytes, uint64_t step_bytes) EXCLUSIVE_LOCKS_REQUIRED(!cs);
+    /** Mark a transaction the lock manager has just left out for the mempool's sake, under the hold of cs it decided
+     *  under, with how many levels of the feerate asked for a lock it pays: TakeLockLeftOut() hands it back for a
+     *  feerate asked that it pays. Nothing for a transaction that is not in the mempool. */
+    void MarkLockLeftOut(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Drop the mark of a transaction: the lock manager let it through, or stored a lock for it. */
+    void UnmarkLockLeftOut(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Whether any transaction is marked. */
+    bool HasLockLeftOut() const { return m_has_lock_left_out.load(); }
+    /** Unmark and hand back the marked transactions that pay fee_per_k per kB, one of the levels of the feerate asked
+     *  for a lock (GetInstantSendMinFee), those that pay the most levels first, at most max of them. */
+    std::vector<CTransactionRef> TakeLockLeftOut(CAmount fee_per_k, size_t max) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     /**
      * Calculate the ancestor and descendant count for the given transaction.
@@ -979,6 +999,15 @@ private:
     //! DynamicMemoryUsage.
     std::set<uint256> m_pin_candidates GUARDED_BY(cs);
     std::atomic<bool> m_has_pin_candidates{false};
+    //! The marked transactions (MarkLockLeftOut) with their level, the highest first, and whether there are any. Only
+    //! while a transaction is in the mempool (removeUnchecked takes it out): no more than the mempool holds, and counted
+    //! in DynamicMemoryUsage.
+    std::set<std::pair<int8_t, uint256>, std::greater<>> m_lock_left_out GUARDED_BY(cs);
+    std::atomic<bool> m_has_lock_left_out{false};
+    /** How many levels of the feerate asked for a lock (the minimum relay fee times 1, 2, 4 ... 1024) the entry pays */
+    int8_t LockFeeLevel(txiter entry) const EXCLUSIVE_LOCKS_REQUIRED(cs);
+    /** Take the entry out of m_lock_left_out, if it is there. */
+    void EraseLockLeftOut(txiter entry) EXCLUSIVE_LOCKS_REQUIRED(cs);
     void Pin(txiter entry) EXCLUSIVE_LOCKS_REQUIRED(cs);
     void Unpin(txiter entry) EXCLUSIVE_LOCKS_REQUIRED(cs);
     /** Whether the entry or one of its in-mempool ancestors is a special transaction. */

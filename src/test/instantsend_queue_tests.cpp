@@ -34,9 +34,14 @@
 #include <validationinterface.h>
 
 #include <algorithm>
+#include <functional>
 #include <limits>
+#include <map>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -283,7 +288,9 @@ struct InstantSendQueueTest {
     }
 
     //! What ProcessTx decides for a transaction before it signs: whether it leaves it out for the mempool's sake.
-    static bool LeavesOut(CInstantSendManager& manager, const CTransaction& tx) { return manager.LeavesOutForMempool(tx); }
+    static bool LeavesOut(CInstantSendManager& manager, const CTransaction& tx) { return manager.LeavesOutForMempool(tx, /*whole=*/true); }
+    //! The same question where a signature for one of its inputs asks it (HandleNewInputLockRecoveredSig)
+    static bool LeavesOutForInputSig(CInstantSendManager& manager, const CTransaction& tx) { return manager.LeavesOutForMempool(tx, /*whole=*/false); }
     //! The worker's look at the mempool's pins, as it makes it in each of its rounds.
     static void ReviewPins(CInstantSendManager& manager) { manager.ReviewMempoolPins(); }
 
@@ -306,6 +313,10 @@ struct InstantSendQueueTest {
     static void SetMasternode(CInstantSendManager& manager, bool on) { manager.m_is_masternode = on; }
     static void SetRemovalHook(CInstantSendManager& manager, std::function<void()> hook) { manager.m_removal_hook_for_test = std::move(hook); }
     static void SetLeftOutHook(CInstantSendManager& manager, std::function<void(const uint256&)> hook) { manager.m_left_out_hook_for_test = std::move(hook); }
+    static void SetReofferHook(CInstantSendManager& manager, std::function<void(const uint256&)> hook) { manager.m_reoffer_hook_for_test = std::move(hook); }
+    //! One re-offer step of the worker (ReofferLeftOutTxs): how many transactions it offered again
+    static size_t Reoffer(CInstantSendManager& manager) { return manager.ReofferLeftOutTxs(); }
+    static constexpr size_t MaxReofferBatch() { return CInstantSendManager::MAX_REOFFER_BATCH; }
     //! One retry step of the worker (ProcessPendingRetryLockTxs)
     static void RetryPending(CInstantSendManager& manager) { manager.ProcessPendingRetryLockTxs(); }
     //! Whether the lock manager has recorded the request id of an input, as it does when it takes part in the signing
@@ -784,6 +795,10 @@ struct LockedMempoolSetup : TestChain100Setup {
     Mutex left_out_mutex;
     //! The transactions the lock manager has left out for the mempool's sake, in their order
     std::vector<uint256> left_out GUARDED_BY(left_out_mutex);
+    //! The transactions the worker has offered again (ReofferLeftOutTxs), in their order
+    std::vector<uint256> reoffered GUARDED_BY(left_out_mutex);
+    //! Called with each transaction the worker offers again, before its decision
+    std::function<void(const uint256&)> on_reoffer;
 
     explicit LockedMempoolSetup(const std::vector<const char*>& extra_args = {}) : TestChain100Setup{extra_args}
     {
@@ -803,6 +818,10 @@ struct LockedMempoolSetup : TestChain100Setup {
         // Last, once nothing above can fail: a constructor that fails does not run the destructor that unregisters
         RegisterValidationInterface(&recorder);
         Fixture::SetLeftOutHook(manager, [this](const uint256& txid) { WITH_LOCK(left_out_mutex, left_out.push_back(txid)); });
+        Fixture::SetReofferHook(manager, [this](const uint256& txid) {
+            WITH_LOCK(left_out_mutex, reoffered.push_back(txid));
+            if (on_reoffer) on_reoffer(txid);
+        });
     }
     ~LockedMempoolSetup()
     {
@@ -814,6 +833,7 @@ struct LockedMempoolSetup : TestChain100Setup {
         Fixture::SetReadHook(manager, {});
         Fixture::SetRemovalHook(manager, {});
         Fixture::SetLeftOutHook(manager, {});
+        Fixture::SetReofferHook(manager, {});
         SetMockTime(0);
     }
 
@@ -829,6 +849,36 @@ struct LockedMempoolSetup : TestChain100Setup {
     }
 
     std::vector<uint256> LeftOut() { return WITH_LOCK(left_out_mutex, return left_out); }
+    std::vector<uint256> Reoffered() { return WITH_LOCK(left_out_mutex, return reoffered); }
+
+    //! Whether no thread holds the mempool's lock: another thread can take it (this one may hold it, recursively).
+    bool MempoolLockFree()
+    {
+        bool free{false};
+        std::thread{[&] {
+            TRY_LOCK(pool.cs, lock);
+            free = static_cast<bool>(lock);
+        }}.join();
+        return free;
+    }
+
+    //! Whether the mempool keeps the transaction marked as one the lock manager left out (MarkLockLeftOut).
+    bool Marked(const CTransactionRef& tx)
+    {
+        LOCK(pool.cs);
+        const auto it{pool.mapTx.find(tx->GetHash())};
+        return it != pool.mapTx.end() && it->GetLockLeftOutLevel() >= 0;
+    }
+
+    //! The feerate asked for a lock at its highest, 1024 times the minimum, for as long as it lives (the steps scaled
+    //! down to nothing: a transaction of these tests pays far less); the steps of a node after.
+    struct FeeHigh {
+        CTxMemPool& m_pool;
+        explicit FeeHigh(CTxMemPool& pool) : m_pool{pool} { m_pool.SetLockFeeSteps(0, 0); }
+        ~FeeHigh() { m_pool.SetLockFeeSteps(MEMPOOL_LOCK_FEE_START_BYTES, MEMPOOL_LOCK_FEE_STEP_BYTES); }
+        FeeHigh(const FeeHigh&) = delete;
+        FeeHigh& operator=(const FeeHigh&) = delete;
+    };
 
     void SetInstantSend(bool on)
     {
@@ -836,6 +886,15 @@ struct LockedMempoolSetup : TestChain100Setup {
         Advance(1);
         BOOST_REQUIRE(m_node.sporkman->UpdateSpork(peerman, SPORK_2_INSTANTSEND_ENABLED, on ? 0 : 4070908800LL));
         BOOST_REQUIRE_EQUAL(manager.IsInstantSendEnabled(), on);
+    }
+
+    //! InstantSend stays on; its signing for the mempool goes off (a value other than zero that has passed) or on.
+    void SetMempoolSigning(bool on)
+    {
+        Advance(1);
+        BOOST_REQUIRE(m_node.sporkman->UpdateSpork(peerman, SPORK_2_INSTANTSEND_ENABLED, on ? 0 : 1));
+        BOOST_REQUIRE(manager.IsInstantSendEnabled());
+        BOOST_REQUIRE_EQUAL(manager.IsInstantSendMempoolSigningEnabled(), on);
     }
 
     void Advance(int64_t seconds)
@@ -861,6 +920,32 @@ struct LockedMempoolSetup : TestChain100Setup {
     }
     //! A transaction spending an output of an unconfirmed `parent`.
     CTransactionRef MakeChild(const CTransactionRef& parent, int vout = 0, CAmount fee = 10000) { return Spend(parent, vout, 0, fee, 1); }
+    //! A transaction spending the next two unspent coinbases to one output; not submitted.
+    CTransactionRef MakeTwoInputTx(CAmount fee = 10000)
+    {
+        CMutableTransaction mtx;
+        FillableSigningProvider keystore;
+        keystore.AddKey(coinbaseKey);
+        std::map<COutPoint, Coin> coins;
+        CAmount value{0};
+        for (int i = 0; i < 2; ++i) {
+            const auto& coinbase{m_coinbase_txns.at(next_coinbase)};
+            const int height{static_cast<int>(++next_coinbase)};
+            const COutPoint prevout{coinbase->GetHash(), 0};
+            mtx.vin.emplace_back(prevout);
+            CCoinsView view;
+            CCoinsViewCache cache(&view);
+            AddCoins(cache, *coinbase, height);
+            Coin coin;
+            BOOST_REQUIRE(cache.GetCoin(prevout, coin));
+            coins.emplace(prevout, coin);
+            value += coinbase->vout[0].nValue;
+        }
+        mtx.vout.emplace_back(value - fee, pay_to);
+        std::map<int, bilingual_str> errors;
+        BOOST_REQUIRE(SignTransaction(mtx, &keystore, coins, SIGHASH_ALL, errors));
+        return MakeTransactionRef(mtx);
+    }
 
     CTransactionRef Spend(const CTransactionRef& from, int vout, int height, CAmount fee, int outputs)
     {
@@ -2226,6 +2311,463 @@ BOOST_FIXTURE_TEST_CASE(input_signature_asks_whether_the_node_signs_the_transact
     BOOST_CHECK(LeftOut() == std::vector<uint256>{tx->GetHash()});
 }
 
+// The gate marks what it leaves out in the mempool: on a masternode only, and only a transaction that is there; where a
+// signature for an input asks too. It takes the mark off when it lets the transaction through on the whole way
+// (ProcessTx), and the worker then has nothing to offer; a signature for an input that it lets through leaves the mark.
+BOOST_FIXTURE_TEST_CASE(gate_marks_what_it_leaves_out, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    const auto stranger{MakeTx()};
+    SyncNode();
+    {
+        const FeeHigh high{pool};
+        BOOST_CHECK(Fixture::LeavesOut(manager, *tx));
+        BOOST_CHECK(!Marked(tx));
+        Fixture::SetMasternode(manager, true);
+        BOOST_CHECK(Fixture::LeavesOut(manager, *tx));
+        BOOST_CHECK(Marked(tx));
+        BOOST_CHECK(!Fixture::LeavesOut(manager, *stranger));
+        BOOST_CHECK(!pool.exists(stranger->GetHash()));
+        // Where a signature for an input asks, it marks too
+        WITH_LOCK(pool.cs, pool.UnmarkLockLeftOut(tx->GetHash()));
+        BOOST_CHECK(!Marked(tx));
+        BOOST_CHECK(Fixture::LeavesOutForInputSig(manager, *tx));
+        BOOST_CHECK(Marked(tx));
+    }
+    BOOST_CHECK(LeftOut() == (std::vector<uint256>{tx->GetHash(), tx->GetHash(), tx->GetHash()}));
+    BOOST_CHECK(!Fixture::LeavesOutForInputSig(manager, *tx));
+    BOOST_CHECK(Marked(tx));
+    BOOST_CHECK(!Fixture::LeavesOut(manager, *tx));
+    BOOST_CHECK(!Marked(tx));
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// Once the feerate asked falls to what a left-out transaction pays (signing is not paused here), the worker offers it
+// again, with no block: the gate asks again and lets it through, and the node takes part (it asks for the signature
+// of the input). Nothing is offered while the feerate asked stays where it was, and nothing twice.
+BOOST_FIXTURE_TEST_CASE(left_out_transaction_is_offered_again_once_the_feerate_falls, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        BOOST_REQUIRE(LeftOut() == std::vector<uint256>{tx->GetHash()});
+        BOOST_CHECK(Marked(tx));
+        BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+        BOOST_CHECK(Marked(tx));
+        BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    }
+    // The hold of the mempool's lock the batch was taken under is let go before the transaction is offered (the gate
+    // takes the lock again for its own decision)
+    on_reoffer = [&](const uint256&) { BOOST_CHECK(MempoolLockFree()); };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    on_reoffer = nullptr;
+    BOOST_CHECK(Reoffered() == std::vector<uint256>{tx->GetHash()});
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Marked(tx));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK_EQUAL(LeftOut().size(), 1U);
+}
+
+// A signature for one input lets the transaction through where the node has not asked for the signature of its other
+// input: the mark stays, and the worker offers the transaction the whole way, which asks for it.
+BOOST_FIXTURE_TEST_CASE(input_signature_leaves_the_mark_for_the_other_inputs, LockedMempoolSetup)
+{
+    const auto tx{MakeTwoInputTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    // Another spender of the first input, not in the mempool: the node asks for that input's signature for it. The
+    // quorum's signature for an input is handed to the input handler only under a request id the node asked for
+    // (HandleNewRecoveredSig), and the request id of an input is that of every transaction that spends it.
+    CMutableTransaction other;
+    other.vin.emplace_back(tx->vin[0].prevout);
+    other.vout.emplace_back(COIN, pay_to);
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, CTransaction{other}, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_REQUIRE(!Fixture::InputRequested(manager, tx->vin[1].prevout));
+    {
+        const FeeHigh high{pool};
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        BOOST_REQUIRE(Marked(tx));
+        // The quorum signs the first input for this transaction without this node: the signature asks the gate, which
+        // leaves the transaction out again (the hook shows the question was asked)
+        Fixture::CoverInput(manager, *m_node.llmq_ctx->sigman, peerman, tx->vin[0].prevout, tx->GetHash());
+        Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+    }
+    BOOST_REQUIRE(LeftOut() == (std::vector<uint256>{tx->GetHash(), tx->GetHash()}));
+    // The feerate asked fell: the signature asks again and is let through; the node has not asked for the signature
+    // of the second input yet, and the mark stays
+    Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+    BOOST_CHECK_EQUAL(LeftOut().size(), 2U);
+    BOOST_CHECK(Marked(tx));
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[1].prevout));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[1].prevout));
+    BOOST_CHECK(!Marked(tx));
+    Fixture::SetMasternode(manager, false);
+}
+
+// An error in the middle of a batch marks again what was not offered yet; the whole batch where a decision of it had
+// stopped for a reason of the whole node before the error.
+BOOST_FIXTURE_TEST_CASE(error_in_the_batch_marks_it_again, LockedMempoolSetup)
+{
+    const auto one{MakeTx()};
+    const auto two{MakeTx()};
+    for (const auto& tx : {one, two}) BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        for (const auto& tx : {one, two}) Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    }
+    for (const auto& tx : {one, two}) BOOST_REQUIRE(Marked(tx));
+    size_t calls{0};
+    on_reoffer = [&](const uint256&) {
+        if (++calls == 1) {
+            SetInstantSend(false);
+        } else {
+            throw std::runtime_error{"test"};
+        }
+    };
+    BOOST_CHECK_THROW(Fixture::Reoffer(manager), std::runtime_error);
+    on_reoffer = nullptr;
+    BOOST_CHECK(Marked(one));
+    BOOST_CHECK(Marked(two));
+
+    // Without the switch: the first is offered and goes through, the second is marked again
+    SetInstantSend(true);
+    calls = 0;
+    on_reoffer = [&](const uint256&) {
+        if (++calls == 2) throw std::runtime_error{"test"};
+    };
+    BOOST_CHECK_THROW(Fixture::Reoffer(manager), std::runtime_error);
+    on_reoffer = nullptr;
+    BOOST_CHECK_EQUAL(int{Marked(one)} + int{Marked(two)}, 1);
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    Fixture::SetMasternode(manager, false);
+}
+
+// The same once the pause ends, for a transaction that pays the feerate asked then; during the pause nothing is
+// offered.
+BOOST_FIXTURE_TEST_CASE(left_out_transaction_is_offered_again_once_the_pause_ends, LockedMempoolSetup)
+{
+    AcceptLocked(MakeTx());
+    BOOST_REQUIRE_GT(PinnedUsage(), 0U);
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const PauseOn pause;
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        BOOST_REQUIRE(LeftOut() == std::vector<uint256>{tx->GetHash()});
+        BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+        BOOST_CHECK(Marked(tx));
+    }
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Marked(tx));
+    Fixture::SetMasternode(manager, false);
+}
+
+// While the node does not sign locks for its mempool (the chain not synced, InstantSend off, or its signing for the
+// mempool off) the marks stay and nothing is taken; once it signs again the transaction is offered.
+BOOST_FIXTURE_TEST_CASE(marks_wait_while_the_node_does_not_sign, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    Fixture::SetMasternode(manager, true);
+    {
+        // Not synced yet: the gate asked directly, as a signature for an input asks it
+        const FeeHigh high{pool};
+        BOOST_REQUIRE(Fixture::LeavesOut(manager, *tx));
+    }
+    BOOST_REQUIRE(Marked(tx));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    BOOST_CHECK(Marked(tx));
+    SyncNode();
+    SetInstantSend(false);
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    BOOST_CHECK(Marked(tx));
+    SetInstantSend(true);
+    SetMempoolSigning(false);
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    BOOST_CHECK(Marked(tx));
+    BOOST_CHECK(Reoffered().empty());
+    SetMempoolSigning(true);
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Marked(tx));
+    Fixture::SetMasternode(manager, false);
+}
+
+// A decision of the batch that stops for a reason of the whole node marks the batch again, to be offered once the node
+// signs again: InstantSend switched off as the batch runs; or a parent asked for while it is off (IsLocked answers that
+// it is not locked), here with InstantSend on again before the decision, which then goes on.
+BOOST_FIXTURE_TEST_CASE(switch_during_the_batch_marks_it_again, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    }
+    BOOST_REQUIRE(Marked(tx));
+
+    on_reoffer = [&](const uint256&) { SetInstantSend(false); };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    on_reoffer = nullptr;
+    BOOST_CHECK(Marked(tx));
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    SetInstantSend(true);
+
+    on_reoffer = [&](const uint256&) {
+        SetInstantSend(false);
+        BOOST_CHECK(!manager.IsLocked(tx->vin[0].prevout.hash));
+        SetInstantSend(true);
+    };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    on_reoffer = nullptr;
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(Marked(tx));
+    // Offered once more, the gate lets it through and the mark goes
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(!Marked(tx));
+    BOOST_CHECK_EQUAL(Reoffered().size(), 3U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// The same where the node's signing for the mempool goes off as the batch runs, or its chain is no longer synced: the
+// batch is marked again, and offered once the node signs again.
+BOOST_FIXTURE_TEST_CASE(signing_or_sync_lost_during_the_batch_marks_it_again, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    }
+    BOOST_REQUIRE(Marked(tx));
+
+    on_reoffer = [&](const uint256&) { SetMempoolSigning(false); };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    on_reoffer = nullptr;
+    BOOST_CHECK(Marked(tx));
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    SetMempoolSigning(true);
+
+    on_reoffer = [&](const uint256&) { m_node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false); };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    on_reoffer = nullptr;
+    BOOST_CHECK(Marked(tx));
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    SyncNode();
+
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Marked(tx));
+    Fixture::SetMasternode(manager, false);
+}
+
+// A transaction the quorum locks without this node is not offered again: storing its lock takes the mark, and one taken
+// for the batch and locked before its turn is passed over there.
+BOOST_FIXTURE_TEST_CASE(locked_transaction_is_not_offered_again, LockedMempoolSetup)
+{
+    const auto first{MakeTx()};
+    const auto second{MakeTx()};
+    const auto third{MakeTx()};
+    for (const auto& tx : {first, second, third}) BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        for (const auto& tx : {first, second, third}) Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    }
+    for (const auto& tx : {first, second, third}) BOOST_REQUIRE(Marked(tx));
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(first)).step == LockStep::STORED);
+    BOOST_CHECK(!Marked(first));
+
+    // The two others make the batch; the one offered first has the other locked before its turn
+    std::optional<CTransactionRef> locked;
+    on_reoffer = [&](const uint256& txid) {
+        if (locked) return;
+        locked = txid == second->GetHash() ? third : second;
+        BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(*locked)).step == LockStep::STORED);
+    };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    on_reoffer = nullptr;
+    BOOST_REQUIRE(locked);
+    const auto& offered{*locked == second ? third : second};
+    BOOST_CHECK(Reoffered() == std::vector<uint256>{offered->GetHash()});
+    BOOST_CHECK(Fixture::InputRequested(manager, offered->vin[0].prevout));
+    BOOST_CHECK(!Fixture::InputRequested(manager, (*locked)->vin[0].prevout));
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    Fixture::SetMasternode(manager, false);
+}
+
+// A late notice of a removal leaves the mark of the transaction that came back since alone: the mark lives in the
+// mempool, the removal took it as the transaction left, and the notice does not touch it. Back, the transaction is
+// marked by the gate again, and offered once the feerate asked falls.
+BOOST_FIXTURE_TEST_CASE(late_removal_notice_leaves_the_mark, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        BOOST_REQUIRE(Marked(tx));
+        // Removed, its notice not delivered yet
+        WITH_LOCK(pool.cs, pool.removeRecursive(*tx, MemPoolRemovalReason::EXPIRY));
+        BOOST_CHECK(!pool.HasLockLeftOut());
+        BOOST_REQUIRE(Accepts(tx));
+        BOOST_CHECK(!Marked(tx));
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        BOOST_REQUIRE(Marked(tx));
+        DeliverRemovals();
+        BOOST_CHECK(Marked(tx));
+    }
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    Fixture::SetMasternode(manager, false);
+}
+
+// A transaction a block takes from the mempool after the batch was taken is not offered: the worker looks again right
+// before it asks. Signed then, it would be the transaction of no mempool, signed as it always was.
+BOOST_FIXTURE_TEST_CASE(transaction_a_block_took_after_the_batch_is_not_offered, LockedMempoolSetup)
+{
+    const auto one{MakeTx()};
+    const auto two{MakeTx()};
+    for (const auto& tx : {one, two}) BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        for (const auto& tx : {one, two}) Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    }
+    for (const auto& tx : {one, two}) BOOST_REQUIRE(Marked(tx));
+    std::optional<CTransactionRef> mined;
+    on_reoffer = [&](const uint256& txid) {
+        if (mined) return;
+        mined = txid == one->GetHash() ? two : one;
+        CreateAndProcessBlock({CMutableTransaction{**mined}}, pay_to);
+        BOOST_REQUIRE(!pool.exists((*mined)->GetHash()));
+    };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    on_reoffer = nullptr;
+    BOOST_REQUIRE(mined);
+    BOOST_CHECK_EQUAL(Reoffered().size(), 1U);
+    BOOST_CHECK(!Fixture::InputRequested(manager, (*mined)->vin[0].prevout));
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    Fixture::SetMasternode(manager, false);
+}
+
+// The re-offer does not go round in circles: a transaction stopped for its own reason (here a parent in the mempool
+// without a lock: CheckCanLock) is taken once and not marked again; one the gate leaves out again (the feerate asked rose
+// as the batch ran) waits for the next fall.
+BOOST_FIXTURE_TEST_CASE(reoffer_does_not_go_round, LockedMempoolSetup)
+{
+    const auto parent{MakeTx()};
+    BOOST_REQUIRE(Accepts(parent));
+    const auto child{MakeChild(parent)};
+    BOOST_REQUIRE(Accepts(child));
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        // CheckCanLock comes before the gate in ProcessTx: the gate is asked for the child directly, as a signature for
+        // one of its inputs asks it
+        const FeeHigh high{pool};
+        BOOST_REQUIRE(Fixture::LeavesOut(manager, *child));
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    }
+    BOOST_REQUIRE(Marked(child));
+    BOOST_REQUIRE(Marked(tx));
+    std::optional<FeeHigh> high;
+    on_reoffer = [&](const uint256& txid) {
+        if (txid == tx->GetHash()) high.emplace(pool);
+    };
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 2U);
+    on_reoffer = nullptr;
+    BOOST_REQUIRE(high);
+    BOOST_CHECK(!Marked(child));
+    BOOST_CHECK(Marked(tx));
+    BOOST_CHECK(!Fixture::InputRequested(manager, child->vin[0].prevout));
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    high.reset();
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    BOOST_CHECK_EQUAL(Reoffered().size(), 3U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// One call of the re-offer (the worker makes one a round) offers one batch at most: what is left waits for the next.
+BOOST_FIXTURE_TEST_CASE(round_offers_one_batch, LockedMempoolSetup)
+{
+    const size_t batch{Fixture::MaxReofferBatch()};
+    const auto parent{MakeTx(/*fee=*/10000, /*outputs=*/static_cast<int>(batch) + 1)};
+    CreateAndProcessBlock({CMutableTransaction{*parent}}, pay_to);
+    std::vector<CTransactionRef> children;
+    for (size_t i = 0; i <= batch; ++i) {
+        children.push_back(MakeChild(parent, static_cast<int>(i)));
+        BOOST_REQUIRE(Accepts(children.back()));
+    }
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        for (const auto& child : children) BOOST_REQUIRE(Fixture::LeavesOut(manager, *child));
+    }
+    SyncNode();
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), batch);
+    BOOST_CHECK(pool.HasLockLeftOut());
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// The re-offer leaves a retry that waits for the transaction (the lock of a parent put it there) where it is, as the
+// gate does.
+BOOST_FIXTURE_TEST_CASE(reoffer_keeps_the_retry, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    Fixture::Track(manager, tx, nullptr);
+    Fixture::AddPendingRetry(manager, tx->GetHash());
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    }
+    BOOST_REQUIRE(Marked(tx));
+    BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
+    BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 1U);
+    BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    Fixture::SetMasternode(manager, false);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 // The same chain, with the height from which locked transactions are kept still ahead. The suite above runs with
@@ -2369,6 +2911,53 @@ BOOST_FIXTURE_TEST_CASE(nothing_is_asked_before_the_height_nor_of_a_special_tran
     BOOST_CHECK(!Fixture::LeavesOut(manager, *special));
     BOOST_CHECK(Fixture::LeavesOut(manager, *ordinary));
     BOOST_CHECK(LeftOut() == (std::vector<uint256>{ordinary->GetHash(), ordinary->GetHash()}));
+}
+
+// Before the height a masternode leaves nothing out, so it marks nothing and the worker has nothing to offer again; a
+// special transaction is never marked. The control: an ordinary transaction is marked once the rules hold.
+BOOST_FIXTURE_TEST_CASE(nothing_is_marked_before_the_height_nor_for_a_special_transaction, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto early{MakeTx()};
+    BOOST_REQUIRE(Accepts(early));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        BOOST_CHECK(!Fixture::LeavesOut(manager, *early));
+        Fixture::ProcessTx(manager, *early, /*retroactive=*/false);
+        BOOST_CHECK(!Marked(early));
+        BOOST_CHECK(!pool.HasLockLeftOut());
+        BOOST_CHECK_EQUAL(Fixture::Reoffer(manager), 0U);
+    }
+    Fixture::SetMasternode(manager, false);
+
+    MineTo(KEEP_HEIGHT - 1);
+    BOOST_REQUIRE(manager.KeepsLockedTxs());
+    CMutableTransaction mtx{*MakeTx()};
+    mtx.nVersion = 3;
+    mtx.nType = TRANSACTION_ASSET_LOCK;
+    mtx.vExtraPayload = {0x01};
+    const auto special{MakeTransactionRef(mtx)};
+    BOOST_REQUIRE(special->HasExtraPayloadField());
+    {
+        // Put there directly: what makes one valid is of no interest here
+        TestMemPoolEntryHelper entry;
+        LOCK2(cs_main, pool.cs);
+        pool.addUnchecked(entry.Fee(10000).Time(mock_time).FromTx(special));
+    }
+    const auto ordinary{MakeTx()};
+    BOOST_REQUIRE(Accepts(ordinary));
+    Fixture::SetMasternode(manager, true);
+    {
+        const FeeHigh high{pool};
+        BOOST_CHECK(!Fixture::LeavesOut(manager, *special));
+        BOOST_CHECK(!Marked(special));
+        BOOST_CHECK(Fixture::LeavesOut(manager, *ordinary));
+        BOOST_CHECK(Marked(ordinary));
+    }
+    Fixture::SetMasternode(manager, false);
 }
 
 // The node names its tip to the lock manager right after it connects a block, not in the same step. Until it does the

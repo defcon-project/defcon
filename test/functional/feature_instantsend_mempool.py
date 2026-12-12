@@ -8,8 +8,8 @@ The mempool does not evict the transactions it pins for locks (instantsendusage:
 marks to keep) to make room, so masternodes limit which ordinary transactions in their mempool they sign
 locks for:
 - the feerate a masternode asks to sign a lock doubles once instantsendusage reaches a set number of bytes
-  (here -instantsendfeestart), and falls back when the pinned transactions are mined; that fall does not
-  offer a transaction left out again;
+  (here -instantsendfeestart), and falls back when the pinned transactions are mined; the masternodes then
+  offer a transaction they left out again, and it is locked before it is mined;
 - a fee delta counts towards that feerate;
 - a masternode that leaves a transaction out holds back its share of the signing; the lock the quorum signs
   without it reaches it from its peers, which announce locks to masternodes too;
@@ -190,20 +190,19 @@ class InstantSendMempoolTest(DashTestFramework):
         for node in self.nodes:
             assert not self.has_lock(node, cheap)
 
-        self.log.info("The locked transactions are mined: the feerate asked falls, and that does not offer the one left out again")
+        self.log.info("The locked transactions are mined: the feerate asked falls, and the masternodes offer the one left out again: it is locked before it is mined")
         # A block of the locked ones alone: the one left out stays unconfirmed
         self.wait_in_mempools(fillers + [double], [self.nodes[0]])
         self.generateblock(self.nodes[0], output=self.nodes[0].getnewaddress(), transactions=fillers + [double])
-        for node in self.mns:
-            assert_equal(self.usage(node), 0)
-            assert_equal(self.lock_fee(node), self.relayfee)
-        # The control: one sent now that pays as little is locked
-        again = self.send(self.coins.pop(), 1.5)
+        # Its own lock, not a ChainLock on a block of it: no block has it, and every mempool still holds it
         for node in self.nodes:
-            self.wait_for_instantlock(again, node)
+            self.wait_for_lock_itself(cheap, node)
         for node in self.nodes:
             assert cheap in node.getrawmempool()
-            assert not self.has_lock(node, cheap)
+        # Only its lock is pinned now, far below -instantsendfeestart: the feerate asked is the minimum again
+        for node in self.mns:
+            assert_greater_than(LOCK_FEE_START, self.usage(node))
+            assert_equal(self.lock_fee(node), self.relayfee)
         self.mine_mempools()
 
     def test_fee_delta_counts(self):

@@ -2,7 +2,9 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <llmq/context.h>
 #include <policy/policy.h>
+#include <policy/settings.h>
 #include <txmempool.h>
 #include <util/system.h>
 #include <util/time.h>
@@ -11,6 +13,8 @@
 
 #include <boost/test/unit_test.hpp>
 #include <limits>
+#include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -733,6 +737,321 @@ BOOST_AUTO_TEST_CASE(LockSigningPauseTest)
     BOOST_CHECK(IsLockSigningPaused(1, 0));
     BOOST_CHECK(IsLockSigningPaused(1, -5));
     BOOST_CHECK(!IsLockSigningPaused(0, -5));
+}
+
+//! The minimum relay feerate for as long as it lives, and back to what it was however the case ends.
+struct RelayFeeFor {
+    const CFeeRate before{::minRelayTxFee};
+    explicit RelayFeeFor(CAmount fee_per_k) { ::minRelayTxFee = CFeeRate{fee_per_k}; }
+    ~RelayFeeFor() { ::minRelayTxFee = before; }
+    RelayFeeFor(const RelayFeeFor&) = delete;
+    RelayFeeFor& operator=(const RelayFeeFor&) = delete;
+};
+
+//! A transaction of the same size as every other one made here, told apart by the output it spends.
+static CMutableTransaction LeftOutTx(uint32_t n)
+{
+    CMutableTransaction tx;
+    tx.vin.resize(1);
+    tx.vin[0].prevout = COutPoint{uint256::ONE, n};
+    tx.vin[0].scriptSig = CScript() << OP_1;
+    tx.vout.resize(1);
+    tx.vout[0].scriptPubKey = CScript() << OP_1 << OP_EQUAL;
+    tx.vout[0].nValue = COIN;
+    return tx;
+}
+
+//! The level the mempool keeps for a marked transaction, -1 for one that is not marked.
+static int LeftOutLevel(const CTxMemPool& pool, const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(pool.cs)
+{
+    const auto it{pool.mapTx.find(txid)};
+    BOOST_REQUIRE(it != pool.mapTx.end());
+    return it->GetLockLeftOutLevel();
+}
+
+//! The smallest fee of a transaction of `size` that pays `fee_per_k`, checked against PaysFeePerK.
+static CAmount LeastFee(CAmount fee_per_k, int64_t size)
+{
+    const CAmount fee{(fee_per_k * size + 999) / 1000};
+    BOOST_REQUIRE(PaysFeePerK(fee, size, fee_per_k));
+    BOOST_REQUIRE(fee == 0 || !PaysFeePerK(fee - 1, size, fee_per_k));
+    return fee;
+}
+
+//! What is marked: taken out with the lowest feerate asked, then marked again as it was.
+static std::set<uint256> MarkedTxs(CTxMemPool& pool) EXCLUSIVE_LOCKS_REQUIRED(pool.cs)
+{
+    std::set<uint256> marked;
+    for (const auto& tx : pool.TakeLockLeftOut(GetLockFeePerK(::minRelayTxFee.GetFeePerK(), 1), 1000)) marked.insert(tx->GetHash());
+    for (const auto& txid : marked) pool.MarkLockLeftOut(txid);
+    return marked;
+}
+
+// The level of a marked transaction is how many of the feerates asked for a lock it pays: the minimum relay feerate
+// times 1, 2, 4 ... 1024, with its fee delta. It follows the delta both ways, and only a transaction in the mempool is
+// marked. A minimum of zero asks nothing of a fee that is not negative, and several levels the same where the feerate
+// stops at MAX_MONEY.
+BOOST_AUTO_TEST_CASE(LockLeftOutLevelTest)
+{
+    const RelayFeeFor relay_fee{1000};
+    CTxMemPool pool;
+    LOCK2(cs_main, pool.cs);
+    TestMemPoolEntryHelper entry;
+    const int64_t size{static_cast<int64_t>(CTransaction{LeftOutTx(0)}.GetTotalSize())};
+    uint32_t n{0};
+    const auto add = [&](CAmount fee) {
+        const CMutableTransaction tx{LeftOutTx(n++)};
+        pool.addUnchecked(entry.Fee(fee).FromTx(tx));
+        BOOST_REQUIRE_EQUAL(pool.mapTx.find(tx.GetHash())->GetTxSize(), size);
+        return tx.GetHash();
+    };
+
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    for (int k = 0; k <= 10; ++k) {
+        BOOST_TEST_CONTEXT("level " << k)
+        {
+            const CAmount fee{LeastFee(GetLockFeePerK(1000, uint64_t{1} << k), size)};
+            const auto exact{add(fee)};
+            const auto below{add(fee - 1)};
+            pool.MarkLockLeftOut(exact);
+            pool.MarkLockLeftOut(below);
+            BOOST_CHECK_EQUAL(LeftOutLevel(pool, exact), k + 1);
+            BOOST_CHECK_EQUAL(LeftOutLevel(pool, below), k);
+        }
+    }
+    BOOST_CHECK(pool.HasLockLeftOut());
+    const auto none{add(0)};
+    pool.MarkLockLeftOut(none);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, none), 0);
+
+    // The delta counts, up and down; a transaction that is not marked stays so
+    const auto prioritised{add(0)};
+    const auto unmarked{add(0)};
+    pool.MarkLockLeftOut(prioritised);
+    const CAmount level3{LeastFee(GetLockFeePerK(1000, 8), size)};
+    pool.PrioritiseTransaction(prioritised, level3);
+    pool.PrioritiseTransaction(unmarked, level3);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, prioritised), 4);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, unmarked), -1);
+    pool.PrioritiseTransaction(prioritised, -1);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, prioritised), 3);
+    pool.PrioritiseTransaction(prioritised, -level3);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, prioritised), 0);
+
+    // Marked again, then unmarked
+    pool.MarkLockLeftOut(prioritised);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, prioritised), 0);
+    pool.UnmarkLockLeftOut(prioritised);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, prioritised), -1);
+    pool.UnmarkLockLeftOut(prioritised);
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, prioritised), -1);
+
+    // A transaction that is not in the mempool is not marked
+    const CMutableTransaction absent{LeftOutTx(100000)};
+    pool.MarkLockLeftOut(absent.GetHash());
+    BOOST_CHECK(!pool.exists(absent.GetHash()));
+    BOOST_CHECK(MarkedTxs(pool).count(absent.GetHash()) == 0);
+
+    {
+        // A minimum of zero: every level asks nothing, and a fee below zero pays none of them
+        const RelayFeeFor zero{0};
+        const auto free{add(0)};
+        pool.MarkLockLeftOut(free);
+        BOOST_CHECK_EQUAL(LeftOutLevel(pool, free), 11);
+        pool.PrioritiseTransaction(free, -1);
+        BOOST_CHECK_EQUAL(LeftOutLevel(pool, free), 0);
+        pool.PrioritiseTransaction(free, 1);
+        BOOST_CHECK_EQUAL(LeftOutLevel(pool, free), 11);
+    }
+    {
+        // From the eighth level on the feerate asked stops at MAX_MONEY: those levels are the same
+        const CAmount high{MAX_MONEY / 128 + 1};
+        const RelayFeeFor saturated{high};
+        BOOST_REQUIRE_EQUAL(GetLockFeePerK(high, 128), MAX_MONEY);
+        BOOST_REQUIRE_LT(GetLockFeePerK(high, 64), MAX_MONEY);
+        const auto top{add(LeastFee(MAX_MONEY, size))};
+        const auto seventh{add(LeastFee(MAX_MONEY, size) - 1)};
+        pool.MarkLockLeftOut(top);
+        pool.MarkLockLeftOut(seventh);
+        BOOST_CHECK_EQUAL(LeftOutLevel(pool, top), 11);
+        BOOST_CHECK_EQUAL(LeftOutLevel(pool, seventh), 7);
+    }
+}
+
+// A mark goes with its transaction, on every path a transaction leaves the mempool by: removed with its descendants,
+// mined, a conflict of a block, evicted to make room, expired, or the whole mempool cleared. A transaction that comes
+// back is not marked.
+BOOST_AUTO_TEST_CASE(LockLeftOutRemovalTest)
+{
+    const RelayFeeFor relay_fee{1000};
+    CTxMemPool pool;
+    // Expire asks the lock manager whether a transaction is kept for its lock
+    BOOST_REQUIRE(m_node.dmnman);
+    pool.ConnectManagers(m_node.dmnman.get(), m_node.llmq_ctx->isman.get());
+    LOCK2(cs_main, pool.cs);
+    TestMemPoolEntryHelper entry;
+    std::vector<CMutableTransaction> txs;
+    for (uint32_t i = 0; i < 6; ++i) {
+        txs.push_back(LeftOutTx(i));
+        // The fourth pays the least: the one evicted to make room
+        pool.addUnchecked(entry.Fee(i == 3 ? 200 : 10000).Time(i == 4 ? 1 : 100000).FromTx(txs.back()));
+        pool.MarkLockLeftOut(txs.back().GetHash());
+    }
+    const auto marked = [&] { return MarkedTxs(pool); };
+    BOOST_REQUIRE_EQUAL(marked().size(), 6U);
+
+    pool.removeRecursive(CTransaction{txs[0]}, REMOVAL_REASON_DUMMY);
+    BOOST_CHECK(marked().count(txs[0].GetHash()) == 0);
+
+    // A block mines the second and spends what the third spends
+    CMutableTransaction conflict{txs[2]};
+    conflict.vout[0].nValue -= 1;
+    BOOST_REQUIRE(conflict.GetHash() != txs[2].GetHash());
+    pool.removeForBlock({MakeTransactionRef(txs[1]), MakeTransactionRef(conflict)}, 1);
+    BOOST_CHECK(!pool.exists(txs[1].GetHash()));
+    BOOST_CHECK(!pool.exists(txs[2].GetHash()));
+    BOOST_CHECK(marked() == (std::set<uint256>{txs[3].GetHash(), txs[4].GetHash(), txs[5].GetHash()}));
+
+    pool.TrimToSize(pool.DynamicMemoryUsage() - 1);
+    BOOST_CHECK(!pool.exists(txs[3].GetHash()));
+    BOOST_CHECK(marked() == (std::set<uint256>{txs[4].GetHash(), txs[5].GetHash()}));
+
+    BOOST_CHECK_EQUAL(pool.Expire(std::chrono::seconds{2}), 1);
+    BOOST_CHECK(!pool.exists(txs[4].GetHash()));
+    BOOST_CHECK(marked() == std::set<uint256>{txs[5].GetHash()});
+
+    pool.removeRecursive(CTransaction{txs[5]}, REMOVAL_REASON_DUMMY);
+    BOOST_CHECK(!pool.HasLockLeftOut());
+
+    // Back in the mempool: not marked
+    pool.addUnchecked(entry.Fee(10000).FromTx(txs[0]));
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, txs[0].GetHash()), -1);
+    BOOST_CHECK(!pool.HasLockLeftOut());
+
+    pool.MarkLockLeftOut(txs[0].GetHash());
+    BOOST_CHECK(pool.HasLockLeftOut());
+    pool.clear();
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    pool.addUnchecked(entry.Fee(10000).FromTx(txs[0]));
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, txs[0].GetHash()), -1);
+    // Nothing of the old mark is left to hand back
+    BOOST_CHECK(pool.TakeLockLeftOut(GetLockFeePerK(1000, 1), 10).empty());
+}
+
+// TakeLockLeftOut hands back exactly the marked transactions that pay the feerate asked, those that pay the most levels
+// first, no more than it is asked for, and unmarks them; the others stay marked. Where several levels are the same
+// (MAX_MONEY) the amounts decide. A transaction that pays no level is not handed back, also for a feerate of zero.
+BOOST_AUTO_TEST_CASE(LockLeftOutTakeTest)
+{
+    const RelayFeeFor relay_fee{1000};
+    CTxMemPool pool;
+    LOCK2(cs_main, pool.cs);
+    TestMemPoolEntryHelper entry;
+    const int64_t size{static_cast<int64_t>(CTransaction{LeftOutTx(0)}.GetTotalSize())};
+    uint32_t n{0};
+    std::map<uint256, int> level_of;
+    const auto add = [&](int level) {
+        const CMutableTransaction tx{LeftOutTx(n++)};
+        const CAmount fee{level == 0 ? 0 : LeastFee(GetLockFeePerK(::minRelayTxFee.GetFeePerK(), uint64_t{1} << (level - 1)), size)};
+        pool.addUnchecked(entry.Fee(fee).FromTx(tx));
+        pool.MarkLockLeftOut(tx.GetHash());
+        BOOST_REQUIRE_EQUAL(LeftOutLevel(pool, tx.GetHash()), level);
+        level_of[tx.GetHash()] = level;
+        return tx.GetHash();
+    };
+    const auto levels = [&](const std::vector<CTransactionRef>& txs) {
+        std::vector<int> out;
+        for (const auto& tx : txs) out.push_back(level_of.at(tx->GetHash()));
+        return out;
+    };
+
+    const auto one{add(1)};
+    add(3);
+    add(3);
+    add(5);
+    add(11);
+    const auto zero{add(0)};
+    // Asked four times the minimum (the third level): the levels from three on, the highest first
+    const auto taken{pool.TakeLockLeftOut(GetLockFeePerK(1000, 4), 10)};
+    BOOST_CHECK(levels(taken) == (std::vector<int>{11, 5, 3, 3}));
+    for (const auto& tx : taken) BOOST_CHECK_EQUAL(LeftOutLevel(pool, tx->GetHash()), -1);
+    BOOST_CHECK(pool.HasLockLeftOut());
+    // Asked the minimum: the first level; the one that pays nothing stays
+    const auto rest{pool.TakeLockLeftOut(GetLockFeePerK(1000, 1), 10)};
+    BOOST_REQUIRE_EQUAL(rest.size(), 1U);
+    BOOST_CHECK(rest[0]->GetHash() == one);
+    BOOST_CHECK(pool.HasLockLeftOut());
+    BOOST_CHECK_EQUAL(LeftOutLevel(pool, zero), 0);
+    pool.UnmarkLockLeftOut(zero);
+    BOOST_CHECK(!pool.HasLockLeftOut());
+    BOOST_CHECK(pool.TakeLockLeftOut(GetLockFeePerK(1000, 1), 10).empty());
+
+    // No more than asked for
+    for (int i = 0; i < 5; ++i) add(2);
+    BOOST_CHECK_EQUAL(pool.TakeLockLeftOut(GetLockFeePerK(1000, 2), 2).size(), 2U);
+    BOOST_CHECK(pool.HasLockLeftOut());
+    BOOST_CHECK_EQUAL(pool.TakeLockLeftOut(GetLockFeePerK(1000, 2), 10).size(), 3U);
+    BOOST_CHECK(!pool.HasLockLeftOut());
+
+    {
+        // A minimum of zero: a fee below zero pays no level, and is not handed back
+        const RelayFeeFor zero_fee{0};
+        const CMutableTransaction tx{LeftOutTx(n++)};
+        pool.addUnchecked(entry.Fee(0).FromTx(tx));
+        pool.PrioritiseTransaction(tx.GetHash(), -1);
+        pool.MarkLockLeftOut(tx.GetHash());
+        BOOST_CHECK_EQUAL(LeftOutLevel(pool, tx.GetHash()), 0);
+        BOOST_CHECK(pool.TakeLockLeftOut(0, 10).empty());
+        BOOST_CHECK(pool.HasLockLeftOut());
+        pool.PrioritiseTransaction(tx.GetHash(), 1);
+        BOOST_CHECK_EQUAL(pool.TakeLockLeftOut(0, 10).size(), 1U);
+        BOOST_CHECK(!pool.HasLockLeftOut());
+    }
+    {
+        // The levels from the eighth on ask MAX_MONEY: one that pays the seventh only is not handed back for them
+        const CAmount high{MAX_MONEY / 128 + 1};
+        const RelayFeeFor saturated{high};
+        const auto top{add(11)};
+        const auto seventh{add(7)};
+        const auto at_max{pool.TakeLockLeftOut(MAX_MONEY, 10)};
+        BOOST_REQUIRE_EQUAL(at_max.size(), 1U);
+        BOOST_CHECK(at_max[0]->GetHash() == top);
+        const auto at_64{pool.TakeLockLeftOut(GetLockFeePerK(high, 64), 10)};
+        BOOST_REQUIRE_EQUAL(at_64.size(), 1U);
+        BOOST_CHECK(at_64[0]->GetHash() == seventh);
+    }
+}
+
+// The marks count in the mempool's memory usage: a mark made after the mempool was cut to its limit (the lock manager
+// decides after the arrival's TrimToSize) is cut at the next one.
+BOOST_AUTO_TEST_CASE(LockLeftOutMemoryTest)
+{
+    const RelayFeeFor relay_fee{1000};
+    CTxMemPool pool;
+    LOCK2(cs_main, pool.cs);
+    TestMemPoolEntryHelper entry;
+    std::vector<uint256> txids;
+    for (uint32_t i = 0; i < 50; ++i) {
+        const CMutableTransaction tx{LeftOutTx(i)};
+        pool.addUnchecked(entry.Fee(10000 + i).FromTx(tx));
+        txids.push_back(tx.GetHash());
+    }
+    const size_t before{pool.DynamicMemoryUsage()};
+    for (const auto& txid : txids) pool.MarkLockLeftOut(txid);
+    const size_t marked{pool.DynamicMemoryUsage()};
+    BOOST_CHECK_GT(marked, before);
+    // Marked again, at the same level: no more memory
+    pool.MarkLockLeftOut(txids[0]);
+    BOOST_CHECK_EQUAL(pool.DynamicMemoryUsage(), marked);
+    BOOST_CHECK_EQUAL(pool.TakeLockLeftOut(GetLockFeePerK(1000, 1), 100).size(), txids.size());
+    BOOST_CHECK_EQUAL(pool.DynamicMemoryUsage(), before);
+
+    // At its limit, then marked: over it, and the next cut brings it back under
+    for (const auto& txid : txids) pool.MarkLockLeftOut(txid);
+    BOOST_REQUIRE_GT(pool.DynamicMemoryUsage(), before);
+    pool.TrimToSize(before);
+    BOOST_CHECK_LE(pool.DynamicMemoryUsage(), before);
+    BOOST_CHECK_LT(pool.size(), txids.size());
 }
 
 BOOST_AUTO_TEST_CASE(MempoolAncestryTests)

@@ -337,6 +337,12 @@ private:
     //! takes it (ReviewMempoolPins)
     mutable std::atomic<bool> m_decided_while_off{false};
 
+    //! How many left-out transactions the worker offers again at most in one of its rounds (ReofferLeftOutTxs)
+    static constexpr size_t MAX_REOFFER_BATCH{100};
+    //! Set by a decision that stopped for a reason of the whole node: InstantSend or its mempool signing switched off,
+    //! or the chain not synced (ProcessTx, IsLocked); the worker takes it after a batch, and marks the batch again
+    mutable std::atomic<bool> m_reoffer_saw_off{false};
+
     /** For tests: called once a lock's transaction was looked up, before the lock is stored or queued */
     std::function<void()> m_after_lookup_hook_for_test;
     /** For tests: called with the transaction the peers are about to be asked for */
@@ -345,6 +351,8 @@ private:
     std::function<void()> m_removal_hook_for_test;
     /** For tests: called with a transaction LeavesOutForMempool left out */
     std::function<void(const uint256&)> m_left_out_hook_for_test;
+    /** For tests: called with each transaction the worker offers again, before ProcessTx */
+    std::function<void(const uint256&)> m_reoffer_hook_for_test;
 
 public:
     /** What ProcessInstantSendLock did with a lock */
@@ -394,9 +402,15 @@ private:
      *  (instantsendusage): once the rules are in force, this node starts no signing of a lock for an ordinary
      *  transaction in its mempool while signing is paused, nor while it pays less than the feerate asked (with its fee
      *  delta); the quorum may still lock it without this node. One that is not in the mempool is never left out.
-     *  Leaving one out creates no signing state, and neither the end of the pause nor a fall of the feerate asked
-     *  does by itself offer it again; a retry that waits for it stays, and asks again. */
-    [[nodiscard]] bool LeavesOutForMempool(const CTransaction& tx) const;
+     *  Leaving one out creates no signing state; a masternode marks it in the mempool, under the same hold of its
+     *  lock, and the worker offers it again once signing is not paused and it pays the feerate asked then, which may
+     *  have fallen (ReofferLeftOutTxs). A retry that waits for it stays, and asks again. `whole`: the caller goes the
+     *  whole way of ProcessTx (the shares for the inputs too), so a transaction it lets through is marked no longer. */
+    [[nodiscard]] bool LeavesOutForMempool(const CTransaction& tx, bool whole) const;
+    /** Offer again the transactions LeavesOutForMempool left out that pay the feerate asked now and are still in the
+     *  mempool, at most MAX_REOFFER_BATCH of them. Whether there are any is read from the mempool as it is: no signal
+     *  is kept. The worker runs this once a round; it returns how many it offered. */
+    size_t ReofferLeftOutTxs() EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests);
 
     /** The feerate an ordinary transaction in the mempool has to pay for this node to sign a lock for it, or nullopt
      *  while signing is paused (IsLockSigningPaused) */

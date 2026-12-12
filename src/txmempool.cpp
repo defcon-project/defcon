@@ -17,6 +17,7 @@
 #include <reverse_iterator.h>
 #include <util/check.h>
 #include <util/moneystr.h>
+#include <util/overflow.h>
 #include <util/system.h>
 #include <util/time.h>
 #include <validationinterface.h>
@@ -764,6 +765,7 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
     // even if not directly reported below.
     uint64_t mempool_sequence = GetAndIncrementSequence();
     m_pin_candidates.erase(it->GetTx().GetHash());
+    EraseLockLeftOut(it);
 
     if (reason != MemPoolRemovalReason::BLOCK) {
         // Notify clients that a transaction has been removed from the mempool
@@ -1203,6 +1205,8 @@ void CTxMemPool::_clear()
     m_pinned_usage = 0;
     m_pin_candidates.clear();
     m_has_pin_candidates = false;
+    m_lock_left_out.clear();
+    m_has_lock_left_out = false;
     lastRollingFeeUpdate = GetTime();
     blockSinceLastRollingFeeBump = false;
     rollingMinimumFeeRate = 0;
@@ -1604,6 +1608,8 @@ void CTxMemPool::PrioritiseTransaction(const uint256& hash, const CAmount& nFeeD
         txiter it = mapTx.find(hash);
         if (it != mapTx.end()) {
             mapTx.modify(it, update_fee_delta(delta));
+            // A marked transaction may pay another level of the feerate asked for a lock now: marked again at it
+            if (it->GetLockLeftOutLevel() >= 0) MarkLockLeftOut(hash);
             // Now update all ancestors' modified fees with descendants
             setEntries setAncestors;
             uint64_t nNoLimit = std::numeric_limits<uint64_t>::max();
@@ -1707,7 +1713,7 @@ void CCoinsViewMemPool::PackageAddTransaction(const CTransactionRef& tx)
 size_t CTxMemPool::DynamicMemoryUsage() const {
     LOCK(cs);
     // Estimate the overhead of mapTx to be 12 pointers + an allocation, as no exact formula for boost::multi_index_contained is implemented.
-    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(vTxHashes) + memusage::DynamicUsage(m_pin_candidates) + cachedInnerUsage;
+    return memusage::MallocUsage(sizeof(CTxMemPoolEntry) + 12 * sizeof(void*)) * mapTx.size() + memusage::DynamicUsage(mapNextTx) + memusage::DynamicUsage(mapDeltas) + memusage::DynamicUsage(vTxHashes) + memusage::DynamicUsage(m_pin_candidates) + memusage::DynamicUsage(m_lock_left_out) + cachedInnerUsage;
 }
 
 void CTxMemPool::RemoveUnbroadcastTx(const uint256& txid, const bool unchecked) {
@@ -1851,6 +1857,77 @@ void CTxMemPool::SetLockFeeSteps(uint64_t start_bytes, uint64_t step_bytes)
     LOCK(cs);
     m_lock_fee_start_bytes = start_bytes;
     m_lock_fee_step_bytes = step_bytes;
+}
+
+bool PaysLockFee(const TxMempoolInfo& info, CAmount fee_per_k)
+{
+    return PaysFeePerK(SaturatingAdd(info.fee, info.nFeeDelta), static_cast<int64_t>(info.vsize), fee_per_k);
+}
+
+int8_t CTxMemPool::LockFeeLevel(txiter it) const
+{
+    // The lock manager's question (PaysLockFee on the entry's info) for each level of the feerate asked: the minimum
+    // relay fee times 1, 2, 4 ... 2^MEMPOOL_LOCK_FEE_MAX_DOUBLINGS. A higher level asks no less, so the levels an entry
+    // pays are the lowest ones.
+    const TxMempoolInfo info{GetInfo(it)};
+    int8_t level{0};
+    while (level <= static_cast<int8_t>(MEMPOOL_LOCK_FEE_MAX_DOUBLINGS) &&
+           PaysLockFee(info, GetLockFeePerK(::minRelayTxFee.GetFeePerK(), uint64_t{1} << level))) {
+        ++level;
+    }
+    return level;
+}
+
+void CTxMemPool::EraseLockLeftOut(txiter it)
+{
+    AssertLockHeld(cs);
+    const int8_t level{it->GetLockLeftOutLevel()};
+    if (level < 0) return;
+    m_lock_left_out.erase(std::make_pair(level, it->GetTx().GetHash()));
+    mapTx.modify(it, [](CTxMemPoolEntry& e) { e.SetLockLeftOutLevel(-1); });
+    m_has_lock_left_out = !m_lock_left_out.empty();
+}
+
+void CTxMemPool::MarkLockLeftOut(const uint256& txid)
+{
+    AssertLockHeld(cs);
+    const txiter it{mapTx.find(txid)};
+    if (it == mapTx.end()) return;
+    const int8_t level{LockFeeLevel(it)};
+    // Marked at that level already (left out again, by a retry for instance): nothing changes
+    if (it->GetLockLeftOutLevel() == level) return;
+    EraseLockLeftOut(it);
+    m_lock_left_out.emplace(level, txid);
+    mapTx.modify(it, [level](CTxMemPoolEntry& e) { e.SetLockLeftOutLevel(level); });
+    m_has_lock_left_out = true;
+}
+
+void CTxMemPool::UnmarkLockLeftOut(const uint256& txid)
+{
+    AssertLockHeld(cs);
+    if (const txiter it{mapTx.find(txid)}; it != mapTx.end()) EraseLockLeftOut(it);
+}
+
+std::vector<CTransactionRef> CTxMemPool::TakeLockLeftOut(CAmount fee_per_k, size_t max)
+{
+    AssertLockHeld(cs);
+    std::vector<CTransactionRef> taken;
+    while (taken.size() < max && !m_lock_left_out.empty()) {
+        const auto [level, txid]{*m_lock_left_out.begin()};
+        // An entry pays fee_per_k when the highest level it pays asks that much or more: every feerate asked for a
+        // lock is one of these levels. The entries come by level, the highest first: the first that does not pay ends it.
+        if (level == 0 || GetLockFeePerK(::minRelayTxFee.GetFeePerK(), uint64_t{1} << (level - 1)) < fee_per_k) break;
+        const txiter it{mapTx.find(txid)};
+        // removeUnchecked takes an entry out as it leaves: a marked transaction is in the mempool
+        if (!Assume(it != mapTx.end())) {
+            m_lock_left_out.erase(m_lock_left_out.begin());
+            continue;
+        }
+        taken.push_back(it->GetSharedTx());
+        EraseLockLeftOut(it);
+    }
+    m_has_lock_left_out = !m_lock_left_out.empty();
+    return taken;
 }
 
 void CTxMemPool::ReviewInstantSendPins()

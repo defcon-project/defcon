@@ -533,11 +533,12 @@ std::optional<CFeeRate> CInstantSendManager::GetLockFeeFloor() const
 
 static bool MeetsLockFee(const TxMempoolInfo& info, const CFeeRate& lock_fee)
 {
-    // The fee delta counts: a mixing transaction pays no fee and is prioritised instead
-    return PaysFeePerK(SaturatingAdd(info.fee, info.nFeeDelta), static_cast<int64_t>(info.vsize), lock_fee.GetFeePerK());
+    // The fee delta counts: a mixing transaction pays no fee and is prioritised instead. The mempool asks the same
+    // when it marks a transaction left out (MarkLockLeftOut).
+    return PaysLockFee(info, lock_fee.GetFeePerK());
 }
 
-bool CInstantSendManager::LeavesOutForMempool(const CTransaction& tx) const
+bool CInstantSendManager::LeavesOutForMempool(const CTransaction& tx, bool whole) const
 {
     // The mempool pins no special transaction for its lock, so what the transactions it pins for locks take up there
     // (instantsendusage) is no reason to leave one out
@@ -553,14 +554,22 @@ bool CInstantSendManager::LeavesOutForMempool(const CTransaction& tx) const
         // spent since), or one that left the mempool after it came this way.
         if (!info.tx) return false;
         lock_fee = GetLockFeeFloor();
-        if (lock_fee && MeetsLockFee(info, *lock_fee)) return false;
+        if (lock_fee && MeetsLockFee(info, *lock_fee)) {
+            // Let through on the whole way (ProcessTx): nothing to offer again. A signature for an input leads to the
+            // share for the lock only, and the shares for its other inputs may still be missing: the mark stays.
+            if (whole) mempool.UnmarkLockLeftOut(tx.GetHash());
+            return false;
+        }
+        // Marked in the mempool under this hold, while the transaction is there: the mark goes at the latest as it
+        // leaves (removeUnchecked), and no notice that comes later can change it
+        if (m_is_masternode) mempool.MarkLockLeftOut(tx.GetHash());
     }
-    // Leaving a transaction out creates no signing state for it, and neither the end of the pause nor a fall of the
-    // feerate asked does by itself offer it again. A block that mines it brings it this way again as a transaction of
-    // a block, which is not left out; the quorum may lock it without this node, and its peers announce that lock to
-    // it. A retry that waits for it (the lock of a parent put it there) stays, and brings it this way again too
-    // (ProcessPendingRetryLockTxs), also while it is still in the mempool: it is then asked again whether signing is
-    // paused and what it pays.
+    // Leaving a transaction out creates no signing state for it. On a masternode the worker offers it again once
+    // signing is not paused and it pays the feerate asked then, which may have fallen (ReofferLeftOutTxs). A block that
+    // mines it brings it this way again as a transaction of a block, which is not left out; the quorum may lock it
+    // without this node, and its peers announce that lock to it. A retry that waits for it (the lock of a parent put it
+    // there) stays, and brings it this way again too (ProcessPendingRetryLockTxs), also while it is still in the
+    // mempool: it is then asked again whether signing is paused and what it pays.
     if (!lock_fee) {
         LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: not signing, instantsendusage is more than half of -maxmempool, or %u MB if that is less\n",
                  __func__, tx.GetHash().ToString(), DEFAULT_MAX_MEMPOOL_SIZE / 2);
@@ -574,7 +583,11 @@ bool CInstantSendManager::LeavesOutForMempool(const CTransaction& tx) const
 
 void CInstantSendManager::ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
 {
-    if (!m_is_masternode || !IsInstantSendEnabled() || !m_mn_sync.IsBlockchainSynced()) {
+    if (!m_is_masternode) return;
+    if (!IsInstantSendEnabled() || !m_mn_sync.IsBlockchainSynced()) {
+        // A reason of the whole node: a left-out transaction the worker offers again now is marked again
+        // (ReofferLeftOutTxs)
+        m_reoffer_saw_off = true;
         return;
     }
 
@@ -601,13 +614,16 @@ void CInstantSendManager::ProcessTx(const CTransaction& tx, bool fRetroactive, c
     // However, if we are processing a tx because it was included in a block we should
     // sign even if mempool IS signing is disabled. This allows a ChainLock to happen on this
     // block after we retroactively locked all transactions.
-    if (!IsInstantSendMempoolSigningEnabled() && !fRetroactive) return;
+    if (!IsInstantSendMempoolSigningEnabled() && !fRetroactive) {
+        m_reoffer_saw_off = true;
+        return;
+    }
 
     // A masternode that leaves the transaction out for the mempool's sake takes no part in the signing for now, and
     // leaving it out creates no signing state: what it gave before stays (a share for an input, given before the pause
     // began, counts when it signs later). The quorum may lock the transaction without it: that lock reaches the node as
     // it reaches every node, announced by its peers (masternode peers announce locks to it too: net_processing).
-    if (LeavesOutForMempool(tx)) {
+    if (LeavesOutForMempool(tx, /*whole=*/true)) {
         return;
     }
 
@@ -787,7 +803,7 @@ void CInstantSendManager::HandleNewInputLockRecoveredSig(const CRecoveredSig& re
     // The request id of an input is that of every transaction that spends it, so the record that led here need not be
     // of this transaction, and signing may have paused, or the feerate asked risen, since the node gave its share for
     // the input. Whether the node gives its share for the lock is this transaction's own question, asked now.
-    if (LeavesOutForMempool(*tx)) return;
+    if (LeavesOutForMempool(*tx, /*whole=*/false)) return;
 
     TrySignInstantSendLock(*tx);
 }
@@ -1487,6 +1503,8 @@ void CInstantSendManager::StoreLockForTx(const uint256& hash, const CInstantSend
     if (KeepsLockedTxs() && !tx.HasExtraPayloadField()) {
         mempool.PinInstantSendLocked(islock.txid);
     }
+    // Locked (by the quorum without this node, if it left the transaction out): nothing to offer again
+    mempool.UnmarkLockLeftOut(islock.txid);
 }
 
 const CBlockIndex* CInstantSendManager::FindUnspentInChain(const CTransaction& tx) const
@@ -2068,6 +2086,9 @@ CInstantSendLockPtr CInstantSendManager::GetInstantSendLockByTxid(const uint256&
 bool CInstantSendManager::IsLocked(const uint256& txHash) const
 {
     if (!IsInstantSendEnabled()) {
+        // A parent asked for while InstantSend is off counts as not locked (CheckCanLock): a left-out transaction the
+        // worker offers again now is marked again (ReofferLeftOutTxs)
+        m_reoffer_saw_off = true;
         return false;
     }
 
@@ -2167,6 +2188,69 @@ void CInstantSendManager::ReviewMempoolPins()
     }
 }
 
+size_t CInstantSendManager::ReofferLeftOutTxs()
+{
+    // Only a masternode marks what it leaves out: with nothing marked, no lock is taken
+    if (!m_is_masternode || !mempool.HasLockLeftOut()) return 0;
+    // A decision of this batch that stops for a reason of the whole node sets it again
+    m_reoffer_saw_off = false;
+    // While the node does not sign locks for the mempool, the marks stay: they are taken once it does again
+    if (!IsInstantSendEnabled() || !IsInstantSendMempoolSigningEnabled() || !m_mn_sync.IsBlockchainSynced() ||
+        GetLLMQType() == Consensus::LLMQType::LLMQ_NONE) {
+        return 0;
+    }
+    std::vector<CTransactionRef> batch;
+    {
+        // Whether signing is paused, the feerate asked and the marks are read under one hold of the mempool's lock, as
+        // LeavesOutForMempool reads them. Only a transaction left out under the rules is marked, and once in force the
+        // rules stay (KeepsLockedTxs).
+        LOCK(mempool.cs);
+        const auto lock_fee{GetLockFeeFloor()};
+        if (!lock_fee) return 0;
+        batch = mempool.TakeLockLeftOut(lock_fee->GetFeePerK(), MAX_REOFFER_BATCH);
+    }
+    if (batch.empty()) return 0;
+    const auto& params{Params().GetConsensus()};
+    size_t offered{0};
+    size_t next{0};
+    try {
+        for (; next < batch.size(); ++next) {
+            const auto& tx{batch[next]};
+            // Locked since it was marked: nothing to sign (StoreLockForTx takes the mark of a lock stored before the
+            // batch)
+            if (db.HasActiveInstantSendLock(tx->GetHash())) continue;
+            // Gone from the mempool since the batch was taken (mined, or removed as the conflict of a block): not offered
+            // again. What is left between this look and the decision is what the arrival of a transaction has too.
+            if (!mempool.exists(tx->GetHash())) continue;
+            if (m_reoffer_hook_for_test) m_reoffer_hook_for_test(tx->GetHash());
+            // What the transaction's arrival does (TransactionAddedToMempool): LeavesOutForMempool asks again, and
+            // marks it again if it is still left out
+            ProcessTx(*tx, /*fRetroactive=*/false, params);
+            ++offered;
+        }
+    } catch (...) {
+        // What was not offered yet is marked again, for a node that goes on after the error; all of the batch where a
+        // decision of it stopped for a reason of the whole node (one locked since is passed over in the next batch)
+        const size_t from{m_reoffer_saw_off.exchange(false) ? 0 : next};
+        LOCK(mempool.cs);
+        for (size_t i{from}; i < batch.size(); ++i) mempool.MarkLockLeftOut(batch[i]->GetHash());
+        throw;
+    }
+    if (m_reoffer_saw_off.exchange(false)) {
+        // A decision of the batch may have stopped for a reason of the whole node: the batch is marked again, and taken
+        // once the node signs again. What left the mempool is not marked (MarkLockLeftOut), nor what is locked.
+        std::vector<uint256> again;
+        for (const auto& tx : batch) {
+            if (!db.HasActiveInstantSendLock(tx->GetHash())) again.push_back(tx->GetHash());
+        }
+        LOCK(mempool.cs);
+        for (const auto& txid : again) mempool.MarkLockLeftOut(txid);
+    }
+    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- offered %d of %d left-out transactions again\n", __func__,
+             offered, batch.size());
+    return offered;
+}
+
 bool CInstantSendManager::HasInstantSendEvidence(const CTransaction& tx) const
 {
     if (!KeepsLockedTxs() || !IsInstantSendEnabled() || tx.HasExtraPayloadField()) {
@@ -2222,6 +2306,9 @@ void CInstantSendManager::WorkThreadMain(PeerManager& peerman)
             fMoreWork = ProcessPendingInstantSendLocks(peerman);
             ReviewMempoolPins();
             ProcessPendingRetryLockTxs();
+            // One batch a round: a round with nothing else to do sleeps as before, and the steps above do not run
+            // again for each batch of a long list
+            ReofferLeftOutTxs();
         } catch (const CoinbaseChainlockReadError& e) {
             LogPrintf("%s: local ChainLock history unavailable: %s\n", __func__, e.what());
             // The batch is back in the queue (RequeueOnHistoryReadError). Retry after a pause rather than at the
