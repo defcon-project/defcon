@@ -2655,6 +2655,12 @@ bool CChainState::ConnectBlock(const CBlock& block, BlockValidationState& state,
         pindex->nStatus |= BLOCK_V231_RULES;
         m_blockman.m_dirty_blockindex.insert(pindex);
     }
+    // The same for the rule against a negative transaction version, which the block passed above:
+    // NeedsTxVersionRevalidation() does not read a block with the mark from disk.
+    if (pindex->nHeight >= consensus_params.DIP0003Height && !(pindex->nStatus & BLOCK_TX_VERSION_CHECKED)) {
+        pindex->nStatus |= BLOCK_TX_VERSION_CHECKED;
+        m_blockman.m_dirty_blockindex.insert(pindex);
+    }
 
     int64_t nTime6 = GetTimeMicros();
 
@@ -4777,6 +4783,63 @@ bool CChainState::NeedsV231Revalidation() const
             return true;
         }
     }
+    return false;
+}
+
+bool CChainState::NeedsTxVersionRevalidation()
+{
+    AssertLockHeld(cs_main);
+    // Loading the chain takes the stored tip as it is, and only the last few blocks are verified again. A version from
+    // before the rule against a negative transaction version took such a transaction in a block from the DIP3 height
+    // on, and such a block would stay in the active chain, and be built on, although ConnectBlock() refuses it wherever
+    // this version connects it (-reindex-chainstate). So each block of that part of the chain is checked once.
+    const Consensus::Params& consensus_params{m_params.GetConsensus()};
+    std::vector<CBlockIndex*> unchecked;
+    for (CBlockIndex* block{m_chain.Tip()}; block != nullptr && block->nHeight >= consensus_params.DIP0003Height; block = block->pprev) {
+        if (!(block->nStatus & BLOCK_TX_VERSION_CHECKED)) unchecked.push_back(block);
+    }
+    if (unchecked.empty()) return false;
+    LogPrintf("Checking the transaction versions of %u stored blocks at or above the DIP3 height %d\n", unchecked.size(),
+              consensus_params.DIP0003Height);
+    for (auto it{unchecked.rbegin()}; it != unchecked.rend(); ++it) {
+        CBlockIndex* block{*it};
+        CBlock stored;
+        if (!ReadBlockFromDisk(stored, block, consensus_params)) {
+            LogPrintf("ERROR: Block %s at height %d of the active chain cannot be read to check its transaction "
+                      "versions. Restart with -reindex.\n",
+                      block->GetBlockHash().ToString(), block->nHeight);
+            return true;
+        }
+        // ReadBlockFromDisk() compares the header alone with the index: the transactions read are the block's only
+        // where they are as many as the node counted when it took the block (nTx), and pass the check of the merkle
+        // root of its header. The count is needed too: a merkle root alone does not fix the depth of its tree.
+        if (stored.vtx.size() != block->nTx) {
+            LogPrintf("ERROR: Block %s at height %d of the active chain was read with %u transactions, where the node "
+                      "took it with %u. Restart with -reindex.\n",
+                      block->GetBlockHash().ToString(), block->nHeight, stored.vtx.size(), block->nTx);
+            return true;
+        }
+        BlockValidationState merkle_state;
+        if (!CheckMerkleRoot(stored, merkle_state)) {
+            LogPrintf("ERROR: The transactions read for block %s at height %d of the active chain do not pass the "
+                      "check of its merkle root (%s). Restart with -reindex.\n",
+                      block->GetBlockHash().ToString(), block->nHeight, merkle_state.ToString());
+            return true;
+        }
+        for (const auto& stored_tx : stored.vtx) {
+            if (stored_tx->nVersion < 0) {
+                LogPrintf("ERROR: The active chain holds block %s at height %d, at or above the DIP3 height %d, with "
+                          "transaction %s of a negative version, which an earlier version accepted. Restart with "
+                          "-reindex.\n",
+                          block->GetBlockHash().ToString(), block->nHeight, consensus_params.DIP0003Height,
+                          stored_tx->GetHash().ToString());
+                return true;
+            }
+        }
+        block->nStatus |= BLOCK_TX_VERSION_CHECKED;
+        m_blockman.m_dirty_blockindex.insert(block);
+    }
+    LogPrintf("The transaction versions of the stored blocks are checked\n");
     return false;
 }
 

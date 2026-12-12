@@ -833,6 +833,15 @@ public:
      *  height, and only a reindex validates it. Read once the chain tip is loaded. */
     bool NeedsV231Revalidation() const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
+    /** Whether the active chain holds a block at or above the DIP3 height with a transaction of a negative version,
+     *  which an earlier version connected and this version refuses wherever it connects the block (bad-txns-version).
+     *  Each block of that part of the chain that this node has not checked for it (one without
+     *  BLOCK_TX_VERSION_CHECKED) is read from disk and, once it passes, marked, so a block is read once; a block that
+     *  cannot be read, or whose transactions read are not as many as the node counted when it took the block (nTx) or
+     *  do not pass the check of the merkle root of its header, counts as not passing. Read once the chain tip is
+     *  loaded. */
+    bool NeedsTxVersionRevalidation() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
     //! Dictates whether we need to flush the cache to disk or not.
     //!
     //! @return the state of the size of the coins cache.

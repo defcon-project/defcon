@@ -498,6 +498,11 @@ std::optional<ChainstateLoadingError> LoadChainstate(bool fReset,
             if (chainstate->NeedsV231Revalidation()) {
                 return ChainstateLoadingError::ERROR_V231_BLOCKS_NEED_REVALIDATION;
             }
+            // Nor a block that an earlier version connected with a transaction of a negative version from the DIP3
+            // height on.
+            if (chainstate->NeedsTxVersionRevalidation()) {
+                return ChainstateLoadingError::ERROR_TX_VERSIONS_NEED_REVALIDATION;
+            }
         }
         // The kept block index must not hold a refusal that an earlier version stored at or above the v23.1
         // height. Under -reindex-chainstate this was asked above, before anything was wiped, and is not

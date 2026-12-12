@@ -6,6 +6,7 @@
 #include <consensus/validation.h>
 #include <evo/evodb.h>
 #include <key_io.h>
+#include <node/blockstorage.h>
 #include <node/miner.h>
 #include <policy/packages.h>
 #include <policy/policy.h>
@@ -201,4 +202,162 @@ BOOST_FIXTURE_TEST_CASE(mempool_entry_with_negative_version_is_left_out_once_dip
         BOOST_CHECK(block_tx->GetHash() != tx.GetHash());
     }
 }
+
+namespace {
+//! Moves the DIP3 height of the chain's parameters for as long as it lives. A block connected below the moved height
+//! is connected without the rule against a negative version, as an earlier release, which had no such rule, connected
+//! it, and without the mark that the rule was checked.
+class DIP3HeightMoved
+{
+    Consensus::Params& m_params;
+    const int m_height;
+
+public:
+    explicit DIP3HeightMoved(int height)
+        : m_params{const_cast<Consensus::Params&>(Params().GetConsensus())}, m_height{m_params.DIP0003Height}
+    {
+        m_params.DIP0003Height = height;
+    }
+    ~DIP3HeightMoved() { m_params.DIP0003Height = m_height; }
+};
+
+/**
+ * A block from the DIP3 height on with a transaction of a negative version, which an earlier release connected: the
+ * chain is loaded with its stored tip, so the block is found then (NeedsTxVersionRevalidation()), as ConnectBlock()
+ * refuses it when it is connected again (-reindex-chainstate). Neither way is the chain built on it. The transaction
+ * has the type given: 0 as this version writes it, or 0xffff as an earlier release wrote it back (its first four bytes
+ * ffffffff).
+ */
+struct StoredNegativeVersionSetup : public TestChain100DIP3Setup {
+    void CheckFoundWhenLoaded(uint16_t type);
+};
+
+void StoredNegativeVersionSetup::CheckFoundWhenLoaded(uint16_t type)
+{
+    const CScript scriptPubKey = CScript() << ToByteVector(coinbaseKey.GetPubKey()) << OP_CHECKSIG;
+    FillableSigningProvider keystore;
+    keystore.AddKey(coinbaseKey);
+    CMutableTransaction tx;
+    tx.nVersion = -1;
+    tx.nType = type;
+    tx.vin.emplace_back(COutPoint{m_coinbase_txns[0]->GetHash(), 0});
+    tx.vout.emplace_back(1 * COIN, scriptPubKey);
+    BOOST_REQUIRE(SignSignature(keystore, *m_coinbase_txns[0], tx, 0, SIGHASH_ALL));
+
+    std::shared_ptr<CBlock> stored;
+    {
+        DIP3HeightMoved without_the_rule{500};
+        stored = std::make_shared<CBlock>(CreateBlock({tx}, scriptPubKey, m_node.chainman->ActiveChainstate()));
+    }
+
+    // connected again, as -reindex-chainstate connects it, the block is refused
+    BlockValidationState state;
+    BOOST_CHECK(!ConnectOnTip(m_node, *stored, state));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-version");
+
+    // an earlier release connected it at 101
+    {
+        DIP3HeightMoved without_the_rule{500};
+        BOOST_REQUIRE(m_node.chainman->ProcessNewBlock(Params(), stored, /*force_processing=*/true, /*new_block=*/nullptr));
+    }
+    LOCK(cs_main);
+    CChainState& chainstate{m_node.chainman->ActiveChainstate()};
+    BOOST_REQUIRE_EQUAL(chainstate.m_chain.Height(), 101);
+    BOOST_REQUIRE(chainstate.m_chain.Tip()->GetBlockHash() == stored->GetHash());
+    BOOST_CHECK(!(chainstate.m_chain.Tip()->nStatus & BLOCK_TX_VERSION_CHECKED));
+
+    // loaded with it as the tip, the chain is not taken
+    BOOST_CHECK(chainstate.NeedsTxVersionRevalidation());
+    BOOST_CHECK(!(chainstate.m_chain.Tip()->nStatus & BLOCK_TX_VERSION_CHECKED));
+}
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(block_with_negative_version_connected_by_an_earlier_release_is_found_when_the_chain_is_loaded,
+                        StoredNegativeVersionSetup)
+{
+    CheckFoundWhenLoaded(/*type=*/0);
+}
+
+BOOST_FIXTURE_TEST_CASE(block_as_an_earlier_release_wrote_it_is_found_when_the_chain_is_loaded, StoredNegativeVersionSetup)
+{
+    // the form the test of ConnectBlock() stores too
+    CheckFoundWhenLoaded(/*type=*/0xffff);
+}
+
+/**
+ * NeedsTxVersionRevalidation() reads from disk only the blocks from the DIP3 height on that have no mark that the rule
+ * was checked, and marks each that passes. A block this node connected there has the mark already. A block without
+ * the mark does not pass if it cannot be read, or if the transactions read do not give the merkle root of its header.
+ */
+BOOST_FIXTURE_TEST_CASE(stored_blocks_are_read_once_for_the_version_rule, TestChain100DIP3Setup)
+{
+    const CScript scriptPubKey = CScript() << ToByteVector(coinbaseKey.GetPubKey()) << OP_CHECKSIG;
+    CreateAndProcessBlock({}, scriptPubKey);
+    CreateAndProcessBlock({}, scriptPubKey);
+
+    LOCK(cs_main);
+    CChainState& chainstate{m_node.chainman->ActiveChainstate()};
+    BOOST_REQUIRE_EQUAL(chainstate.m_chain.Height(), 102);
+    CBlockIndex* const below{chainstate.m_chain[100]};
+    CBlockIndex* const first{chainstate.m_chain[101]};
+    CBlockIndex* const second{chainstate.m_chain[102]};
+    BOOST_CHECK(!(below->nStatus & BLOCK_TX_VERSION_CHECKED));
+    BOOST_CHECK(first->nStatus & BLOCK_TX_VERSION_CHECKED);
+    BOOST_CHECK(second->nStatus & BLOCK_TX_VERSION_CHECKED);
+    BOOST_CHECK(!chainstate.NeedsTxVersionRevalidation());
+
+    // as an earlier release left them: read and marked
+    first->nStatus &= ~BLOCK_TX_VERSION_CHECKED;
+    second->nStatus &= ~BLOCK_TX_VERSION_CHECKED;
+    BOOST_CHECK(!chainstate.NeedsTxVersionRevalidation());
+    BOOST_CHECK(!(below->nStatus & BLOCK_TX_VERSION_CHECKED));
+    BOOST_CHECK(first->nStatus & BLOCK_TX_VERSION_CHECKED);
+    BOOST_CHECK(second->nStatus & BLOCK_TX_VERSION_CHECKED);
+
+    // a stored copy of the block with its header and other transactions: ReadBlockFromDisk() compares the header
+    // alone, so the copy is read, and it does not pass. The block itself passes again.
+    {
+        CBlock copy;
+        BOOST_REQUIRE(ReadBlockFromDisk(copy, second, Params().GetConsensus()));
+        CMutableTransaction coinbase{*copy.vtx[0]};
+        coinbase.vout[0].nValue -= 1;
+        copy.vtx[0] = MakeTransactionRef(coinbase);
+        const FlatFilePos pos{chainstate.m_blockman.SaveBlockToDisk(copy, second->nHeight, chainstate.m_chain, Params(), nullptr)};
+        BOOST_REQUIRE(!pos.IsNull());
+        const int file{second->nFile};
+        const unsigned int data_pos{second->nDataPos};
+        second->nFile = pos.nFile;
+        second->nDataPos = pos.nPos;
+        second->nStatus &= ~BLOCK_TX_VERSION_CHECKED;
+        BOOST_CHECK_MESSAGE(chainstate.NeedsTxVersionRevalidation(), "the copy with other transactions passed");
+        BOOST_CHECK(!(second->nStatus & BLOCK_TX_VERSION_CHECKED));
+        second->nFile = file;
+        second->nDataPos = data_pos;
+        BOOST_CHECK(!chainstate.NeedsTxVersionRevalidation());
+        BOOST_CHECK(second->nStatus & BLOCK_TX_VERSION_CHECKED);
+    }
+
+    // a block read with another number of transactions than the node counted when it took it does not pass (a merkle
+    // root alone does not fix the depth of its tree). With its count it passes again.
+    {
+        const unsigned int count{second->nTx};
+        second->nTx = count + 1;
+        second->nStatus &= ~BLOCK_TX_VERSION_CHECKED;
+        BOOST_CHECK_MESSAGE(chainstate.NeedsTxVersionRevalidation(), "the block counted with another number of transactions passed");
+        BOOST_CHECK(!(second->nStatus & BLOCK_TX_VERSION_CHECKED));
+        second->nTx = count;
+        BOOST_CHECK(!chainstate.NeedsTxVersionRevalidation());
+        BOOST_CHECK(second->nStatus & BLOCK_TX_VERSION_CHECKED);
+    }
+
+    // a marked block is not read: without its data it passes
+    second->nStatus &= ~BLOCK_HAVE_DATA;
+    BOOST_CHECK(!chainstate.NeedsTxVersionRevalidation());
+    // without the mark it cannot be read, and does not pass
+    second->nStatus &= ~BLOCK_TX_VERSION_CHECKED;
+    BOOST_CHECK(chainstate.NeedsTxVersionRevalidation());
+    BOOST_CHECK(!(second->nStatus & BLOCK_TX_VERSION_CHECKED));
+    second->nStatus |= BLOCK_HAVE_DATA;
+}
+
 BOOST_AUTO_TEST_SUITE_END()
