@@ -301,9 +301,15 @@ struct Aggregator : public std::enable_shared_from_this<Aggregator<T>> {
     template <typename TP>
     T SyncAggregate(Span<TP> vec, size_t start, size_t count)
     {
+        // AggregateInsecure() asserts that both operands are valid, and some operands come from peers (a decrypted
+        // DKG share): an invalid operand gives an invalid aggregate instead, which the callers treat as a failed
+        // aggregation. An aggregation that fails leaves the result invalid, which is not aggregated further either.
         T result = *vec[start];
+        if (!result.IsValid()) return {};
         for (size_t j = 1; j < count; j++) {
+            if (!vec[start + j]->IsValid()) return {};
             result.AggregateInsecure(*vec[start + j]);
+            if (!result.IsValid()) return {};
         }
         return result;
     }
@@ -518,11 +524,17 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
     {
         auto& batchState = batchStates[batchIdx];
 
-        if (batchState.vvec == nullptr || batchState.vvec->empty() || !batchState.skShare.IsValid()) {
+        if (batchState.vvec == nullptr || batchState.vvec->empty()) {
             // something went wrong while aggregating and there is nothing we can do now except mark the whole batch as failed
             // this can only happen if inputs were invalid in some way
             batchState.verifyResults.assign(batchState.count, 0);
             HandleVerifyDone(batchState.count);
+            return;
+        }
+        if (!batchState.skShare.IsValid()) {
+            // a share in the batch is not a valid key (one from a peer, such as a decrypted DKG share), so the
+            // aggregate is not either: verify the batch one contribution at a time, so that only that share is blamed
+            AsyncVerifyBatchOneByOne(batchIdx);
             return;
         }
 

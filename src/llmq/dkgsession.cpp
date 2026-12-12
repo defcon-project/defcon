@@ -200,6 +200,12 @@ void CDKGSession::SendContributions(CDKGPendingMessages& pendingMessages, PeerMa
             skContrib.MakeNewKey();
         }
 
+        if (i != myIdx && ShouldSimulateError(DKGError::type::CONTRIBUTION_INVALID)) {
+            // a share that decrypts to an all-zero, invalid secret key on the recipient
+            logger.Batch("sending an invalid (zero) share to %s", m->dmn->proTxHash.ToString());
+            skContrib = CBLSSecretKey{};
+        }
+
         if (!qc.contributions->Encrypt(i, m->dmn->pdmnState->pubKeyOperator.Get(), skContrib, PROTOCOL_VERSION)) {
             logger.Batch("failed to encrypt contribution for %s", m->dmn->proTxHash.ToString());
             return;
