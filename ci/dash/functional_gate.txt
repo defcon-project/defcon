@@ -115,6 +115,7 @@
 51   feature_pos_double_sign.py             # a stake signed twice is counted once and changes nothing else
 50   feature_llmq_is_named_quorum_window.py # an InstantSend lock signed by the quorum that has just left the signing-active set, right after a new commitment
 45   rpc_psbt.py                            # PSBTs: create, update, sign, combine, finalize, analyze, and the malformed and out-of-range ones refused
+45   p2p_instantsend_masternode_announce.py # an InstantSend lock is announced between two masternodes that asked each other for recovered signatures
 42   p2p_llmq_signing_vectors.py            # malformed LLMQ signing and DKG messages within the size cap are scored and the peer dropped; both transports
 41   mempool_accept.py                      # testmempoolaccept: each reason a lone transaction is refused for, amounts above MAX_MONEY among them
 40   rpc_fundrawtransaction.py              # fundrawtransaction: coin selection, change position, fees and its options
