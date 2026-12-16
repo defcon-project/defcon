@@ -252,6 +252,13 @@ static constexpr double MAX_ADDR_RATE_PER_SECOND{0.1};
  *  based increments won't go above this, but the MAX_ADDR_TO_SEND increment following GETADDR
  *  is exempt from this limit). */
 static constexpr size_t MAX_ADDR_PROCESSING_TOKEN_BUCKET{MAX_ADDR_TO_SEND};
+/** The average rate of GETMNLISTDIFF requests we are willing to answer per peer. Each one builds a
+ *  masternode list diff under cs_main; a synced light client needs about one per block (2.5 minutes),
+ *  so this leaves ample headroom. Can be bypassed using the NetPermissionFlags::NoBan permission. */
+static constexpr double MAX_MNLIST_REQUEST_RATE_PER_SECOND{0.1};
+/** The capacity of the per-peer GETMNLISTDIFF token bucket, which starts full. Sized to cover the burst
+ *  of diffs a light client asks for after a day offline (about 93 on 2.5 minute blocks). */
+static constexpr double MAX_MNLIST_REQUEST_TOKEN_BUCKET{100.0};
 /** The compactblocks version we support. See BIP 152. */
 static constexpr uint64_t CMPCTBLOCKS_VERSION{1};
 
@@ -488,6 +495,11 @@ struct Peer {
     std::atomic<uint64_t> m_addr_rate_limited{0};
     /** Total number of addresses that were processed (excludes rate-limited ones). */
     std::atomic<uint64_t> m_addr_processed{0};
+
+    /** Number of GETMNLISTDIFF requests from this peer that can still be answered. */
+    double m_mnlist_request_token_bucket GUARDED_BY(NetEventsInterface::g_msgproc_mutex){MAX_MNLIST_REQUEST_TOKEN_BUCKET};
+    /** When m_mnlist_request_token_bucket was last updated */
+    std::chrono::microseconds m_mnlist_request_token_timestamp GUARDED_BY(NetEventsInterface::g_msgproc_mutex){GetTime<std::chrono::microseconds>()};
 
     /** DSL gossip messages this peer may still have read from it. Earned per
      *  block and granted up front only to a connection this node opened or a
@@ -1285,6 +1297,9 @@ private:
 
     void AddAddressKnown(Peer& peer, const CAddress& addr) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
     void PushAddress(Peer& peer, const CAddress& addr, FastRandomContext& insecure_rand) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
+
+    /** Refill the peer's GETMNLISTDIFF token bucket and take a token if one is available. */
+    bool ConsumeMNListRequestToken(const CNode& node, Peer& peer) EXCLUSIVE_LOCKS_REQUIRED(g_msgproc_mutex);
 
     /** Number of nodes with fSyncStarted. */
     int nSyncStarted GUARDED_BY(cs_main) = 0;
@@ -6447,6 +6462,12 @@ void PeerManagerImpl::ProcessMessage(
         CGetSimplifiedMNListDiff cmd;
         vRecv >> cmd;
 
+        // Checked before cs_main is taken: a request past the limit is dropped without a reply or a score.
+        if (!ConsumeMNListRequestToken(pfrom, *peer)) {
+            LogPrint(BCLog::NET, "%s rate limited, ignoring request, peer=%d\n", msg_type, pfrom.GetId());
+            return;
+        }
+
         LOCK(cs_main);
 
         CSimplifiedMNListDiff mnListDiff;
@@ -8820,6 +8841,21 @@ bool PeerManagerImpl::RejectIncomingTxs(const CNode& peer) const
     // In -blocksonly mode, peers need the 'relay' permission to send txs to us
     if (m_ignore_incoming_txs && !peer.HasPermission(NetPermissionFlags::Relay)) return true;
     return false;
+}
+
+bool PeerManagerImpl::ConsumeMNListRequestToken(const CNode& node, Peer& peer)
+{
+    if (node.HasPermission(NetPermissionFlags::NoBan)) return true;
+
+    const auto current_time{GetTime<std::chrono::microseconds>()};
+    const auto time_diff{std::max(current_time - peer.m_mnlist_request_token_timestamp, 0us)};
+    const double increment{CountSecondsDouble(time_diff) * MAX_MNLIST_REQUEST_RATE_PER_SECOND};
+    peer.m_mnlist_request_token_bucket = std::min(peer.m_mnlist_request_token_bucket + increment, MAX_MNLIST_REQUEST_TOKEN_BUCKET);
+    peer.m_mnlist_request_token_timestamp = current_time;
+
+    if (peer.m_mnlist_request_token_bucket < 1.0) return false;
+    peer.m_mnlist_request_token_bucket -= 1.0;
+    return true;
 }
 
 bool PeerManagerImpl::SetupAddressRelay(const CNode& node, Peer& peer)

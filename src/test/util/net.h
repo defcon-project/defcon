@@ -82,6 +82,11 @@ struct ConnmanTestMsg : public CConnman {
 
     bool AlreadyConnectedPublic(const CAddress& addr) { return AlreadyConnectedToAddress(addr); };
 
+    std::vector<NodeEvictionCandidate> GetEvictionCandidatesPublic() const { return GetEvictionCandidates(); }
+    bool AttemptToEvictConnectionPublic() { return AttemptToEvictConnection(); }
+    bool EvictSelectedConnectionPublic(NodeId id) { return EvictSelectedConnection(id); }
+    std::pair<size_t, bool> SocketSendDataPublic(CNode& node) const EXCLUSIVE_LOCKS_REQUIRED(node.cs_vSend) { return SocketSendData(node); }
+
     CNode* ConnectNodePublic(PeerManager& peerman, const char* pszDest, ConnectionType conn_type)
         EXCLUSIVE_LOCKS_REQUIRED(!m_unused_i2p_sessions_mutex);
 };

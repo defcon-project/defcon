@@ -1863,6 +1863,11 @@ std::pair<size_t, bool> CConnman::SocketSendData(CNode& node) const
                     LogPrint(BCLog::NET, "socket send error for peer=%d: %s\n", node.GetId(), NetworkErrorString(nErr));
                     node.fDisconnect = true;
                 }
+                // A send interrupted by a signal is retried on the next pass: the socket may still be writable,
+                // and the edge-triggered socket events (epoll, kqueue) may not report it again. After any other
+                // error, wait until the socket is reported writable again; after a send that would block, the
+                // socket handler would otherwise poll this peer without a timeout while its send buffer stays full.
+                if (nErr != WSAEINTR) node.fCanSendData = false;
             }
             break;
         }
@@ -1886,31 +1891,40 @@ std::pair<size_t, bool> CConnman::SocketSendData(CNode& node) const
  *   to forge.  In order to partition a node the attacker must be
  *   simultaneously better at all of them than honest peers.
  */
-bool CConnman::AttemptToEvictConnection()
+std::vector<NodeEvictionCandidate> CConnman::GetEvictionCandidates() const
 {
     std::vector<NodeEvictionCandidate> vEvictionCandidates;
     {
         LOCK(m_nodes_mutex);
 
+        const auto now{GetTime<std::chrono::seconds>()};
+        const size_t max_unverified_protected{std::min(MAX_UNVERIFIED_EVICTION_PROTECTED_TOTAL,
+                                                       static_cast<size_t>(std::max(1, (nMaxConnections - m_max_outbound) / 4)))};
+        size_t unverified_protected_total{0};
+        std::unordered_map<uint64_t, size_t> unverified_protected_per_netgroup;
+
         for (const CNode* node : m_nodes) {
             if (node->fDisconnect)
                 continue;
 
-            if (fMasternodeMode) {
-                // This handles eviction protected nodes. Nodes are always protected for a short time after the connection
-                // was accepted. This short time is meant for the VERSION/VERACK exchange and the possible MNAUTH that might
-                // follow when the incoming connection is from another masternode. When a message other than MNAUTH
-                // is received after VERSION/VERACK, the protection is lifted immediately.
-                bool isProtected = GetTime<std::chrono::seconds>() - node->m_connected < INBOUND_EVICTION_PROTECTION_TIME;
-                if (node->nTimeFirstMessageReceived.load() != 0s && !node->fFirstMessageIsMNAUTH) {
-                    isProtected = false;
-                }
+            // Only inbound connections are ever evicted (SelectNodeToEvict drops the rest).
+            if (fMasternodeMode && node->IsInboundConn()) {
                 // if MNAUTH was valid, the node is always protected (and at the same time not accounted when
                 // checking incoming connection limits)
                 if (!node->GetVerifiedProRegTxHash().IsNull()) {
-                    isProtected = true;
+                    continue;
                 }
-                if (isProtected) {
+                // A newly accepted connection is protected for a short time, meant for the VERSION/VERACK exchange and
+                // the possible MNAUTH that follows when it comes from another masternode. When a message other than
+                // MNAUTH is received after VERSION/VERACK, the protection is lifted immediately. The protection is
+                // capped per netgroup and in total: of a flood of fresh, idle connections it keeps only a bounded
+                // number out of the candidates.
+                const bool in_protection_window{now - node->m_connected < INBOUND_EVICTION_PROTECTION_TIME &&
+                                                (node->nTimeFirstMessageReceived.load() == 0s || node->fFirstMessageIsMNAUTH)};
+                if (in_protection_window && unverified_protected_total < max_unverified_protected &&
+                    unverified_protected_per_netgroup[node->nKeyedNetGroup] < MAX_UNVERIFIED_EVICTION_PROTECTED_PER_NETGROUP) {
+                    ++unverified_protected_total;
+                    ++unverified_protected_per_netgroup[node->nKeyedNetGroup];
                     continue;
                 }
             }
@@ -1934,15 +1948,33 @@ bool CConnman::AttemptToEvictConnection()
             vEvictionCandidates.push_back(candidate);
         }
     }
-    const std::optional<NodeId> node_id_to_evict = SelectNodeToEvict(std::move(vEvictionCandidates));
-    if (!node_id_to_evict) {
-        return false;
-    }
+    return vEvictionCandidates;
+}
+
+bool CConnman::AttemptToEvictConnection()
+{
+    const std::optional<NodeId> node_id_to_evict = SelectNodeToEvict(GetEvictionCandidates());
+    return node_id_to_evict && EvictSelectedConnection(*node_id_to_evict);
+}
+
+bool CConnman::EvictSelectedConnection(NodeId id)
+{
     LOCK(m_nodes_mutex);
     for (CNode* pnode : m_nodes) {
-        if (pnode->GetId() == *node_id_to_evict) {
+        if (pnode->GetId() == id) {
+            // The lock was released between gathering the candidates and this disconnection, so the peer may have
+            // been verified as a masternode meanwhile (TryMarkVerified). A verified inbound masternode is not evicted,
+            // and it no longer counts against the inbound limit: its slot is free without a disconnection.
+            if (fMasternodeMode && pnode->IsInboundConn() && !pnode->GetVerifiedProRegTxHash().IsNull()) {
+                LogPrint(BCLog::NET_NETCONN, "connection selected for eviction was verified meanwhile, peer=%d; not disconnecting\n", pnode->GetId());
+                return true;
+            }
             LogPrint(BCLog::NET_NETCONN, "selected %s connection for eviction peer=%d; disconnecting\n", pnode->ConnectionTypeAsString(), pnode->GetId());
             pnode->fDisconnect = true;
+            // Nothing is owed to an evicted peer, so skip the disconnect linger: it is closed at the next disconnect
+            // pass instead of 100 ms later. Until then it still counts as inbound, so a connection accepted meanwhile
+            // counts it too and may evict a peer it did not need to.
+            pnode->nDisconnectLingerTime = GetTimeMillis();
             return true;
         }
     }
@@ -2062,6 +2094,7 @@ void CConnman::CreateNodeFromAcceptedSocket(std::unique_ptr<Sock>&& sock,
             LogPrint(BCLog::NET, "failed to find an eviction candidate - connection dropped (full)\n");
             return;
         }
+        // Count one slot as free: the selected peer is being disconnected, or it was verified meanwhile and no longer counts.
         nInbound--;
     }
 

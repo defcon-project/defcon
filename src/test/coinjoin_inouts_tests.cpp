@@ -19,6 +19,9 @@
 #include <node/connection_types.h>
 #include <protocol.h>
 #include <script/script.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
+#include <script/standard.h>
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <txmempool.h>
@@ -542,6 +545,42 @@ BOOST_AUTO_TEST_CASE(dfcn_scale_session_amount_check)
     BOOST_CHECK(!session.IsValidInOuts(chainstate, *m_node.llmq_ctx->isman, *m_node.mempool, vin, vout, message, &consume));
     BOOST_CHECK_EQUAL(message, ERR_DENOM);
     BOOST_CHECK(consume);
+}
+
+BOOST_FIXTURE_TEST_CASE(collateral_has_one_input_and_one_output, TestChain100Setup)
+{
+    FillableSigningProvider provider;
+    BOOST_REQUIRE(provider.AddKey(coinbaseKey));
+    const CScript p2pkh{GetScriptForDestination(PKHash(coinbaseKey.GetPubKey()))};
+
+    // Each one pays the collateral fee from mature coinbase outputs and passes every other check.
+    const auto make_collateral = [&](size_t inputs, size_t outputs) {
+        CMutableTransaction tx;
+        CAmount value_in{0};
+        for (size_t i = 0; i < inputs; ++i) {
+            tx.vin.emplace_back(COutPoint{m_coinbase_txns[i]->GetHash(), 0});
+            value_in += m_coinbase_txns[i]->vout[0].nValue;
+        }
+        BOOST_REQUIRE(value_in > CAmount(outputs + 1) * COIN);
+        const CAmount value_out{value_in - CoinJoin::GetCollateralAmount()};
+        for (size_t i = 0; i < outputs; ++i) {
+            tx.vout.emplace_back(i == 0 ? value_out - CAmount(outputs - 1) * COIN : COIN, p2pkh);
+        }
+        for (size_t i = 0; i < inputs; ++i) {
+            BOOST_REQUIRE(SignSignature(provider, *m_coinbase_txns[i], tx, i, SIGHASH_ALL));
+        }
+        return CTransaction{tx};
+    };
+    const auto is_valid = [&](const CTransaction& tx) {
+        return CoinJoin::IsCollateralValid(*m_node.chainman, *m_node.llmq_ctx->isman, *m_node.mempool, tx);
+    };
+
+    // The shape the wallet builds (CreateCollateralTransaction) is accepted.
+    BOOST_CHECK(is_valid(make_collateral(1, 1)));
+    // Any other shape is refused, although it pays the fee from coins that exist.
+    BOOST_CHECK(!is_valid(make_collateral(2, 1)));
+    BOOST_CHECK(!is_valid(make_collateral(1, 2)));
+    BOOST_CHECK(!is_valid(make_collateral(3, 1)));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
