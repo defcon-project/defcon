@@ -10,5 +10,6 @@
 | Trace a running node on Linux | [Tracing examples](tracing/README.md) |
 | Build the CI and development images | [Containers](containers/README.md) |
 | Extract the macOS SDK or build an application bundle | [macOS deployment](macdeploy/README.md) |
+| Sign a release and check a downloaded one | [Release manifest](release-manifest/README.md) |
 
 Official release packages follow the [DeFCoN release process](../doc/release-process.md).
