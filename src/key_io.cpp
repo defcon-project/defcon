@@ -187,6 +187,12 @@ CTxDestination DecodeDestination(const std::string& str)
     return DecodeDestination(str, error_msg);
 }
 
+CTxDestination DecodeDestination(const std::string& str, const CChainParams& params)
+{
+    std::string error_msg;
+    return DecodeDestination(str, params, error_msg);
+}
+
 bool IsValidDestinationString(const std::string& str, const CChainParams& params)
 {
     std::string error_msg;
