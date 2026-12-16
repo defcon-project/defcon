@@ -15,3 +15,17 @@ uint256 CalcTxInputsHash(const CTransaction& tx)
     }
     return hw.GetHash();
 }
+
+bool IsProviderTx(const CTransaction& tx)
+{
+    if (!tx.IsSpecialTxVersion()) return false;
+    switch (tx.nType) {
+    case TRANSACTION_PROVIDER_REGISTER:
+    case TRANSACTION_PROVIDER_UPDATE_SERVICE:
+    case TRANSACTION_PROVIDER_UPDATE_REGISTRAR:
+    case TRANSACTION_PROVIDER_UPDATE_REVOKE:
+        return true;
+    default:
+        return false;
+    }
+}

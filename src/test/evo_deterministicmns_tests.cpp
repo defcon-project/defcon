@@ -16,6 +16,7 @@
 #include <netbase.h>
 #include <netmessagemaker.h>
 #include <node/chainstate.h>
+#include <node/miner.h>
 #include <policy/policy.h>
 #include <protocol.h>
 #include <script/interpreter.h>
@@ -139,7 +140,8 @@ static CMutableTransaction CreateProRegTx(const CChain& active_chain, const CTxM
     return tx;
 }
 
-static CMutableTransaction CreateProUpServTx(const CChain& active_chain, const CTxMemPool& mempool, SimpleUTXOMap& utxos, const uint256& proTxHash, const CBLSSecretKey& operatorKey, int port, const CScript& scriptOperatorPayout, const CKey& coinbaseKey)
+//! `fee` is paid out of the change.
+static CMutableTransaction CreateProUpServTx(const CChain& active_chain, const CTxMemPool& mempool, SimpleUTXOMap& utxos, const uint256& proTxHash, const CBLSSecretKey& operatorKey, int port, const CScript& scriptOperatorPayout, const CKey& coinbaseKey, CAmount fee = 0)
 {
     CProUpServTx proTx;
     proTx.nVersion = CProUpRevTx::GetVersion(!bls::bls_legacy_scheme);
@@ -150,7 +152,8 @@ static CMutableTransaction CreateProUpServTx(const CChain& active_chain, const C
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_UPDATE_SERVICE;
-    FundTransaction(active_chain, tx, utxos, GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())), 1 * COIN, coinbaseKey);
+    FundTransaction(active_chain, tx, utxos, GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())), 1 * COIN + fee, coinbaseKey);
+    tx.vout[0].nValue -= fee;
     proTx.inputsHash = CalcTxInputsHash(CTransaction(tx));
     proTx.sig = operatorKey.Sign(::SerializeHash(proTx), bls::bls_legacy_scheme);
     SetTxPayload(tx, proTx);
@@ -159,7 +162,8 @@ static CMutableTransaction CreateProUpServTx(const CChain& active_chain, const C
     return tx;
 }
 
-static CMutableTransaction CreateProUpRegTx(const CChain& active_chain, const CTxMemPool& mempool, SimpleUTXOMap& utxos, const uint256& proTxHash, const CKey& mnKey, const CBLSPublicKey& pubKeyOperator, const CKeyID& keyIDVoting, const CScript& scriptPayout, const CKey& coinbaseKey)
+//! `fee` is paid out of the change.
+static CMutableTransaction CreateProUpRegTx(const CChain& active_chain, const CTxMemPool& mempool, SimpleUTXOMap& utxos, const uint256& proTxHash, const CKey& mnKey, const CBLSPublicKey& pubKeyOperator, const CKeyID& keyIDVoting, const CScript& scriptPayout, const CKey& coinbaseKey, CAmount fee = 0)
 {
     CProUpRegTx proTx;
     proTx.nVersion = CProUpRegTx::GetVersion(!bls::bls_legacy_scheme);
@@ -171,7 +175,8 @@ static CMutableTransaction CreateProUpRegTx(const CChain& active_chain, const CT
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_UPDATE_REGISTRAR;
-    FundTransaction(active_chain, tx, utxos, GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())), 1 * COIN, coinbaseKey);
+    FundTransaction(active_chain, tx, utxos, GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())), 1 * COIN + fee, coinbaseKey);
+    tx.vout[0].nValue -= fee;
     proTx.inputsHash = CalcTxInputsHash(CTransaction(tx));
     CHashSigner::SignHash(::SerializeHash(proTx), mnKey, proTx.vchSig);
     SetTxPayload(tx, proTx);
@@ -1990,6 +1995,108 @@ void FuncUndoBlockMissingDiffStops(TestChainSetup& setup)
     BOOST_CHECK(!updates.has_value());
 }
 
+// A reorg changes the masternode list under provider transactions already in the mempool: those the new tip no
+// longer admits leave the mempool with their descendants, the others stay (after Dash #8214).
+void FuncTestMempoolReorgRevalidatesProviderTxs(TestChainSetup& setup, bool legacy)
+{
+    BOOST_REQUIRE_EQUAL(bls::bls_legacy_scheme.load(), legacy);
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& mempool = *Assert(setup.m_node.mempool.get());
+    auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
+    auto submit = [&](const CMutableTransaction& tx) {
+        return WITH_LOCK(::cs_main, return chainman.ProcessTransaction(MakeTransactionRef(tx)));
+    };
+    auto in_mempool = [&](const CMutableTransaction& tx) { return mempool.exists(tx.GetHash()); };
+    auto mine = [&](const std::vector<CMutableTransaction>& txs) {
+        setup.CreateAndProcessBlock(txs, setup.coinbaseKey);
+        dmnman.UpdatedBlockTip(tip_index());
+        return tip_index();
+    };
+    auto disconnect = [&](CBlockIndex* index) {
+        BlockValidationState state;
+        BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, index));
+        dmnman.UpdatedBlockTip(tip_index());
+    };
+    // A block template from the mempool; CreateNewBlock throws if the template fails its own validity check.
+    auto template_txids = [&] {
+        std::set<uint256> txids;
+        const auto block_template = BlockAssembler(chainman.ActiveChainstate(), setup.m_node, mempool, Params())
+                                        .CreateNewBlock(GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey()));
+        for (const auto& tx : block_template->block.vtx) {
+            txids.insert(tx->GetHash());
+        }
+        return txids;
+    };
+
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    const CScript scriptPayout = GenerateRandomAddress();
+    const CAmount fee{10000};
+
+    CKey ownerKey;
+    CBLSSecretKey operatorKey;
+    const auto tx_reg = CreateProRegTx(chainman.ActiveChain(), mempool, utxos, /*port=*/1, scriptPayout,
+                                       setup.coinbaseKey, ownerKey, operatorKey);
+    const uint256 proTxHash = tx_reg.GetHash();
+    CKey otherOwnerKey;
+    CBLSSecretKey otherOperatorKey;
+    const auto tx_other_reg = CreateProRegTx(chainman.ActiveChain(), mempool, utxos, /*port=*/9, scriptPayout,
+                                             setup.coinbaseKey, otherOwnerKey, otherOperatorKey);
+    mine({tx_other_reg});
+    CBlockIndex* const reg_index = mine({tx_reg});
+
+    // Signed with the key only the disconnected block sets. Left in the mempool, block assembly would select it
+    // without checking its signature and then fail to validate its own template.
+    CBLSSecretKey newOperatorKey;
+    newOperatorKey.MakeNewKey();
+    const auto tx_key_change = CreateProUpRegTx(chainman.ActiveChain(), mempool, utxos, proTxHash, ownerKey,
+                                                newOperatorKey.GetPublicKey(), ownerKey.GetPubKey().GetID(),
+                                                scriptPayout, setup.coinbaseKey, fee);
+    CBlockIndex* const key_change_index = mine({tx_key_change});
+    const auto tx_serv_new_key = CreateProUpServTx(chainman.ActiveChain(), mempool, utxos, proTxHash, newOperatorKey,
+                                                   /*port=*/3, CScript(), setup.coinbaseKey, fee);
+    CMutableTransaction tx_serv_new_key_child;
+    tx_serv_new_key_child.vin.emplace_back(COutPoint(tx_serv_new_key.GetHash(), 0));
+    tx_serv_new_key_child.vout.emplace_back(tx_serv_new_key.vout[0].nValue - fee, scriptPayout);
+    FillableSigningProvider keystore;
+    BOOST_REQUIRE(keystore.AddKeyPubKey(setup.coinbaseKey, setup.coinbaseKey.GetPubKey()));
+    BOOST_REQUIRE(SignSignature(keystore, CTransaction(tx_serv_new_key), tx_serv_new_key_child, 0, SIGHASH_ALL));
+    const auto tx_other_serv = CreateProUpServTx(chainman.ActiveChain(), mempool, utxos, tx_other_reg.GetHash(),
+                                                 otherOperatorKey, /*port=*/8, CScript(), setup.coinbaseKey, fee);
+    for (const auto& tx : {tx_serv_new_key, tx_serv_new_key_child, tx_other_serv}) {
+        BOOST_REQUIRE(submit(tx).m_result_type == MempoolAcceptResult::ResultType::VALID);
+    }
+    disconnect(key_change_index);
+    BOOST_CHECK(!in_mempool(tx_serv_new_key));
+    BOOST_CHECK(!in_mempool(tx_serv_new_key_child));
+    BOOST_CHECK(in_mempool(tx_other_serv));
+    BOOST_CHECK(template_txids().count(tx_other_serv.GetHash()));
+
+    // The chain no longer has the registration: the update goes, and with it its hold on the address it announces.
+    // The registration is back in the mempool.
+    const auto tx_serv = CreateProUpServTx(chainman.ActiveChain(), mempool, utxos, proTxHash, operatorKey, /*port=*/2,
+                                           CScript(), setup.coinbaseKey, fee);
+    BOOST_REQUIRE(submit(tx_serv).m_result_type == MempoolAcceptResult::ResultType::VALID);
+    CKey sameAddrOwnerKey;
+    CBLSSecretKey sameAddrOperatorKey;
+    sameAddrOwnerKey.MakeNewKey(true);
+    sameAddrOperatorKey.MakeNewKey();
+    auto same_addr_payload = *Assert(GetTxPayload<CProRegTx>(tx_reg));
+    same_addr_payload.addr = Assert(GetTxPayload<CProUpServTx>(tx_serv))->addr;
+    same_addr_payload.keyIDOwner = sameAddrOwnerKey.GetPubKey().GetID();
+    same_addr_payload.pubKeyOperator.Set(sameAddrOperatorKey.GetPublicKey(), bls::bls_legacy_scheme.load());
+    CMutableTransaction tx_reg_same_addr_mut{tx_reg};
+    SetTxPayload(tx_reg_same_addr_mut, same_addr_payload);
+    const CTransaction tx_reg_same_addr{tx_reg_same_addr_mut};
+    BOOST_REQUIRE(WITH_LOCK(mempool.cs, return mempool.existsProviderTxConflict(tx_reg_same_addr)));
+
+    disconnect(reg_index);
+    BOOST_CHECK(!in_mempool(tx_serv));
+    BOOST_CHECK(in_mempool(tx_reg));
+    BOOST_CHECK(!WITH_LOCK(mempool.cs, return mempool.existsProviderTxConflict(tx_reg_same_addr)));
+    BOOST_CHECK_EQUAL(bls::bls_legacy_scheme.load(), legacy);
+}
+
 BOOST_AUTO_TEST_SUITE(evo_dip3_activation_tests)
 
 struct TestChainDIP3BeforeActivationSetup : public TestChainSetup {
@@ -2216,6 +2323,18 @@ BOOST_AUTO_TEST_CASE(undo_block_missing_diff_stops)
 {
     TestChainDIP3Setup setup;
     FuncUndoBlockMissingDiffStops(setup);
+}
+
+BOOST_AUTO_TEST_CASE(mempool_reorg_revalidates_provider_txs_legacy)
+{
+    TestChainV19BeforeActivationSetup setup;
+    FuncTestMempoolReorgRevalidatesProviderTxs(setup, /*legacy=*/true);
+}
+
+BOOST_AUTO_TEST_CASE(mempool_reorg_revalidates_provider_txs_basic)
+{
+    TestChainV19Setup setup;
+    FuncTestMempoolReorgRevalidatesProviderTxs(setup, /*legacy=*/false);
 }
 
 //! The lists GetListForBlock can build: genesis and the blocks before DIP0003 always, any other
