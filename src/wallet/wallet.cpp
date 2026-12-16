@@ -3621,10 +3621,10 @@ bool CWallet::FundTransaction(CMutableTransaction& tx, CAmount& nFeeRet, int& nC
 {
     std::vector<CRecipient> vecSend;
 
-    // If no specific change position was requested, apply BIP69
+    // If no specific change position was requested, apply BIP69 to the inputs. CreateTransaction does it for the
+    // outputs, at their final amounts; here they keep the order that setSubtractFeeFromOutputs refers to.
     if (nChangePosInOut == -1) {
         std::sort(tx.vin.begin(), tx.vin.end(), CompareInputBIP69());
-        std::sort(tx.vout.begin(), tx.vout.end(), CompareOutputBIP69());
     }
 
     // Turn the txout set into a CRecipient vector.
@@ -3650,21 +3650,25 @@ bool CWallet::FundTransaction(CMutableTransaction& tx, CAmount& nFeeRet, int& nC
         return false;
     }
 
-    if (nChangePosInOut != -1) {
-        tx.vout.insert(tx.vout.begin() + nChangePosInOut, tx_new->vout[nChangePosInOut]);
+    // The fee was worked out for the inputs of the new transaction. An input the caller gave that coin selection left out
+    // (a coin that is not fully mixed, in a mixed-only payment) would add its value to the fee.
+    std::set<COutPoint> given_inputs;
+    for (const CTxIn& txin : tx.vin) given_inputs.insert(txin.prevout);
+    for (const COutPoint& given : given_inputs) {
+        if (std::none_of(tx_new->vin.begin(), tx_new->vin.end(), [&](const CTxIn& txin) { return txin.prevout == given; })) {
+            error = Untranslated("An input of the transaction cannot be used for this type of payment");
+            return false;
+        }
     }
 
-    // Copy output sizes from new transaction; they may have had the fee
-    // subtracted from them.
-    for (unsigned int idx = 0; idx < tx.vout.size(); idx++) {
-        tx.vout[idx].nValue = tx_new->vout[idx].nValue;
-    }
+    // Take the outputs whole, amount and script together: the fee may have been subtracted from them, and they may have
+    // been sorted after that.
+    tx.vout = tx_new->vout;
 
     // Add new txins while keeping original txin scriptSig/order.
     for (const CTxIn& txin : tx_new->vin) {
-        if (!coinControl.IsSelected(txin.prevout)) {
+        if (!given_inputs.count(txin.prevout)) {
             tx.vin.push_back(txin);
-
         }
         if (lockUnspents) {
             LockCoin(txin.prevout);
@@ -4132,6 +4136,7 @@ bool CWallet::CreateTransactionInternal(
 
     CMutableTransaction txNew;
     FeeCalculation feeCalc;
+    FeeCalculation feeCalcSubtracted; // of the fee the recipients pay, when it is subtracted from their amounts
 
     CoinSelectionParams coin_selection_params; // Parameters for coin selection, init with dummy
     coin_selection_params.m_discard_feerate = coin_control.m_discard_feerate ? *coin_control.m_discard_feerate : GetDiscardRate(*this);
@@ -4220,8 +4225,9 @@ bool CWallet::CreateTransactionInternal(
             bool pick_new_inputs = true;
             CAmount nValueIn = 0;
             CAmount nAmountToSelectAdditional{0};
-            // The part of nFeeRet that the inputs of a mixed-only payment pay, when the fee is subtracted from the
-            // recipients: what the coins hold beyond the amount. The recipients do not pay it as well.
+            // The part of nFeeRet that the inputs pay when the fee is subtracted from the recipients and there is no
+            // change: what the coins hold beyond the amount (in a mixed-only payment, or when the change would be dust).
+            // The recipients do not pay it as well.
             CAmount nFeeFromInputs{0};
             // Start with nAmountToSelectAdditional=0 and loop until there is enough to cover the request + fees, try it 500 times.
             int nMaxTries = 500;
@@ -4363,6 +4369,8 @@ bool CWallet::CreateTransactionInternal(
                         // current fee to reset it in case the remainder is dust and we
                         // don't need to fee with change output added.
                         CAmount nFeePrev = nFeeRet;
+                        const FeeCalculation feeCalcPrev{feeCalc};
+                        const int nBytesPrev{nBytes};
                         if (!calculateFee(nFeeRet)) {
                             return false;
                         }
@@ -4378,7 +4386,10 @@ bool CWallet::CreateTransactionInternal(
                         if (IsDust(newTxOut, coin_selection_params.m_discard_feerate))
                         {
                             nFeeRet = nFeePrev;
+                            feeCalc = feeCalcPrev;
+                            nBytes = nBytesPrev;
                             nChangePosInOut = -1;
+                            if (nSubtractFeeFromAmount > 0) nFeeFromInputs = getChange();
                             nFeeRet += getChange();
                         }
                         else
@@ -4444,10 +4455,11 @@ bool CWallet::CreateTransactionInternal(
                     return false;
                 }
 
-                if (nAmountLeft == nFeeRet) {
+                if (nChangePosInOut == -1 && nAmountLeft == nFeeRet) {
                     // We either added the change amount to nFeeRet because the change amount was considered
                     // to be dust or the input exactly matches output + fee.
                     // Either way, we used the total amount of the inputs we picked and the transaction is ready.
+                    // (Change that happens to equal the fee is not that case: a fee to subtract is still to be taken.)
                     break;
                 }
 
@@ -4463,8 +4475,11 @@ bool CWallet::CreateTransactionInternal(
                     // output(s) and there weren't any issues while doing that. So the transaction is ready now
                     // and we can break.
                     if (!pick_new_inputs) {
+                        // The recipients paid the fee of the first pass.
+                        feeCalc = feeCalcSubtracted;
                         break;
                     }
+                    feeCalcSubtracted = feeCalc;
                     pick_new_inputs = false;
                 }
             }
@@ -4474,9 +4489,9 @@ bool CWallet::CreateTransactionInternal(
                 return false;
             }
 
-            // A mixed-only payment has no change: the fee it pays is what its inputs hold beyond its outputs. That is
-            // the fee returned, and held against the ceiling below, whatever the last pass's estimate was.
-            if (coin_control.nCoinType == CoinType::ONLY_FULLY_MIXED) {
+            // The fee the transaction pays is what its inputs hold beyond its outputs. That is the fee returned, and held
+            // against the ceiling below, whatever the last pass's estimate was.
+            {
                 CAmount nValueOut{0};
                 for (const auto& txout : txNew.vout) nValueOut += txout.nValue;
                 nFeeRet = nValueIn - nValueOut;
@@ -4564,7 +4579,8 @@ bool CWallet::CreateTransaction(
         CTransactionRef tx2;
         int nChangePosInOut2 = nChangePosIn;
         bilingual_str error2; // fired and forgotten; if an error occurs, we discard the results
-        if (CreateTransactionInternal(vecSend, tx2, nFeeRet2, nChangePosInOut2, error2, tmp_cc, fee_calc_out, sign, nExtraPayloadSize)) {
+        FeeCalculation fee_calc_out2;
+        if (CreateTransactionInternal(vecSend, tx2, nFeeRet2, nChangePosInOut2, error2, tmp_cc, fee_calc_out2, sign, nExtraPayloadSize)) {
             // if fee of this alternative one is within the range of the max fee, we use this one
             const bool use_aps = nFeeRet2 <= nFeeRet + m_max_aps_fee;
             WalletLogPrintf("Fee non-grouped = %lld, grouped = %lld, using %s\n", nFeeRet, nFeeRet2, use_aps ? "grouped" : "non-grouped");
@@ -4572,6 +4588,7 @@ bool CWallet::CreateTransaction(
                 tx = tx2;
                 nFeeRet = nFeeRet2;
                 nChangePosInOut = nChangePosInOut2;
+                fee_calc_out = fee_calc_out2;
             }
         }
     }

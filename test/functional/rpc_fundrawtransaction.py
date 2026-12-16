@@ -99,6 +99,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         self.test_option_feerate()
         self.test_address_reuse()
         self.test_option_subtract_fee_from_outputs()
+        self.test_subtract_fee_default_change_position()
         self.test_subtract_fee_with_presets()
         self.test_include_unsafe()
 
@@ -888,6 +889,22 @@ class RawTransactionsTest(BitcoinTestFramework):
 
         # The total subtracted from the outputs is equal to the fee.
         assert_equal(share[0] + share[2] + share[3], result[0]['fee'])
+
+    def test_subtract_fee_default_change_position(self):
+        self.log.info("Test that the fee comes from the chosen output when the outputs are sorted")
+
+        node = self.nodes[3]
+        first, second = self.nodes[2].getnewaddress(), self.nodes[2].getnewaddress()
+        # The outputs are sorted by amount (BIP69) when no change position is given. In the second pair the fee also
+        # changes their order: the amounts are one duff apart.
+        for amounts in ((Decimal("1.1"), Decimal("1.0")), (Decimal("1.00000001"), Decimal("1.0"))):
+            for payer in (0, 1):
+                rawtx = node.createrawtransaction([], [{first: amounts[0]}, {second: amounts[1]}])
+                result = node.fundrawtransaction(rawtx, {"subtractFeeFromOutputs": [payer]})
+                paid = {out['scriptPubKey']['address']: out['value'] for out in node.decoderawtransaction(result['hex'])['vout']}
+                assert_greater_than(result['fee'], Decimal("0.00000001"))
+                assert_equal(paid[first], amounts[0] - (result['fee'] if payer == 0 else 0))
+                assert_equal(paid[second], amounts[1] - (result['fee'] if payer == 1 else 0))
 
     def test_subtract_fee_with_presets(self):
         self.log.info("Test fundrawtxn subtract fee from outputs with preset inputs that are sufficient")

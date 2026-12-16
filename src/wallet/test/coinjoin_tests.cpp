@@ -1336,6 +1336,25 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
         BOOST_CHECK_MESSAGE(!pay(at_ceiling + 1, refused, fee), "one duff above the ceiling is refused");
     }
     {
+        // Funding a transaction as a mixed-only payment when one of its inputs is not fully mixed: coin selection leaves
+        // that input out, so the fee it works out is not the transaction's. The call is refused.
+        const auto fund = [&](const COutPoint& given) {
+            CMutableTransaction mtx;
+            mtx.vin.emplace_back(given);
+            mtx.vout.emplace_back(amount - 50000, p2pkh(new_key(false)));
+            CAmount fee{0};
+            int change_pos{-1};
+            bilingual_str error;
+            CCoinControl coin_control;
+            coin_control.UseCoinJoin(true);
+            coin_control.m_feerate = CFeeRate(1000);
+            return wallet->FundTransaction(mtx, fee, change_pos, error, /*lockUnspents=*/false, {}, coin_control);
+        };
+        BOOST_CHECK_MESSAGE(fund(chain.prevout), "the fully mixed coin funds the payment it is an input of");
+        BOOST_REQUIRE(!unmixed.empty());
+        BOOST_CHECK_MESSAGE(!fund(*unmixed.begin()), "an input that is not fully mixed is refused, not left to the fee");
+    }
+    {
         // The old client never funds from a DFCN-scale candidate, mixed or not (CJ4-B2b): locking the fully mixed coin
         // leaves both anonymizable balances as they were, while the wallet's ordinary funds still count.
         const auto funding = [&] {
