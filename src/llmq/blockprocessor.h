@@ -5,17 +5,14 @@
 #ifndef BITCOIN_LLMQ_BLOCKPROCESSOR_H
 #define BITCOIN_LLMQ_BLOCKPROCESSOR_H
 
-#include <unordered_lru_cache.h>
-
 #include <llmq/params.h>
 #include <protocol.h>
-#include <saltedhasher.h>
 #include <sync.h>
 
 #include <gsl/pointers.h>
 
 #include <functional>
-
+#include <map>
 #include <optional>
 
 class BlockValidationState;
@@ -48,8 +45,6 @@ private:
     mutable Mutex minableCommitmentsCs;
     std::map<std::pair<Consensus::LLMQType, uint256>, uint256> minableCommitmentsByQuorum GUARDED_BY(minableCommitmentsCs);
     std::map<uint256, CFinalCommitment> minableCommitments GUARDED_BY(minableCommitmentsCs);
-
-    mutable std::map<Consensus::LLMQType, unordered_lru_cache<uint256, bool, StaticSaltedHasher>> mapHasMinedCommitmentCache GUARDED_BY(minableCommitmentsCs);
 
     // Cache for GetQcHashes, invalidated whenever a mined commitment is
     // recorded or unrecorded (dash#7491)

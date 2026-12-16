@@ -2,15 +2,24 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chain.h>
+#include <consensus/validation.h>
+#include <evo/evodb.h>
 #include <hash.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
 #include <llmq/context.h>
+#include <llmq/options.h>
+#include <primitives/block.h>
 #include <uint256.h>
+#include <validation.h>
 
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <string>
+#include <utility>
 
 BOOST_FIXTURE_TEST_SUITE(llmq_blockprocessor_tests, TestingSetup)
 
@@ -36,6 +45,59 @@ llmq::CFinalCommitment MakeCommitment(const uint256& quorumHash, int signers)
     assert(fqc.CountSigners() == signers);
     return fqc;
 }
+
+// A chain whose next block is the first one of the test quorums' mining window: DIP3 is active from 432, which
+// is also where a DKG cycle starts, and the window opens ten blocks into it.
+struct MiningWindowSetup : public TestChainSetup {
+    static constexpr int CYCLE_START{432};
+    uint256 next_hash{uint256S("77")};
+    CBlockIndex next;
+
+    MiningWindowSetup() : TestChainSetup(430)
+    {
+        for (int height{431}; height <= CYCLE_START + 9; ++height) {
+            CreateAndProcessBlock({}, coinbaseKey);
+            BOOST_REQUIRE_EQUAL(WITH_LOCK(::cs_main, return m_node.chainman->ActiveHeight()), height);
+        }
+        LOCK(::cs_main);
+        next.pprev = m_node.chainman->ActiveTip();
+        next.nHeight = next.pprev->nHeight + 1;
+        next.phashBlock = &next_hash;
+        next.BuildSkip();
+    }
+
+    llmq::CQuorumBlockProcessor& Processor() { return *Assert(Assert(m_node.llmq_ctx)->quorum_block_processor); }
+
+    // How the next block is judged if it carries no commitment.
+    std::string JudgeWithoutCommitment() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        BlockValidationState state;
+        const bool ok{Processor().ProcessBlock(CBlock{}, &next, state, /*fJustCheck=*/true, /*fBLSChecks=*/false)};
+        return ok ? "valid" : state.GetRejectReason();
+    }
+
+    // The records of the cycle's commitments, as connecting a block with them leaves them in the database (the
+    // commitments here are null ones).
+    void WriteMinedCommitments() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        const uint256 quorum_hash{next.GetAncestor(CYCLE_START)->GetBlockHash()};
+        for (const Consensus::LLMQParams& params : llmq::GetEnabledQuorumParams(next.pprev)) {
+            m_node.evodb->Write(std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, quorum_hash)),
+                                std::make_pair(llmq::CFinalCommitment{params, quorum_hash}, next_hash));
+        }
+    }
+
+    // A network thread's lookups (CQuorumManager::GetQuorum): how many of the cycle's quorums have a commitment?
+    size_t LookUp() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
+    {
+        const uint256 quorum_hash{next.GetAncestor(CYCLE_START)->GetBlockHash()};
+        size_t found{0};
+        for (const Consensus::LLMQParams& params : llmq::GetEnabledQuorumParams(next.pprev)) {
+            found += Processor().HasMinedCommitment(params.type, quorum_hash);
+        }
+        return found;
+    }
+};
 } // namespace
 
 // Competing final commitments for one quorum are normal: members that saw
@@ -126,6 +188,42 @@ BOOST_AUTO_TEST_CASE(mineable_commitment_equal_signers_keeps_the_first)
     llmq::CFinalCommitment out;
     BOOST_CHECK(blockprocessor.GetMineableCommitmentByHash(firstHash, out));
     BOOST_CHECK(!blockprocessor.GetMineableCommitmentByHash(secondHash, out));
+}
+
+// Once a quorum's commitment is mined, the blocks after it must not carry another. A lookup that read "not mined"
+// just before that block was connected could store its answer just after, and the node then refused the next
+// honest block for good. This makes the state that was left behind, not the race itself: a lookup has answered "not
+// mined", and the records are then written past ProcessCommitment, which dropped the answers stored by then. The
+// same height is judged before and after.
+BOOST_FIXTURE_TEST_CASE(a_lookup_before_the_commitment_is_mined_does_not_judge_the_next_block, MiningWindowSetup)
+{
+    LOCK(::cs_main);
+    BOOST_REQUIRE(!llmq::GetEnabledQuorumParams(next.pprev).empty());
+    BOOST_CHECK_EQUAL(JudgeWithoutCommitment(), "bad-qc-missing");
+    BOOST_CHECK_EQUAL(LookUp(), 0U);
+
+    {
+        auto transaction = m_node.evodb->BeginTransaction();
+        WriteMinedCommitments();
+        transaction->Commit();
+    }
+    BOOST_CHECK_EQUAL(JudgeWithoutCommitment(), "valid");
+    BOOST_CHECK_EQUAL(LookUp(), llmq::GetEnabledQuorumParams(next.pprev).size());
+}
+
+// The same in the other direction: a lookup made while a block is being connected sees the commitment, and the
+// block then turns out to be invalid and is rolled back.
+BOOST_FIXTURE_TEST_CASE(a_lookup_during_a_block_that_is_rolled_back_does_not_judge_the_next_block, MiningWindowSetup)
+{
+    LOCK(::cs_main);
+    {
+        auto transaction = m_node.evodb->BeginTransaction();
+        WriteMinedCommitments();
+        BOOST_CHECK_EQUAL(LookUp(), llmq::GetEnabledQuorumParams(next.pprev).size());
+        transaction->Rollback();
+    }
+    BOOST_CHECK_EQUAL(LookUp(), 0U);
+    BOOST_CHECK_EQUAL(JudgeWithoutCommitment(), "bad-qc-missing");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
