@@ -454,8 +454,9 @@ bool BlockAssembler::TestPackageTransactions(const CTxMemPool::setEntries& packa
         // every template and TestBlockValidity would then reject the whole block, leaving an honest
         // producer unable to build one at all. Recheck here, at package granularity: the caller adds
         // every member of a package that passes, so dropping one member while keeping its
-        // descendants would itself yield an invalid template. check_sigs is off because signatures
-        // were verified on entry and cannot have changed.
+        // descendants would itself yield an invalid template. check_sigs, which is about provider
+        // transactions only, is off because their signatures were verified on entry; the keys can
+        // change with a reorg, and MaybeUpdateMempoolForReorg() then checks the signatures again.
         if (it->GetTx().IsSpecialTxVersion()) {
             TxValidationState tx_state;
             if (!m_chain_helper.special_tx->CheckSpecialTx(it->GetTx(), m_chainstate.m_chain.Tip(),

@@ -410,9 +410,10 @@ void CChainState::MaybeUpdateMempoolForReorg(
 
     // Predicate to use for filtering transactions in removeForReorg.
     // Checks whether the transaction is still final and, if it spends a coinbase output, mature.
+    // A provider transaction must also still pass the special transaction check at the tip.
     // Also updates valid entries' cached LockPoints if needed.
     // If false, the tx is still valid and its lockpoints are updated.
-    // If true, the tx would be invalid in the next block; remove this entry and all of its descendants.
+    // If true, remove this entry and all of its descendants: it would be invalid in the next block, or its check failed on an error.
     const auto filter_final_and_mature = [this](CTxMemPool::txiter it)
         EXCLUSIVE_LOCKS_REQUIRED(m_mempool->cs, ::cs_main) {
         AssertLockHeld(m_mempool->cs);
@@ -421,6 +422,21 @@ void CChainState::MaybeUpdateMempoolForReorg(
 
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
+
+        // The reorg may have changed the masternode list under a provider transaction: the masternode it updates
+        // may be gone, or the key it is signed with replaced. Run the check mempool admission runs, signatures
+        // included; the block assembler re-checks provider transactions without their signatures.
+        if (IsProviderTx(tx)) {
+            TxValidationState special_state;
+            if (!ChainHelper().special_tx->CheckSpecialTx(tx, m_chain.Tip(), CoinsTip(), /*check_sigs=*/true, special_state)) {
+                if (special_state.IsError()) {
+                    LogPrintf("MaybeUpdateMempoolForReorg: removing provider transaction %s, its check failed on an error: %s\n",
+                              tx.GetHash().ToString(), special_state.ToString());
+                }
+                return true;
+            }
+        }
+
         LockPoints lp = it->GetLockPoints();
         const bool validLP{TestLockPointValidity(m_chain, lp)};
         CCoinsViewMemPool view_mempool(&CoinsTip(), *m_mempool);

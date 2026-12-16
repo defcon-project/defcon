@@ -44,4 +44,7 @@ void SetTxPayload(CMutableTransaction& tx, const T& payload)
 
 uint256 CalcTxInputsHash(const CTransaction& tx);
 
+/** Whether the transaction registers or updates a masternode (ProRegTx, ProUpServTx, ProUpRegTx, ProUpRevTx). */
+bool IsProviderTx(const CTransaction& tx);
+
 #endif // BITCOIN_EVO_SPECIALTX_H
