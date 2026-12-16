@@ -1647,6 +1647,41 @@ void CGovernanceManager::CleanOrphanObjects()
     }
 }
 
+std::vector<COutPoint> GetMasternodesWithChangedVoteKeys(const CDeterministicMNList& old_list,
+                                                         const CDeterministicMNList& new_list)
+{
+    const auto diff = old_list.BuildDiff(new_list);
+
+    std::vector<COutPoint> changed;
+    for (const auto& [internal_id, state_diff] : diff.updatedMNs) {
+        // BuildDiff keys an updated entry by its internal id in the new list. Internal ids follow the registration
+        // order, so a reorg that mines the registrations in another order gives a masternode another id: find it in
+        // the new list, then its old entry by its registration hash. Neither lookup can fail for a diff of these lists.
+        const auto new_dmn = new_list.GetMNByInternalId(internal_id);
+        if (!Assume(new_dmn)) {
+            continue;
+        }
+        const auto old_dmn = old_list.GetMN(new_dmn->proTxHash);
+        if (!Assume(old_dmn)) {
+            continue;
+        }
+        if ((state_diff.fields & CDeterministicMNStateDiff::Field_keyIDVoting) && state_diff.state.keyIDVoting != old_dmn->pdmnState->keyIDVoting) {
+            changed.emplace_back(old_dmn->collateralOutpoint);
+        } else if ((state_diff.fields & CDeterministicMNStateDiff::Field_pubKeyOperator) && state_diff.state.pubKeyOperator != old_dmn->pdmnState->pubKeyOperator) {
+            changed.emplace_back(old_dmn->collateralOutpoint);
+        }
+    }
+    for (const auto& id : diff.removedMns) {
+        // A removed entry is keyed by its internal id in the old list.
+        const auto old_dmn = old_list.GetMNByInternalId(id);
+        if (!Assume(old_dmn)) {
+            continue;
+        }
+        changed.emplace_back(old_dmn->collateralOutpoint);
+    }
+    return changed;
+}
+
 void CGovernanceManager::RemoveInvalidVotes()
 {
     if (!m_mn_sync.IsSynced()) {
@@ -1656,27 +1691,7 @@ void CGovernanceManager::RemoveInvalidVotes()
     LOCK(cs);
 
     const auto tip_mn_list = Assert(m_dmnman)->GetListAtChainTip();
-    auto diff = lastMNListForVotingKeys->BuildDiff(tip_mn_list);
-
-    std::vector<COutPoint> changedKeyMNs;
-    for (const auto& p : diff.updatedMNs) {
-        auto oldDmn = lastMNListForVotingKeys->GetMNByInternalId(p.first);
-        // BuildDiff will construct itself with MNs that we already have knowledge
-        // of, meaning that fetch operations should never fail.
-        assert(oldDmn);
-        if ((p.second.fields & CDeterministicMNStateDiff::Field_keyIDVoting) && p.second.state.keyIDVoting != oldDmn->pdmnState->keyIDVoting) {
-            changedKeyMNs.emplace_back(oldDmn->collateralOutpoint);
-        } else if ((p.second.fields & CDeterministicMNStateDiff::Field_pubKeyOperator) && p.second.state.pubKeyOperator != oldDmn->pdmnState->pubKeyOperator) {
-            changedKeyMNs.emplace_back(oldDmn->collateralOutpoint);
-        }
-    }
-    for (const auto& id : diff.removedMns) {
-        auto oldDmn = lastMNListForVotingKeys->GetMNByInternalId(id);
-        // BuildDiff will construct itself with MNs that we already have knowledge
-        // of, meaning that fetch operations should never fail.
-        assert(oldDmn);
-        changedKeyMNs.emplace_back(oldDmn->collateralOutpoint);
-    }
+    const std::vector<COutPoint> changedKeyMNs{GetMasternodesWithChangedVoteKeys(*lastMNListForVotingKeys, tip_mn_list)};
 
     for (const auto& outpoint : changedKeyMNs) {
         for (auto& p : mapObjects) {

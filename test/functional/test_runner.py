@@ -426,6 +426,7 @@ BASE_SCRIPTS = [
     'rpc_mnauth.py',
     'p2p_mnauth_before_sync.py',
     'feature_llmq_formation_end.py',
+    'feature_llmq_replay_after_crash.py',
     'feature_llmq_nonforming_quiet.py',
     'feature_v231_transition.py --legacy-wallet',
     'feature_v231_devnet_argument.py',
