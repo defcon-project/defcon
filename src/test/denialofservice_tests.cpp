@@ -338,7 +338,7 @@ BOOST_AUTO_TEST_CASE(peer_discouragement)
 
     const CNetAddr other_addr{ip(0xa0b0ff01)}; // Not any of addr[].
 
-    std::array<CNode*, 3> nodes;
+    std::array<CNode*, 5> nodes;
     // Each node gets the version its handshake would have given it: SendMessages disconnects a peer below the
     // protocol floor, and a node left at version 0 was disconnected for that rather than for its misbehavior score.
 
@@ -418,6 +418,33 @@ BOOST_AUTO_TEST_CASE(peer_discouragement)
     BOOST_CHECK(nodes[0]->fDisconnect);
     BOOST_CHECK(nodes[1]->fDisconnect);
     BOOST_CHECK(nodes[2]->fDisconnect);
+
+    // Two inbound peers behind one address, as those that reach us through one Tor exit: the one that misbehaves is
+    // disconnected and the address discouraged, and the other stays connected.
+    const CAddress shared_addr{ip(0xa0b0c003), NODE_NONE};
+    for (const size_t i : {3, 4}) {
+        nodes[i] = new CNode{id++,
+                             /*sock=*/nullptr,
+                             shared_addr,
+                             /*nKeyedNetGroupIn=*/2,
+                             /*nLocalHostNonceIn=*/i,
+                             CAddress(),
+                             /*addrNameIn=*/"",
+                             ConnectionType::INBOUND,
+                             /*inbound_onion=*/false};
+        nodes[i]->SetCommonVersion(PROTOCOL_VERSION);
+        nodes[i]->nVersion = PROTOCOL_VERSION;
+        peerLogic->InitializeNode(*nodes[i], NODE_NETWORK);
+        nodes[i]->fSuccessfullyConnected = true;
+        connman->AddTestNode(*nodes[i]);
+    }
+    peerLogic->Misbehaving(nodes[3]->GetId(), DISCOURAGEMENT_THRESHOLD);
+    BOOST_CHECK(peerLogic->SendMessages(nodes[3]));
+    BOOST_CHECK(banman->IsDiscouraged(shared_addr));
+    BOOST_CHECK(nodes[3]->fDisconnect);
+    BOOST_CHECK(!nodes[4]->fDisconnect);
+    BOOST_CHECK(peerLogic->SendMessages(nodes[4]));
+    BOOST_CHECK(!nodes[4]->fDisconnect);
 
     for (CNode* node : nodes) {
         peerLogic->FinalizeNode(*node);
