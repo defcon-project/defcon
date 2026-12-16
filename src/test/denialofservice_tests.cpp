@@ -22,8 +22,10 @@
 #include <util/time.h>
 #include <validation.h>
 
+#include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 #include <stdint.h>
 
 #include <boost/test/unit_test.hpp>
@@ -495,6 +497,9 @@ BOOST_AUTO_TEST_CASE(local_read_failure_does_not_score_requester)
     connman.Handshake(peer, true, NODE_NETWORK, NODE_NETWORK, PROTOCOL_VERSION, true);
     const std::atomic<bool> interrupt{false};
     const auto request = [&](const uint256& base, const uint256& target) {
+        // Each request waits out the refill of the token it takes, so the per-peer rate limit
+        // (getmnlistdiff_is_rate_limited_per_peer) never drops one of the requests counted here.
+        SetMockTime(GetTime<std::chrono::seconds>() + 10s);
         CGetSimplifiedMNListDiff cmd;
         cmd.baseBlockHash = base;
         cmd.blockHash = target;
@@ -543,6 +548,91 @@ BOOST_AUTO_TEST_CASE(local_read_failure_does_not_score_requester)
     for (int i = 3; i < DISCOURAGEMENT_THRESHOLD; ++i) request(uint256{}, uint256::ONE);
     BOOST_CHECK_EQUAL(score(), DISCOURAGEMENT_THRESHOLD);
     peerman.FinalizeNode(peer);
+}
+
+BOOST_AUTO_TEST_CASE(getmnlistdiff_is_rate_limited_per_peer)
+{
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    // A connman and a peer manager of the case's own: the fixture's connman is a plain CConnman, not a ConnmanTestMsg.
+    auto test_connman = std::make_unique<ConnmanTestMsg>(0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman);
+    auto test_peerman = PeerManager::make(Params(), *test_connman, *m_node.addrman, /*banman=*/nullptr,
+                                          *m_node.chainman, *m_node.mempool, *m_node.mn_metaman, *m_node.mn_sync,
+                                          *m_node.govman, *m_node.sporkman, /*mn_activeman=*/nullptr, m_node.dmnman,
+                                          m_node.cj_ctx, m_node.llmq_ctx, m_node.dslman, /*ignore_incoming_txs=*/false);
+    CConnman::Options options;
+    options.m_msgproc = test_peerman.get();
+    test_connman->Init(options);
+    auto& connman = *test_connman;
+    auto& peerman = *test_peerman;
+    const uint256 tip_hash{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockHash())};
+    const std::atomic<bool> interrupt{false};
+    // The limit's capacity and refill (MAX_MNLIST_REQUEST_TOKEN_BUCKET, MAX_MNLIST_REQUEST_RATE_PER_SECOND).
+    constexpr int burst{100};
+    constexpr auto refill{10s};
+    constexpr auto block_interval{150s};
+
+    const auto make_peer = [&](NodeId id, NetPermissionFlags permissions) {
+        auto peer = std::make_unique<CNode>(id, /*sock=*/nullptr, CAddress(ip(static_cast<uint32_t>(0xa0b0c001 + id)), NODE_NETWORK),
+                                            /*nKeyedNetGroupIn=*/0, /*nLocalHostNonceIn=*/0, CAddress(), /*addrNameIn=*/"",
+                                            ConnectionType::INBOUND, /*inbound_onion=*/false,
+                                            CNodeOptions{.permission_flags = permissions});
+        connman.Handshake(*peer, true, NODE_NETWORK, NODE_NETWORK, PROTOCOL_VERSION, true);
+        return peer;
+    };
+    // Returns whether the request was answered with a list diff.
+    const auto request = [&](CNode& peer) {
+        connman.FlushSendBuffer(peer);
+        CGetSimplifiedMNListDiff cmd;
+        cmd.baseBlockHash = uint256{};
+        cmd.blockHash = tip_hash;
+        CDataStream recv(SER_NETWORK, PROTOCOL_VERSION);
+        recv << cmd;
+        peerman.ProcessMessage(peer, NetMsgType::GETMNLISTDIFF, recv, GetTime<std::chrono::microseconds>(), interrupt);
+        LOCK(peer.cs_vSend);
+        return std::any_of(peer.vSendMsg.begin(), peer.vSendMsg.end(),
+                           [](const CSerializedNetMsg& msg) { return msg.m_type == NetMsgType::MNLISTDIFF; });
+    };
+    const auto answered = [&](CNode& peer, int count) {
+        int n{0};
+        for (int i = 0; i < count; ++i) n += request(peer) ? 1 : 0;
+        return n;
+    };
+    const auto score = [&](const CNode& peer) {
+        CNodeStateStats stats;
+        BOOST_REQUIRE(peerman.GetNodeStateStats(peer.GetId(), stats));
+        return stats.m_misbehavior_score;
+    };
+
+    // A burst of 100 requests is answered in full (a light client back after a day offline asks for about 93 diffs
+    // on 2.5 minute blocks). The request past the burst is dropped: no reply, no score, no disconnect.
+    auto client = make_peer(1, NetPermissionFlags::None);
+    BOOST_CHECK_EQUAL(answered(*client, burst), burst);
+    BOOST_CHECK(!request(*client));
+    BOOST_CHECK_EQUAL(score(*client), 0);
+    BOOST_CHECK(!client->fDisconnect);
+
+    // One request is answered again for each refill period.
+    SetMockTime(GetTime<std::chrono::seconds>() + refill);
+    BOOST_CHECK(request(*client));
+    BOOST_CHECK(!request(*client));
+
+    // A synced client asks about one diff per block: every one of them is answered, right after the burst.
+    for (int block = 0; block < 20; ++block) {
+        SetMockTime(GetTime<std::chrono::seconds>() + block_interval);
+        BOOST_CHECK(request(*client));
+    }
+
+    // The limit is per peer: another connection is answered while the first one's bucket is empty.
+    for (int i = 0; i <= burst && request(*client); ++i) {}
+    auto other = make_peer(2, NetPermissionFlags::None);
+    BOOST_CHECK(!request(*client));
+    BOOST_CHECK(request(*other));
+
+    // A peer with the noban permission is not limited.
+    auto noban = make_peer(3, NetPermissionFlags::NoBan);
+    BOOST_CHECK_EQUAL(answered(*noban, burst + 50), burst + 50);
+
+    for (CNode* peer : {client.get(), other.get(), noban.get()}) peerman.FinalizeNode(*peer);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

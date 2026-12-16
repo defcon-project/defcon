@@ -21,6 +21,7 @@
 #include <netbase.h>
 #include <netgroup.h>
 #include <node/connection_types.h>
+#include <node/eviction.h>
 #include <policy/feerate.h>
 #include <protocol.h>
 #include <random.h>
@@ -90,6 +91,9 @@ static const int MAX_OUTBOUND_FULL_RELAY_CONNECTIONS = 8;
 static const int MAX_ADDNODE_CONNECTIONS = 8;
 /** Eviction protection time for incoming connections  */
 static const auto INBOUND_EVICTION_PROTECTION_TIME{1s};
+/** Maximum unverified inbound connections protected from eviction per netgroup and in total */
+static constexpr size_t MAX_UNVERIFIED_EVICTION_PROTECTED_PER_NETGROUP{2};
+static constexpr size_t MAX_UNVERIFIED_EVICTION_PROTECTED_TOTAL{16};
 /** Maximum number of block-relay-only outgoing connections */
 static const int MAX_BLOCK_RELAY_ONLY_CONNECTIONS = 2;
 /** Maximum number of onion connections we will try harder to connect to / protect from eviction */
@@ -1923,7 +1927,16 @@ private:
      */
     bool AlreadyConnectedToAddress(const CAddress& addr);
 
+    /** The connections AttemptToEvictConnection may choose from: all but those protected here. */
+    std::vector<NodeEvictionCandidate> GetEvictionCandidates() const;
+    /** Selects a peer to evict and disconnects it; returns what EvictSelectedConnection returns, false without a candidate. */
     bool AttemptToEvictConnection();
+    /**
+     * Disconnects the peer that SelectNodeToEvict chose. Returns true if the peer is marked for disconnection, or if,
+     * on a masternode, it was verified after it was selected and no longer counts against the inbound limit; false if
+     * the peer is no longer connected.
+     */
+    bool EvictSelectedConnection(NodeId id);
     CNode* ConnectNode(CAddress addrConnect, const char *pszDest, bool fCountFailure, ConnectionType conn_type, bool use_v2transport) EXCLUSIVE_LOCKS_REQUIRED(!m_unused_i2p_sessions_mutex);
     void AddWhitelistPermissionFlags(NetPermissionFlags& flags, const CNetAddr &addr) const;
 

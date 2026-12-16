@@ -27,11 +27,14 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <ios>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <vector>
 
 using namespace std::literals;
 
@@ -1790,6 +1793,267 @@ BOOST_AUTO_TEST_CASE(a_received_message_carries_a_monotonic_arrival_time)
     BOOST_CHECK(msg.m_time_steady >= before && msg.m_time_steady <= after);
     BOOST_CHECK_EQUAL(msg.m_time.count(), int64_t{1700000000} * 1000000);
     SetMockTime(0);
+}
+
+// A send that would block leaves the socket out of the sendable set until the socket handler finds it
+// writable again; otherwise the handler keeps polling the peer without a timeout. A send interrupted by a
+// signal is retried instead: the edge-triggered socket events may not report the socket as writable again.
+BOOST_AUTO_TEST_CASE(a_send_that_would_block_waits_for_the_socket)
+{
+    // A socket whose sends fail with the given errors, in order, and then take the whole message.
+    class FailingSendSock : public StaticContentsSock
+    {
+    public:
+        explicit FailingSendSock(std::vector<int> errors) : StaticContentsSock{""}, m_errors{std::move(errors)} {}
+        ssize_t Send(const void* data, size_t len, int flags) const override
+        {
+            if (m_next_error == m_errors.size()) return StaticContentsSock::Send(data, len, flags);
+#ifdef WIN32
+            WSASetLastError(m_errors[m_next_error++]);
+#else
+            errno = m_errors[m_next_error++];
+#endif
+            return -1;
+        }
+
+    private:
+        const std::vector<int> m_errors;
+        mutable size_t m_next_error{0};
+    };
+    struct Result {
+        size_t sent;
+        bool data_left;
+        bool can_send;
+        bool disconnect;
+    };
+    ConnmanTestMsg connman{0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman};
+    // A connection with a ping to send, whose socket the socket handler found writable.
+    const auto make_node = [](std::vector<int> errors) {
+        auto node = std::make_unique<CNode>(/*id=*/0, std::make_shared<FailingSendSock>(std::move(errors)),
+                                            CAddress{CService{}, NODE_NONE}, /*nKeyedNetGroupIn=*/0, /*nLocalHostNonceIn=*/0,
+                                            CAddress{}, /*addrNameIn=*/"", ConnectionType::OUTBOUND_FULL_RELAY,
+                                            /*inbound_onion=*/false);
+        node->fCanSendData = true;
+        LOCK(node->cs_vSend);
+        CSerializedNetMsg ping{CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::PING, uint64_t{7})};
+        BOOST_REQUIRE(node->m_transport->SetMessageToSend(ping));
+        return node;
+    };
+    const auto send = [&](CNode& node) {
+        LOCK(node.cs_vSend);
+        const auto [bytes_sent, data_left] = connman.SocketSendDataPublic(node);
+        return Result{bytes_sent, data_left, node.fCanSendData.load(), node.fDisconnect.load()};
+    };
+
+    // A socket that takes the whole message stays writable.
+    const auto writable = make_node({});
+    const Result sent{send(*writable)};
+    BOOST_CHECK_GT(sent.sent, 0U);
+    BOOST_CHECK(!sent.data_left);
+    BOOST_CHECK(sent.can_send);
+    BOOST_CHECK(!sent.disconnect);
+
+    // A send that would block keeps the data and the peer, and waits for writability.
+    const auto full = make_node({WSAEWOULDBLOCK});
+    const Result blocked{send(*full)};
+    BOOST_CHECK_EQUAL(blocked.sent, 0U);
+    BOOST_CHECK(blocked.data_left);
+    BOOST_CHECK(!blocked.can_send);
+    BOOST_CHECK(!blocked.disconnect);
+
+    // An interrupted send keeps the data, the peer and its place in the sendable set; the next pass sends it.
+    const auto interrupted = make_node({WSAEINTR});
+    const Result first{send(*interrupted)};
+    BOOST_CHECK_EQUAL(first.sent, 0U);
+    BOOST_CHECK(first.data_left);
+    BOOST_CHECK(first.can_send);
+    BOOST_CHECK(!first.disconnect);
+    const Result retried{send(*interrupted)};
+    BOOST_CHECK_GT(retried.sent, 0U);
+    BOOST_CHECK(!retried.data_left);
+    BOOST_CHECK(retried.can_send);
+    BOOST_CHECK(!retried.disconnect);
+}
+
+namespace {
+//! Deletes a test connman's nodes, restores the masternode mode and clears the mock time, however the case ends.
+class EvictionTestCleanup
+{
+public:
+    explicit EvictionTestCleanup(ConnmanTestMsg& connman) : m_connman{connman} {}
+    ~EvictionTestCleanup()
+    {
+        m_connman.ClearTestNodes();
+        fMasternodeMode = m_masternode_mode;
+        SetMockTime(0);
+    }
+
+private:
+    ConnmanTestMsg& m_connman;
+    const bool m_masternode_mode{fMasternodeMode};
+};
+
+void InitEvictionTestConnman(ConnmanTestMsg& connman, int max_connections)
+{
+    CConnman::Options options;
+    options.nMaxConnections = max_connections;
+    options.m_max_outbound_full_relay = MAX_OUTBOUND_FULL_RELAY_CONNECTIONS;
+    options.m_max_outbound_block_relay = MAX_BLOCK_RELAY_ONLY_CONNECTIONS;
+    connman.Init(options);
+}
+} // namespace
+
+// A masternode protects a newly accepted, not yet verified inbound connection from eviction for a short time
+// (INBOUND_EVICTION_PROTECTION_TIME), so that another masternode can send its MNAUTH. That protection is capped
+// per netgroup and in total: of a flood of fresh, idle connections it keeps only a bounded number out of the
+// candidates. (SelectNodeToEvict may protect the others for other reasons; that is not this rule.)
+BOOST_AUTO_TEST_CASE(unverified_inbound_eviction_protection_is_capped)
+{
+    SetMockTime(1700000000);
+    ConnmanTestMsg connman{0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman};
+    const EvictionTestCleanup cleanup{connman};
+    fMasternodeMode = true;
+    NodeId next_id{0};
+    const auto add = [&](uint64_t netgroup, ConnectionType type) {
+        CNode* node = new CNode{next_id++, /*sock=*/nullptr, CAddress{CService{}, NODE_NONE}, netgroup,
+                                /*nLocalHostNonceIn=*/0, CAddress{}, /*addrNameIn=*/"", type, /*inbound_onion=*/false};
+        connman.AddTestNode(*node);
+        return node;
+    };
+    const auto add_inbound = [&](uint64_t netgroup) { return add(netgroup, ConnectionType::INBOUND); };
+    // A connection that has received its first message after VERSION/VERACK: MNAUTH or another one.
+    const auto received_first = [](CNode* node, bool mnauth) {
+        node->nTimeFirstMessageReceived = GetTime<std::chrono::seconds>();
+        node->fFirstMessageIsMNAUTH = mnauth;
+        return node;
+    };
+    // How many of the given connections are not eviction candidates.
+    const auto protected_count = [&](const std::vector<CNode*>& nodes) {
+        const auto candidates{connman.GetEvictionCandidatesPublic()};
+        return static_cast<size_t>(std::count_if(nodes.begin(), nodes.end(), [&](const CNode* node) {
+            return std::none_of(candidates.begin(), candidates.end(),
+                                [&](const NodeEvictionCandidate& candidate) { return candidate.id == node->GetId(); });
+        }));
+    };
+
+    // 125 connections leave more than 64 inbound slots, so the total cap is 16.
+    InitEvictionTestConnman(connman, DEFAULT_MAX_PEER_CONNECTIONS);
+
+    // Two per netgroup: of 40 fresh connections from one netgroup, 2 are protected.
+    std::vector<CNode*> one_netgroup;
+    for (int i = 0; i < 40; ++i) one_netgroup.push_back(add_inbound(/*netgroup=*/1));
+    BOOST_CHECK_EQUAL(protected_count(one_netgroup), 2U);
+    connman.ClearTestNodes();
+
+    // Sixteen in total. Each connection below is added before the 40 fresh ones from 40 netgroups, so the candidate
+    // gathering meets it first (the mock time is fixed: all have the same connection time). Fresh outbound connections
+    // take none of the places (only inbound ones are evicted).
+    for (uint64_t netgroup = 101; netgroup <= 116; ++netgroup) add(netgroup, ConnectionType::OUTBOUND_FULL_RELAY);
+    // A verified masternode is never a candidate, and takes none of the places.
+    CNode* verified = add_inbound(/*netgroup=*/41);
+    verified->SetVerifiedProRegTxHash(uint256::ONE);
+    // A fresh connection whose first message was not MNAUTH is not protected, and takes none of the places.
+    CNode* talker = received_first(add_inbound(/*netgroup=*/42), /*mnauth=*/false);
+    // A fresh connection whose first message was MNAUTH, not verified yet, is protected like a silent one and takes
+    // one of the places.
+    CNode* mnauth_first = received_first(add_inbound(/*netgroup=*/43), /*mnauth=*/true);
+    std::vector<CNode*> fresh;
+    for (uint64_t netgroup = 1; netgroup <= 40; ++netgroup) fresh.push_back(add_inbound(netgroup));
+    BOOST_CHECK_EQUAL(protected_count({verified}), 1U);
+    BOOST_CHECK_EQUAL(protected_count({talker}), 0U);
+    BOOST_CHECK_EQUAL(protected_count({mnauth_first}), 1U);
+    BOOST_CHECK_EQUAL(protected_count(fresh), 15U);
+
+    // Once the protection time is over, every unverified connection is a candidate.
+    SetMockTime(GetTime<std::chrono::seconds>() + INBOUND_EVICTION_PROTECTION_TIME);
+    BOOST_CHECK_EQUAL(protected_count(fresh), 0U);
+    BOOST_CHECK_EQUAL(protected_count({talker, mnauth_first}), 0U);
+    BOOST_CHECK_EQUAL(protected_count({verified}), 1U);
+    connman.ClearTestNodes();
+
+    // A small node protects at most a quarter of its inbound slots: 20 connections leave 10, so 2 are protected.
+    InitEvictionTestConnman(connman, 20);
+    std::vector<CNode*> ten_slots;
+    for (uint64_t netgroup = 1; netgroup <= 10; ++netgroup) ten_slots.push_back(add_inbound(netgroup));
+    BOOST_CHECK_EQUAL(protected_count(ten_slots), 2U);
+    connman.ClearTestNodes();
+
+    // With fewer than four inbound slots one connection is still protected: 12 connections leave 2.
+    InitEvictionTestConnman(connman, 12);
+    std::vector<CNode*> two_slots;
+    for (uint64_t netgroup = 1; netgroup <= 2; ++netgroup) two_slots.push_back(add_inbound(netgroup));
+    BOOST_CHECK_EQUAL(protected_count(two_slots), 1U);
+    connman.ClearTestNodes();
+
+    // A node that is not a masternode protects no fresh connection.
+    fMasternodeMode = false;
+    InitEvictionTestConnman(connman, DEFAULT_MAX_PEER_CONNECTIONS);
+    std::vector<CNode*> not_masternode;
+    for (int i = 0; i < 40; ++i) not_masternode.push_back(add_inbound(/*netgroup=*/1));
+    BOOST_CHECK_EQUAL(protected_count(not_masternode), 0U);
+}
+
+// The nodes lock is released between gathering the candidates and disconnecting the selected one, so that peer
+// may be verified as a masternode meanwhile (its MNAUTH is processed). A masternode then keeps the peer: a verified
+// inbound masternode no longer counts against the inbound limit, so its slot is free without a disconnection.
+BOOST_AUTO_TEST_CASE(peer_verified_after_selection_is_not_evicted)
+{
+    SetMockTime(1700000000);
+    ConnmanTestMsg connman{0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman};
+    const EvictionTestCleanup cleanup{connman};
+    fMasternodeMode = true;
+    InitEvictionTestConnman(connman, DEFAULT_MAX_PEER_CONNECTIONS);
+    for (NodeId id = 0; id < 40; ++id) {
+        connman.AddTestNode(*new CNode{id, /*sock=*/nullptr, CAddress{CService{}, NODE_NONE},
+                                       /*nKeyedNetGroupIn=*/static_cast<uint64_t>(id), /*nLocalHostNonceIn=*/0, CAddress{},
+                                       /*addrNameIn=*/"", ConnectionType::INBOUND, /*inbound_onion=*/false});
+    }
+    // Past the protection time every connection may be selected.
+    SetMockTime(GetTime<std::chrono::seconds>() + INBOUND_EVICTION_PROTECTION_TIME);
+    const auto disconnecting = [&]() {
+        const auto nodes{connman.TestNodes()};
+        return static_cast<size_t>(std::count_if(nodes.begin(), nodes.end(), [](const CNode* node) { return node->fDisconnect.load(); }));
+    };
+
+    const std::optional<NodeId> selected{SelectNodeToEvict(connman.GetEvictionCandidatesPublic())};
+    BOOST_REQUIRE(selected);
+    BOOST_REQUIRE(connman.TryMarkVerified(*selected, uint256::ONE, uint256::ONE));
+    BOOST_CHECK(connman.EvictSelectedConnectionPublic(*selected));
+    BOOST_CHECK_EQUAL(disconnecting(), 0U);
+
+    // A selected peer that is still unverified is disconnected.
+    const std::optional<NodeId> next{SelectNodeToEvict(connman.GetEvictionCandidatesPublic())};
+    BOOST_REQUIRE(next);
+    BOOST_CHECK(*next != *selected);
+    BOOST_CHECK(connman.EvictSelectedConnectionPublic(*next));
+    BOOST_CHECK_EQUAL(disconnecting(), 1U);
+}
+
+// An evicted peer is closed at the next disconnect pass, without the linger that lets queued messages flush:
+// until its socket is closed it still counts as inbound, so a connection accepted meanwhile counts it too and
+// may evict a peer it did not need to.
+BOOST_AUTO_TEST_CASE(evicted_peer_is_closed_without_linger)
+{
+    SetMockTime(1700000000);
+    ConnmanTestMsg connman{0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman};
+    const EvictionTestCleanup cleanup{connman};
+    InitEvictionTestConnman(connman, DEFAULT_MAX_PEER_CONNECTIONS);
+    for (NodeId id = 0; id < 40; ++id) {
+        connman.AddTestNode(*new CNode{id, /*sock=*/nullptr, CAddress{CService{}, NODE_NONE}, /*nKeyedNetGroupIn=*/1,
+                                       /*nLocalHostNonceIn=*/0, CAddress{}, /*addrNameIn=*/"", ConnectionType::INBOUND,
+                                       /*inbound_onion=*/false});
+    }
+
+    BOOST_REQUIRE(connman.AttemptToEvictConnectionPublic());
+    std::vector<const CNode*> evicted;
+    for (const CNode* node : connman.TestNodes()) {
+        if (node->fDisconnect) evicted.push_back(node);
+    }
+    BOOST_REQUIRE_EQUAL(evicted.size(), 1U);
+    // DisconnectNodes() waits only while the linger time is still ahead.
+    const int64_t linger{evicted[0]->nDisconnectLingerTime};
+    BOOST_CHECK(linger != 0);
+    BOOST_CHECK(linger <= GetTimeMillis());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

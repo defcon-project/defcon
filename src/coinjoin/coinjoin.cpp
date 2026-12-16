@@ -339,7 +339,13 @@ bool ATMPIfSaneFee(ChainstateManager& chainman, const CTransactionRef& tx, bool 
 bool CoinJoin::IsCollateralValid(ChainstateManager& chainman, const llmq::CInstantSendManager& isman,
                                  const CTxMemPool& mempool, const CTransaction& txCollateral)
 {
-    if (txCollateral.vout.empty()) return false;
+    // The wallet builds its collateral with one input and one output (CreateCollateralTransaction). Requiring
+    // that shape bounds the coin lookups made under cs_main for a transaction that any peer can send.
+    if (txCollateral.vin.size() != 1 || txCollateral.vout.size() != 1) {
+        LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- not one input and one output (%u inputs, %u outputs)\n",
+                 txCollateral.vin.size(), txCollateral.vout.size());
+        return false;
+    }
     if (txCollateral.nLockTime != 0) return false;
 
     CAmount nValueIn = 0;
@@ -369,7 +375,7 @@ bool CoinJoin::IsCollateralValid(ChainstateManager& chainman, const llmq::CInsta
             LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- missing, spent or non-locked mempool input! txin=%s\n", txin.ToString());
             return false;
         }
-        // The peer may name the same coin many times; the duplicate is refused later, so bound the sum here.
+        // Check the coin's amount and the sum before adding, as for the outputs above.
         if (!MoneyRange(coin.out.nValue) || !MoneyRange(nValueIn + coin.out.nValue)) {
             LogPrint(BCLog::COINJOIN, "CoinJoin::IsCollateralValid -- input amount out of range! txin=%s\n", txin.ToString());
             return false;
