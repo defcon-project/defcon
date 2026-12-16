@@ -1327,6 +1327,12 @@ private:
     bool AlreadyHave(const CInv& inv)
         EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_recent_confirmed_transactions_mutex);
 
+    /** Whether the node knows the transaction as mined: it is not in the mempool (where a transaction from a
+     *  disconnected block is back), and either the rolling filter of recently confirmed transactions or the
+     *  transaction index has its txid. */
+    bool AlreadyMined(const uint256& txid)
+        EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_recent_confirmed_transactions_mutex);
+
     /**
      * Filter for transactions that were recently rejected by the mempool.
      * These are not rerequested until the chain tip changes, at which point
@@ -3025,6 +3031,16 @@ void PeerManagerImpl::BlockChecked(const CBlock& block, const BlockValidationSta
 // Messages
 //
 
+
+bool PeerManagerImpl::AlreadyMined(const uint256& txid)
+{
+    if (m_mempool.exists(txid)) return false;
+    {
+        LOCK(m_recent_confirmed_transactions_mutex);
+        if (m_recent_confirmed_transactions.contains(txid)) return true;
+    }
+    return g_txindex != nullptr && g_txindex->HasTx(txid);
+}
 
 bool PeerManagerImpl::AlreadyHave(const CInv& inv)
 {
@@ -5709,8 +5725,12 @@ void PeerManagerImpl::ProcessMessage(
             EraseObjectRequest(pfrom.GetId(), inv);
         }
 
-        // Process custom logic, no matter if tx will be accepted to mempool later or not
-        if (nInvType == MSG_DSTX) {
+        // Process custom logic, no matter if tx will be accepted to mempool later or not; but not for a transaction the
+        // node knows as mined (AlreadyMined), as for a plain copy of it. Anyone can send a mined DSTX again, signed as
+        // it is, once the DSTX cache has let it go: it is not to count against its masternode's mixing allowance,
+        // raise the transaction's priority or cost a signature check.
+        const bool mined_dstx{nInvType == MSG_DSTX && WITH_LOCK(cs_main, return AlreadyMined(txid))};
+        if (nInvType == MSG_DSTX && !mined_dstx) {
             const auto result = ValidateDSTX(*m_dmnman, *(m_cj_ctx->dstxman), m_chainman, m_mn_metaman, m_mempool, dstx, tx.GetHash());
             if (result.do_return) {
                 if (result.score != DSTXValidationScore::NONE) {
@@ -5722,7 +5742,8 @@ void PeerManagerImpl::ProcessMessage(
 
         LOCK2(cs_main, g_cs_orphans);
 
-        if (AlreadyHave(inv)) {
+        // A DSTX not checked above does not reach the mempool, even if its transaction has left the chain by now.
+        if (mined_dstx || AlreadyHave(inv)) {
             if (pfrom.HasPermission(NetPermissionFlags::ForceRelay)) {
                 // Always relay transactions received from peers with forcerelay permission, even
                 // if they were already in the mempool,
