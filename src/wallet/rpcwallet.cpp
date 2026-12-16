@@ -3740,17 +3740,14 @@ static RPCHelpMan listunspent()
 
     UniValue results(UniValue::VARR);
     std::vector<COutput> vecOutputs;
-    {
-        coinControl.m_avoid_address_reuse = false;
-        coinControl.m_min_depth = nMinDepth;
-        coinControl.m_max_depth = nMaxDepth;
-        coinControl.m_include_unsafe_inputs = include_unsafe;
+    coinControl.m_avoid_address_reuse = false;
+    coinControl.m_min_depth = nMinDepth;
+    coinControl.m_max_depth = nMaxDepth;
+    coinControl.m_include_unsafe_inputs = include_unsafe;
 
-        LOCK(pwallet->cs_wallet);
-        pwallet->AvailableCoins(vecOutputs, &coinControl, nMinimumAmount, nMaximumAmount, nMinimumSumAmount, nMaximumCount);
-    }
-
+    // One hold until the list has been used: COutput has raw pointers into mapWallet, and removeprunedfunds erases entries.
     LOCK(pwallet->cs_wallet);
+    pwallet->AvailableCoins(vecOutputs, &coinControl, nMinimumAmount, nMaximumAmount, nMinimumSumAmount, nMaximumCount);
 
     const bool avoid_reuse = pwallet->IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE);
     DfcnScaleRoundsMemo dfcn_scale_memo; // CJ4: the listed DFCN-scale coins' histories are walked once for all of them
