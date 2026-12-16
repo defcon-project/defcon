@@ -257,6 +257,7 @@ BITCOIN_TESTS += \
   wallet/test/bls_wallet_tests.cpp \
   wallet/test/coinjoin_tests.cpp \
   wallet/test/psbt_wallet_tests.cpp \
+  wallet/test/wallet_fee_tests.cpp \
   wallet/test/wallet_tests.cpp \
   wallet/test/walletdb_tests.cpp \
   wallet/test/wallet_crypto_tests.cpp \
@@ -279,6 +280,7 @@ endif
 
 
 BITCOIN_TEST_SUITE += \
+  wallet/test/forwarding_chain.h \
   wallet/test/wallet_test_fixture.cpp \
   wallet/test/wallet_test_fixture.h \
   wallet/test/init_test_fixture.cpp \
