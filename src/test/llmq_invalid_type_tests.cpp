@@ -4,8 +4,11 @@
 
 #include <test/util/setup_common.h>
 
+#include <chain.h>
 #include <chainparams.h>
+#include <evo/evodb.h>
 #include <llmq/blockprocessor.h>
+#include <llmq/commitment.h>
 #include <llmq/context.h>
 #include <llmq/params.h>
 #include <llmq/quorums.h>
@@ -19,10 +22,12 @@
 #include <boost/test/unit_test.hpp>
 
 #include <map>
+#include <string>
+#include <utility>
 
 // An LLMQ type arriving in a P2P QSIGSHARE message is an unvalidated uint8_t. It used to reach
-// CQuorumManager::GetQuorum() -> CQuorumBlockProcessor::HasMinedCommitment(), where indexing
-// mapHasMinedCommitmentCache with std::map::operator[] inserted a default-constructed
+// CQuorumManager::GetQuorum() -> CQuorumBlockProcessor::HasMinedCommitment(), where indexing a
+// cache kept there at the time with std::map::operator[] inserted a default-constructed
 // unordered_lru_cache. Its default MaxSize is 0, and unordered_lru_cache's constructor asserts
 // maxSize != 0, so any of the ~250 unregistered type values aborted the node.
 //
@@ -67,6 +72,30 @@ BOOST_FIXTURE_TEST_CASE(has_mined_commitment_unknown_llmq_type_is_safe, RegTesti
 
     BOOST_CHECK(!qbp.HasMinedCommitment(UNKNOWN_LLMQ_TYPE, tip_hash));
     BOOST_CHECK(!qbp.HasMinedCommitment(UNREGISTERED_LLMQ_TYPE, tip_hash));
+}
+
+// A type can be unregistered while the database has a commitment of it: on regtest the options decide which types
+// there are. It must still read as not mined, because GetQuorum() goes on to the parameters of the type.
+BOOST_FIXTURE_TEST_CASE(a_stored_commitment_of_an_unregistered_type_does_not_count, RegTestingSetup)
+{
+    const auto& qbp = *Assert(Assert(m_node.llmq_ctx)->quorum_block_processor);
+    const auto& qman = *Assert(m_node.llmq_ctx->qman);
+    const uint256 tip_hash = WITH_LOCK(::cs_main, return Assert(m_node.chainman->ActiveTip())->GetBlockHash());
+
+    const auto key = [&](Consensus::LLMQType type) { return std::make_pair(std::string{"q_mc"}, std::make_pair(type, tip_hash)); };
+    const Consensus::LLMQType registered{Params().GetConsensus().llmqs.front().type};
+    for (const auto type : {registered, UNREGISTERED_LLMQ_TYPE}) {
+        LOCK(::cs_main);
+        auto transaction = Assert(m_node.evodb)->BeginTransaction();
+        m_node.evodb->Write(key(type), std::make_pair(llmq::CFinalCommitment{}, tip_hash));
+        transaction->Commit();
+        BOOST_REQUIRE(m_node.evodb->Exists(key(type)));
+    }
+
+    BOOST_CHECK(qbp.HasMinedCommitment(registered, tip_hash)); // the key is the one that is looked up
+    BOOST_REQUIRE(!Params().GetLLMQ(UNREGISTERED_LLMQ_TYPE).has_value());
+    BOOST_REQUIRE(!qbp.HasMinedCommitment(UNREGISTERED_LLMQ_TYPE, tip_hash));
+    BOOST_CHECK(qman.GetQuorum(UNREGISTERED_LLMQ_TYPE, tip_hash) == nullptr);
 }
 
 // The exact call ProcessMessageSigShare() makes with wire-supplied values: LookupBlockIndex()

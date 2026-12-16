@@ -29,6 +29,8 @@ class LLMQSigShareInvalidTest(DashTestFramework):
 
     def run_test(self):
         self.nodes[0].sporkupdate("SPORK_17_QUORUM_DKG_ENABLED", 0)
+        # No shares but those of the test: a ChainLock's can be verified, and counted, in one batch with them.
+        self.nodes[0].sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", 4070908800)
         self.nodes[0].sporkupdate("SPORK_21_QUORUM_ALL_CONNECTED", 0)
         self.wait_for_sporks_same()
         self.mine_quorum()

@@ -5,7 +5,6 @@
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
 #include <llmq/options.h>
-#include <llmq/utils.h>
 
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
@@ -18,7 +17,6 @@
 #include <net.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
-#include <saltedhasher.h>
 #include <sync.h>
 #include <util/irange.h>
 #include <util/underlying.h>
@@ -38,7 +36,6 @@ CQuorumBlockProcessor::CQuorumBlockProcessor(CChainState& chainstate, CDetermini
     m_dmnman(dmnman),
     m_evoDb(evoDb)
 {
-    utils::InitQuorumsCache(mapHasMinedCommitmentCache);
 }
 
 MessageProcessingResult CQuorumBlockProcessor::ProcessMessage(const CNode& peer, std::string_view msg_type,
@@ -296,7 +293,6 @@ bool CQuorumBlockProcessor::ProcessCommitment(int nHeight, const uint256& blockH
 
     {
         LOCK(minableCommitmentsCs);
-        mapHasMinedCommitmentCache[qc.llmqType].erase(qc.quorumHash);
         minableCommitmentsByQuorum.erase(cacheKey);
         minableCommitments.erase(::SerializeHash(qc));
     }
@@ -371,8 +367,6 @@ bool CQuorumBlockProcessor::UndoBlock(const CBlock& block, gsl::not_null<const C
 
         // Only once this commitment is fully unrecorded; see ProcessCommitment.
         DropQcHashesCache();
-
-        WITH_LOCK(minableCommitmentsCs, mapHasMinedCommitmentCache[qc.llmqType].erase(qc.quorumHash));
 
         // if a reorg happened, we should allow to mine this commitment later
         AddMineableCommitment(qc);
@@ -476,34 +470,13 @@ uint256 CQuorumBlockProcessor::GetQuorumBlockHash(const Consensus::LLMQParams& l
 
 bool CQuorumBlockProcessor::HasMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash) const
 {
-    bool fExists;
-    {
-        // Defence-in-depth: this map is only pre-seeded by InitQuorumsCache() with the LLMQ types
-        // from the chain's consensus params. operator[] with any other type would insert a
-        // default-constructed, zero-capacity cache and abort in its constructor, so treat an
-        // unregistered type as "no mined commitment" rather than indexing the map.
-        LOCK(minableCommitmentsCs);
-        auto it = mapHasMinedCommitmentCache.find(llmqType);
-        if (it == mapHasMinedCommitmentCache.end()) {
-            return false;
-        }
-        if (it->second.get(quorumHash, fExists)) {
-            return fExists;
-        }
-    }
+    // No commitment counts for a type that this chain does not have, whatever the database holds (on regtest the types
+    // depend on the options): the callers go on to the type's parameters. A peer can send any type.
+    if (!Params().GetLLMQ(llmqType).has_value()) return false;
 
-    fExists = m_evoDb.Exists(std::make_pair(DB_MINED_COMMITMENT, std::make_pair(llmqType, quorumHash)));
-
-    {
-        LOCK(minableCommitmentsCs);
-        // The key set is fixed at construction, so this can only miss if the type was unregistered,
-        // which the check above already returned on.
-        if (auto it = mapHasMinedCommitmentCache.find(llmqType); it != mapHasMinedCommitmentCache.end()) {
-            it->second.insert(quorumHash, fExists);
-        }
-    }
-
-    return fExists;
+    // Not cached: blocks are judged by this answer (GetNumCommitmentsRequired), and the network threads ask too. One
+    // of them could store an answer that the block being connected, or its rollback, had just made wrong.
+    return m_evoDb.Exists(std::make_pair(DB_MINED_COMMITMENT, std::make_pair(llmqType, quorumHash)));
 }
 
 CFinalCommitmentPtr CQuorumBlockProcessor::GetMinedCommitment(Consensus::LLMQType llmqType, const uint256& quorumHash, uint256& retMinedBlockHash) const
