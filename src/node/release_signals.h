@@ -6,10 +6,17 @@
 #define BITCOIN_NODE_RELEASE_SIGNALS_H
 
 #include <script/standard.h>
+#include <sync.h>
+#include <validationinterface.h>
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -126,6 +133,128 @@ struct ReleaseState {
  * counts, and of equal ones the last in the chain.
  */
 ReleaseState EvaluateReleaseSignals(const std::map<int, std::vector<FoundReleaseSignal>>& found, int height);
+
+/**
+ * The valid release signals in the last WINDOW blocks of the active chain, kept per block and only in memory.
+ *
+ * Nothing happens during the initial download, or when the chain parameters have no release address. At the first tip
+ * after it the blocks are read back from the disk, newest first, and from then on blocks are followed as they connect
+ * and disconnect. Until the whole window has been read GetStatus() reports nothing: a signal could look valid only
+ * because the one that cancels it has not been read yet.
+ *
+ * A block that cannot be read, back from the tip or in its turn after it connected, leaves its signals unknown, and
+ * GetStatus() reports nothing until the window has passed it or it is disconnected. What was read of the other blocks
+ * is kept. Reading back from the tip stops at such a block, and tries it again when it comes back to it.
+ *
+ * All of the work is done in the queue of the validation notifications, in slices: after `slice` the rest goes to the
+ * end of the queue, so the other subscribers' notifications wait for one slice at most, however many false signals a
+ * block holds. A step of the work, one signature checked or one block read, is not cut: a slice ends after the step in
+ * which its time ran out.
+ *
+ * The signals of the connected blocks wait for their check in memory, `max_queued` of them at most. When a block
+ * connects its signals are counted, and taken from it only if they fit beside the waiting ones. If they do not, it and
+ * the blocks connected after it are read back from the disk, each in its turn: no signal is lost to the limit, and a
+ * block read back is checked alone, so more than `max_queued` wait only of a block that has more by itself. Besides
+ * them wait the signals of the one block that is being read back from the tip. A waiting block that falls below the
+ * kept ones is let go. Until the signals of the connected blocks are checked, GetStatus() reports nothing.
+ */
+class CReleaseSignals final : public CValidationInterface, public std::enable_shared_from_this<CReleaseSignals>
+{
+public:
+    /** Blocks kept below the window, so that the window is still whole when the tip steps back this far. */
+    static constexpr int MARGIN{576};
+    /** More than the signals of a full block: an output of one takes 92 bytes, so 2 MB hold fewer than 21 740. */
+    static constexpr size_t MAX_QUEUED{25000};
+
+    enum class ReadResult {
+        OK,
+        NOT_STORED, //!< pruned
+        FAILED,
+    };
+    using Reader = std::function<ReadResult(const CBlockIndex&, CBlock&)>;
+
+    struct Status {
+        bool complete{false}; //!< the whole window has been read and checked; `state` is empty until then
+        int height{-1};       //!< the tip this is true at
+        ReleaseState state;
+    };
+
+    /** `params` are the selected chain parameters. A test brings its own blocks, slice and limit. */
+    explicit CReleaseSignals(const CChainParams& params, Reader reader = {},
+                             std::chrono::microseconds slice = std::chrono::milliseconds{20}, size_t max_queued = MAX_QUEUED);
+
+    /** Begin at the active tip, for a node that starts outside its initial download. The caller holds cs_main from
+     *  reading the tip until here, so that the notifications queued after this are those of the blocks after it. */
+    void Start(const CBlockIndex& tip) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** Leave the rest of the work undone: after the call at most one more step begins. */
+    void Stop() { m_stop = true; }
+    /** Whether there is work in the queue. */
+    bool Busy() const { return m_busy; }
+    /** The longest call of the work function so far: a slice, with the step in which its time ran out. */
+    std::chrono::microseconds LongestWork() const { return std::chrono::microseconds{m_longest_work.load()}; }
+    /** The most candidate signals held at once so far: those of the connected blocks not done yet (all of a block's,
+     *  the checked ones too, until the block is done), and those of the block being read back from the tip. */
+    size_t MostHeld() const { return m_most_held; }
+
+    Status GetStatus() const EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+
+protected:
+    void UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex* pindexFork, bool fInitialDownload) override EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    void BlockConnected(const std::shared_ptr<const CBlock>& block, const CBlockIndex* pindex) override EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    void BlockDisconnected(const std::shared_ptr<const CBlock>& block, const CBlockIndex* pindex) override EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+
+private:
+    /** A connected block whose signals are not all checked. */
+    struct Pending {
+        const CBlockIndex* block;
+        bool read;                                   //!< false: its signals were not taken, the block is read back in its turn
+        std::vector<SignedReleaseSignal> candidates; //!< empty until it is read
+        size_t checked{0};                           //!< of the candidates
+    };
+
+    // What follows runs in the notification queue only, one call after the other.
+    void Begin(const CBlockIndex* tip) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    void MoveCursor(const CBlockIndex* cursor);
+    int CursorHeight() const;
+    /** The lowest height from which every block up to the tip has been read, or waits in m_connected. */
+    int ReadFrom() const;
+    /** The signals of a block that can count there, taken from it; MostHeld() counts them with those already held. */
+    std::vector<SignedReleaseSignal> Take(const CBlock& block, int height);
+    /** The reader's result; an error of the file system is a read that failed. */
+    ReadResult Read(const CBlockIndex& index, CBlock& block) const;
+    bool HasWork() const;
+    void Schedule();
+    void Work() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    void Step() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    void Check(const SignedReleaseSignal& candidate, const CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+
+    const std::string m_network;
+    const ReleaseSigners m_signers;
+    const Reader m_reader;
+    const std::chrono::microseconds m_slice;
+    const size_t m_max_queued;
+
+    std::atomic<bool> m_stop{false};
+    std::atomic<bool> m_busy{false};
+    std::atomic<int64_t> m_longest_work{0}; //!< in microseconds
+    std::atomic<size_t> m_most_held{0};
+
+    // Used in the notification queue only.
+    const CBlockIndex* m_tip{nullptr};    //!< null until the work begins
+    std::deque<Pending> m_connected;      //!< the blocks connected since that have signals, oldest first
+    size_t m_queued{0};                   //!< candidates held in m_connected
+    std::deque<int> m_holes;              //!< connected blocks that could not be read in their turn, lowest first
+    const CBlockIndex* m_cursor{nullptr}; //!< the next block to read back; null below the first block
+    bool m_cursor_read{false};            //!< the cursor's block is read, and these are left of it:
+    std::deque<SignedReleaseSignal> m_cursor_candidates;
+    bool m_cursor_unreadable{false};      //!< reading back stopped at the cursor's block
+
+    mutable Mutex m_mutex; //!< never held while a block is read or a signature is checked
+    int m_height GUARDED_BY(m_mutex){-1};
+    int m_read_from GUARDED_BY(m_mutex){0}; //!< ReadFrom()
+    size_t m_pending GUARDED_BY(m_mutex){0}; //!< blocks in m_connected
+    std::map<int, std::vector<FoundReleaseSignal>> m_found GUARDED_BY(m_mutex); //!< by height, as AddFound() keeps them
+};
 } // namespace node
 
 #endif // BITCOIN_NODE_RELEASE_SIGNALS_H
