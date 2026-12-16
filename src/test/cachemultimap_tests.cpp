@@ -164,4 +164,80 @@ BOOST_AUTO_TEST_CASE(cachemultimap_test)
     BOOST_CHECK(Compare(cmmapTest1, mapTest4));
 }
 
+// Inserting a second value for a key in a full cache can evict the key's last item, and with it the key's index entry.
+BOOST_AUTO_TEST_CASE(same_key_eviction_at_capacity)
+{
+    CacheMultiMap<int,int> cache(1);
+    BOOST_REQUIRE(cache.Insert(42, 1));
+    BOOST_CHECK(!cache.Insert(42, 1));
+    BOOST_REQUIRE(cache.Insert(42, 2));
+    BOOST_CHECK_EQUAL(cache.GetSize(), 1U);
+    int value = 0;
+    BOOST_CHECK(cache.Get(42, value));
+    BOOST_CHECK_EQUAL(value, 2);
+}
+
+// A copy's index points into its own items: erasing through it takes the copy's items, not the source's.
+BOOST_AUTO_TEST_CASE(a_copy_has_its_own_index)
+{
+    const auto make_source = [] {
+        CacheMultiMap<int,int> source(10);
+        BOOST_REQUIRE(source.Insert(5, 1));
+        BOOST_REQUIRE(source.Insert(5, 2));
+        BOOST_REQUIRE(source.Insert(6, 3));
+        return source;
+    };
+    const auto items_with_key = [](const CacheMultiMap<int,int>& cache, int key) {
+        const auto& items = cache.GetItemList();
+        return std::count_if(items.begin(), items.end(), [key](const CacheItem<int,int>& item) { return item.key == key; });
+    };
+
+    const CacheMultiMap<int,int> source_of_construction{make_source()};
+    CacheMultiMap<int,int> constructed(source_of_construction);
+    constructed.Erase(5);
+    BOOST_CHECK_EQUAL(items_with_key(constructed, 5), 0);
+    BOOST_CHECK_EQUAL(items_with_key(constructed, 6), 1);
+    BOOST_CHECK_EQUAL(items_with_key(source_of_construction, 5), 2);
+
+    // A separate source: the one above may be broken if the copy was not.
+    const CacheMultiMap<int,int> source_of_assignment{make_source()};
+    CacheMultiMap<int,int> assigned;
+    assigned = source_of_assignment;
+    assigned.Erase(5);
+    BOOST_CHECK_EQUAL(items_with_key(assigned, 5), 0);
+    BOOST_CHECK_EQUAL(items_with_key(assigned, 6), 1);
+    BOOST_CHECK_EQUAL(items_with_key(source_of_assignment, 5), 2);
+}
+
+// A cache read from disk may hold more items than its capacity (a damaged or edited file): the next insertion
+// prunes it back to the capacity, oldest items first.
+BOOST_AUTO_TEST_CASE(an_oversized_cache_read_from_disk_shrinks_on_insert)
+{
+    CacheMultiMap<int,int> source(10);
+    for (int i = 0; i < 5; ++i) {
+        BOOST_REQUIRE(source.Insert(i, i));
+    }
+    CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+    ss << uint32_t{2} << source.GetItemList();
+    CacheMultiMap<int,int> cache;
+    ss >> cache;
+    BOOST_REQUIRE_EQUAL(cache.GetSize(), 5U);
+
+    BOOST_CHECK(cache.Insert(5, 5));
+    BOOST_CHECK_EQUAL(cache.GetSize(), 2U);
+    BOOST_CHECK(cache.HasKey(5));
+    BOOST_CHECK(cache.HasKey(4));
+    BOOST_CHECK(!cache.HasKey(3));
+}
+
+// A cache without capacity (the default) keeps nothing.
+BOOST_AUTO_TEST_CASE(zero_capacity)
+{
+    CacheMultiMap<int,int> cache;
+    BOOST_CHECK(!cache.Insert(1, 1));
+    BOOST_CHECK(!cache.Insert(2, 2));
+    BOOST_CHECK_EQUAL(cache.GetSize(), 0U);
+    BOOST_CHECK(!cache.HasKey(1));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

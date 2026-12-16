@@ -133,4 +133,35 @@ BOOST_AUTO_TEST_CASE(cachemap_test)
     BOOST_CHECK(Compare(cmapTest1, mapTest4));
 }
 
+// A cache read from disk may hold more items than its capacity (a damaged or edited file): the next insertion
+// prunes it back to the capacity, oldest items first.
+BOOST_AUTO_TEST_CASE(an_oversized_cache_read_from_disk_shrinks_on_insert)
+{
+    CacheMap<int,int> source(10);
+    for (int i = 0; i < 5; ++i) {
+        BOOST_REQUIRE(source.Insert(i, i));
+    }
+    CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+    ss << uint32_t{2} << source.GetItemList();
+    CacheMap<int,int> cache;
+    ss >> cache;
+    BOOST_REQUIRE_EQUAL(cache.GetSize(), 5U);
+
+    BOOST_CHECK(cache.Insert(5, 5));
+    BOOST_CHECK_EQUAL(cache.GetSize(), 2U);
+    BOOST_CHECK(cache.HasKey(5));
+    BOOST_CHECK(cache.HasKey(4));
+    BOOST_CHECK(!cache.HasKey(3));
+}
+
+// A cache without capacity (the default) keeps nothing.
+BOOST_AUTO_TEST_CASE(zero_capacity)
+{
+    CacheMap<int,int> cache;
+    BOOST_CHECK(!cache.Insert(1, 1));
+    BOOST_CHECK(!cache.Insert(2, 2));
+    BOOST_CHECK_EQUAL(cache.GetSize(), 0U);
+    BOOST_CHECK(!cache.HasKey(1));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

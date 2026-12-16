@@ -5148,6 +5148,10 @@ bool CChainState::ReplayBlocks()
         const CBlockIndex* pindex = pindexNew->GetAncestor(nHeight);
         LogPrintf("Rolling forward %s (%i)\n", pindex->GetBlockHash().ToString(), nHeight);
         uiInterface.ShowProgress(_("Replaying blocks…").translated, (int) ((nHeight - nForkHeight) * 100.0 / (pindexNew->nHeight - nForkHeight)) , false);
+        // The quorum commitment checks, run with the special transactions, read the chain, which LoadChainTip() has
+        // not set yet: give them the view ConnectBlock had, the chain up to the block's parent. Stopping at the parent
+        // also keeps LoadChainTip() from taking its shortcut for a chain already at the coins tip.
+        m_chain.SetTip(Assert(pindex->pprev));
         if (!RollforwardBlock(pindex, cache)) return false;
     }
 

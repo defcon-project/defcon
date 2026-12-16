@@ -226,6 +226,13 @@ public:
     std::string ToString() const;
 };
 
+/**
+ * The collaterals of the masternodes whose governance votes may have become invalid when the masternode list changed
+ * from old_list to new_list: those removed, and those whose voting or operator key changed.
+ */
+std::vector<COutPoint> GetMasternodesWithChangedVoteKeys(const CDeterministicMNList& old_list,
+                                                         const CDeterministicMNList& new_list);
+
 //
 // Governance Manager : Contains all proposals for the budget
 //
