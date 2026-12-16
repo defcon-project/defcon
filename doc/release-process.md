@@ -29,6 +29,9 @@ On the GitHub releases page:
 * [ ] The archives; `SHA256SUMS` (one line per archive); `SHA256SUMS.binaries` (the binaries inside the
   archives); `BUILDINFO.txt` (source commit, tree, tag and build targets); and the release notes, with
   the verification commands for each platform.
+* [ ] `release.json` and `release.signatures.json`, made and signed as [`contrib/release-manifest`](../contrib/release-manifest/README.md)
+  describes, once `signers.json` there has the signers of the network. Run its `verify` on the files as downloaded from the page,
+  and once for each platform with `--platform` and `--binaries` on the binaries unpacked from them.
 * [ ] Point the download page on https://www.dfcn.io/wallet/ to the new release.
 
 ## Activation and distribution

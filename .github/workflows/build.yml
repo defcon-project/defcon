@@ -88,6 +88,9 @@ jobs:
       - name: Check CI scheduling regressions
         run: python3 ci/dash/test_ci_scheduling.py
 
+      - name: Test the release manifest tool
+        run: python3 contrib/release-manifest/test_release_manifest.py
+
   build-image:
     name: Build Image
     needs: changes

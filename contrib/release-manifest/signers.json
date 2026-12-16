@@ -1,0 +1,6 @@
+{
+  "main": {"owner": [], "others": []},
+  "test": {"owner": [], "others": []},
+  "devnet": {"owner": [], "others": []},
+  "regtest": {"owner": [], "others": []}
+}
