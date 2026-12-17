@@ -5,7 +5,7 @@
 """Test BLS key generation with and without compiled wallet support."""
 
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, assert_raises_rpc_error
+from test_framework.util import assert_equal, assert_raises_rpc_error, softfork_active
 
 
 class BLSRPCTest(BitcoinTestFramework):
@@ -90,6 +90,36 @@ class BLSRPCTest(BitcoinTestFramework):
         # one: both accept the wallet's staking and HD options.
         self.restart_node(0, extra_args=["-stakecombinescope=key", "-mnemonicbits=256"])
         assert_equal(node.getblockcount(), 0)
+
+        self.log.info("Until V19 is active, the commands of the basic scheme say so; the keys keep the basic scheme by default")
+        self.restart_node(0, extra_args=["-testactivationheight=v19@3"])
+        for scheme in ("legacy", "basic"):
+            assert_equal(softfork_active(node, "v19"), scheme == "basic")
+            # the default scheme of a key is the basic one on either side of V19: a script or a payment built from it
+            # keeps working
+            key = node.bls("generate")
+            assert_equal(key["scheme"], "basic")
+            assert_equal(node.bls("fromsecret", key["secret"]), key)
+            legacy = node.bls("fromsecret", key["secret"], True)
+            assert_equal((legacy["secret"], legacy["scheme"]), (key["secret"], "legacy"))
+            if self.is_wallet_compiled():
+                address = node.getnewaddress()
+                register = ["127.0.0.1:1000", address, key["public"], address, 0, address]
+                for command, args in [
+                    ("register", ["00" * 31 + "01", 0, *register]),
+                    ("register_fund", [address, *register]),
+                    ("register_prepare", ["00" * 31 + "01", 0, *register]),
+                    ("update_registrar", ["00" * 31 + "01", key["public"], address, address]),
+                ]:
+                    if scheme == "legacy":
+                        assert_raises_rpc_error(-1, f'"protx {command}" uses the basic BLS scheme, which this chain does not take before V19 '
+                                                    f'is active. Use "protx {command}_legacy", with the operator public key in the legacy '
+                                                    f'scheme ("bls fromsecret <secret> true" shows it).', node.protx, command, *args)
+                    else:
+                        # It gets as far as its coins, its collateral or its masternode
+                        assert_raises_rpc_error(None, {"update_registrar": "not found"}.get(command, "No funds at specified address"), node.protx, command, *args)
+            if scheme == "legacy":
+                self.generate(node, 2, sync_fun=self.no_op)
 
 
 if __name__ == "__main__":

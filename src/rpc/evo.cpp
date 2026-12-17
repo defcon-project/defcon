@@ -99,25 +99,33 @@ static RPCArg GetRpcArg(const std::string& strParamName)
         },
         {"operatorPubKey_register",
             {"operatorPubKey", RPCArg::Type::STR, RPCArg::Optional::NO,
-                "The operator BLS public key. The BLS private key does not have to be known.\n"
+                "The operator BLS public key in the basic scheme, which the chain takes once V19 is active.\n"
+                "The BLS private key does not have to be known.\n"
                 "It has to match the BLS private key which is later used when operating the masternode."}
         },
         {"operatorPubKey_register_legacy",
             {"operatorPubKey", RPCArg::Type::STR, RPCArg::Optional::NO,
                 "The operator BLS public key in legacy scheme. The BLS private key does not have to be known.\n"
-                "It has to match the BLS private key which is later used when operating the masternode.\n"}
+                "It has to match the BLS private key which is later used when operating the masternode.\n"
+                "A key shown in the basic scheme (the default of \"bls generate\" and \"bls fromsecret\") can be read here as\n"
+                "a different key: take the legacy one from \"bls fromsecret <secret> true\".\n"}
         },
         {"operatorPubKey_update",
             {"operatorPubKey", RPCArg::Type::STR, RPCArg::Optional::NO,
-                "The operator BLS public key. The BLS private key does not have to be known.\n"
+                "The operator BLS public key in the basic scheme, which the chain takes once V19 is active.\n"
+                "The BLS private key does not have to be known.\n"
                 "It has to match the BLS private key which is later used when operating the masternode.\n"
-                "If set to an empty string, the currently active operator BLS public key is reused."}
+                "If set to an empty string, the currently active operator BLS public key is reused; this command does that only\n"
+                "for a key of the basic scheme."}
         },
         {"operatorPubKey_update_legacy",
             {"operatorPubKey", RPCArg::Type::STR, RPCArg::Optional::NO,
                 "The operator BLS public key in legacy scheme. The BLS private key does not have to be known.\n"
                 "It has to match the BLS private key which is later used when operating the masternode.\n"
-                "If set to an empty string, the currently active operator BLS public key is reused."}
+                "A key shown in the basic scheme (the default of \"bls generate\" and \"bls fromsecret\") can be read here as\n"
+                "a different key: take the legacy one from \"bls fromsecret <secret> true\".\n"
+                "If set to an empty string, the currently active operator BLS public key is reused; this command does that only\n"
+                "for a key of the legacy scheme."}
         },
         {"operatorReward",
             {"operatorReward", RPCArg::Type::STR, RPCArg::Optional::NO,
@@ -196,6 +204,26 @@ static CKeyID ParsePubKeyIDFromAddress(const std::string& strAddress, const std:
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s must be a valid P2PKH address, not %s", paramName, strAddress));
     }
     return ToKeyID(*pkhash);
+}
+
+//! Whether the next block takes the basic BLS scheme (V19). Until then the chain takes the legacy scheme only.
+static bool IsBasicBLSSchemeActive(const ChainstateManager& chainman)
+{
+    return DeploymentActiveAfter(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()), Params().GetConsensus(),
+                                 Consensus::DEPLOYMENT_V19);
+}
+
+//! For the commands that use the basic scheme: before V19 the chain refuses what they make (bad-protx-version). They do
+//! not change over to the legacy scheme by themselves, because the bytes of a key do not tell its scheme: read in the
+//! other one, a key can be valid and be another key, which the operator's secret does not match.
+static void EnsureBasicBLSSchemeActive(const ChainstateManager& chainman, const std::string& command, bool has_legacy_command)
+{
+    if (IsBasicBLSSchemeActive(chainman)) return;
+    std::string error = strprintf("\"%s\" uses the basic BLS scheme, which this chain does not take before V19 is active.", command);
+    if (has_legacy_command) {
+        error += strprintf(" Use \"%s_legacy\", with the operator public key in the legacy scheme (\"bls fromsecret <secret> true\" shows it).", command);
+    }
+    throw JSONRPCError(RPC_MISC_ERROR, error);
 }
 
 static CBLSPublicKey ParseBLSPubKey(const std::string& hexKey, const std::string& paramName, bool specific_legacy_bls_scheme)
@@ -647,6 +675,13 @@ static UniValue protx_register_common_wrapper(const JSONRPCRequest& request,
     std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
     if (!pwallet) return NullUniValue;
 
+    const bool compute{mnType == MnType::Compute};
+    const std::string command{action == ProTxRegisterAction::Fund ? "protx register_fund" :
+                              action == ProTxRegisterAction::Prepare ? "protx register_prepare" : "protx register"};
+    if (!specific_legacy_bls_scheme) {
+        EnsureBasicBLSSchemeActive(chainman, command + (compute ? "_compute" : ""), /*has_legacy_command=*/!compute);
+    }
+
     EnsureWalletIsUnlocked(*pwallet);
 
     size_t paramIdx = 0;
@@ -1074,6 +1109,8 @@ static RPCHelpMan protx_update_registrar_wrapper(const bool specific_legacy_bls_
 
     std::shared_ptr<CWallet> const wallet = GetWalletForJSONRPCRequest(request);
     if (!wallet) return NullUniValue;
+
+    if (!use_legacy) EnsureBasicBLSSchemeActive(chainman, "protx update_registrar", /*has_legacy_command=*/true);
 
     EnsureWalletIsUnlocked(*wallet);
 
@@ -1905,8 +1942,9 @@ static RPCHelpMan bls_generate()
         "The reply shows the secret key: anyone who has it can sign as the masternode operator, so keep it private.\n",
         {
             {"legacy", RPCArg::Type::BOOL, RPCArg::Default{false}, "Show the public key in the legacy BLS scheme, which only the\n"
-                "protx *_legacy commands read. The default, the basic scheme, is what the other protx commands read.\n"
-                "The secret key is the same either way."},
+                "protx *_legacy commands read. The default, the basic scheme, is what the other protx commands read; until V19 is\n"
+                "active on the chain, as on mainnet, only the *_legacy ones are taken. Give a key only to a command of its scheme:\n"
+                "in the other one it can be read as a different key. The secret key is the same either way."},
         },
         RPCResult{RPCResult::Type::OBJ,
                   "",
@@ -1959,7 +1997,7 @@ static RPCHelpMan bls_fromsecret()
         "\nParses a BLS secret key and returns the secret/public key pair.\n",
         {
             {"secret", RPCArg::Type::STR, RPCArg::Optional::NO, "The BLS secret key"},
-            {"legacy", RPCArg::Type::BOOL, RPCArg::Default{false}, "Pass true if you need in legacy scheme"},
+            {"legacy", RPCArg::Type::BOOL, RPCArg::Default{false}, "Show the public key in the legacy BLS scheme, which the protx *_legacy commands read; see \"help bls generate\""},
         },
         RPCResult{RPCResult::Type::OBJ,
                   "",
