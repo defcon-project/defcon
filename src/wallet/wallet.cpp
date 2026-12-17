@@ -2312,8 +2312,10 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
     double progress_end = chain().guessVerificationProgress(end_hash);
     double progress_current = progress_begin;
     int block_height = start_height;
+    bool reached_block{false}; // whether the loop got to a block: see the stop below
     WalletBatch batch(GetDatabase());
     while (!fAbortRescan && !chain().shutdownRequested()) {
+        reached_block = true;
         if (progress_end - progress_begin > 0.0) {
             m_scanning_progress = (progress_current - progress_begin) / (progress_end - progress_begin);
         } else { // avoid divide-by-zero for single block scan range (i.e. start and stop hashes are equal)
@@ -2391,7 +2393,12 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
         }
     }
     ShowProgress(strprintf("%s " + _("Rescanning…").translated, GetDisplayName()), 100); // hide progress dialog in GUI
-    if (block_height && fAbortRescan) {
+    // An abortrescan is reported past height 0, and at height 0 when the scan stopped before it got to a block. One that
+    // comes at height 0 only after the scan of that block ended there (its result is known) leaves the result as it is.
+    // A shutdown is reported past height 0 only, as before: a rescan at load stops only on a shutdown, and a restore
+    // removes its copy when the load fails.
+    const bool report_stop{block_height != 0 || !reached_block};
+    if (report_stop && fAbortRescan) {
         WalletLogPrintf("Rescan aborted at block %d. Progress=%f\n", block_height, progress_current);
         result.status = ScanResult::USER_ABORT;
     } else if (block_height && chain().shutdownRequested()) {

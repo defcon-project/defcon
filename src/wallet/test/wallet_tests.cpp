@@ -8,7 +8,9 @@
 #include <future>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdint.h>
+#include <string>
 #include <vector>
 
 #include <coinjoin/client.h>
@@ -203,6 +205,43 @@ BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, TestChain100Setup)
         BOOST_CHECK(!result.last_scanned_height);
         BOOST_CHECK_EQUAL(wallet.GetBalance().m_mine_immature, 0);
     }
+}
+
+// A rescan that an abortrescan stops before it gets past height 0 is reported as stopped, as one stopped further on is.
+// Before the change it counted as complete. A stop that comes at height 0 only once the scan there has its result
+// leaves the result as it was.
+BOOST_FIXTURE_TEST_CASE(a_rescan_stopped_at_height_0_is_reported, TestChain100Setup)
+{
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "", CreateDummyWalletDatabase());
+    wallet.SetupLegacyScriptPubKeyMan();
+    {
+        LOCK(wallet.cs_wallet);
+        wallet.SetLastBlockProcessed(m_node.chainman->ActiveChain().Height(), m_node.chainman->ActiveChain().Tip()->GetBlockHash());
+    }
+    const uint256 genesis{m_node.chainman->ActiveChain().Genesis()->GetBlockHash()};
+    const auto scan = [&](const uint256& start_block, std::optional<int> max_height) {
+        WalletRescanReserver reserver(wallet); // it clears an earlier stop
+        BOOST_REQUIRE(reserver.reserve());
+        return wallet.ScanForWalletTransactions(start_block, /*start_height=*/0, max_height, reserver, /*fUpdate=*/false).status;
+    };
+    {
+        // Stopped at the rescan's first notice, before it reads a block.
+        boost::signals2::scoped_connection stop{wallet.ShowProgress.connect([&](const std::string&, int progress) {
+            if (progress == 0) wallet.AbortRescan();
+        })};
+        BOOST_CHECK(scan(genesis, /*max_height=*/{}) == CWallet::ScanResult::USER_ABORT);
+    }
+    {
+        // Stopped at the rescan's last notice, after the scan ended at height 0.
+        boost::signals2::scoped_connection stop{wallet.ShowProgress.connect([&](const std::string&, int progress) {
+            if (progress == 100) wallet.AbortRescan();
+        })};
+        // the one block that it was to scan
+        BOOST_CHECK(scan(genesis, /*max_height=*/0) == CWallet::ScanResult::SUCCESS);
+        // a block that it cannot read
+        BOOST_CHECK(scan(uint256{}, /*max_height=*/{}) == CWallet::ScanResult::FAILURE);
+    }
+    BOOST_CHECK(scan(genesis, /*max_height=*/{}) == CWallet::ScanResult::SUCCESS);
 }
 
 BOOST_FIXTURE_TEST_CASE(importmulti_rescan, TestChain100Setup)
