@@ -10,9 +10,13 @@
 // changes for the old peer: the transaction's InstantSend lock, the plain
 // transaction once it may be served unconditionally, what its Bloom filter
 // learns, ordinary payments, and old-amount DSTXes.
+//
+// F191: a DSTX of a transaction the node knows as mined is not checked, and not counted against its masternode's mixing
+// allowance; the DSTX of a transaction back in the mempool, or of an orphan, is, as before.
 
 #include <arith_uint256.h>
 #include <bls/bls.h>
+#include <chain.h>
 #include <chainparams.h>
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/common.h>
@@ -25,13 +29,20 @@
 #include <evo/evodb.h>
 #include <evo/pose_service_manager.h>
 #include <hash.h>
+#include <index/txindex.h>
 #include <key.h>
 #include <key_io.h>
+#include <llmq/chainlocks.h>
 #include <llmq/context.h>
 #include <llmq/instantsend.h>
 #include <masternode/meta.h>
+#include <masternode/sync.h>
 #include <net.h>
 #include <net_processing.h>
+#include <netfulfilledman.h>
+#include <policy/feerate.h>
+#include <policy/policy.h>
+#include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <protocol.h>
 #include <script/sign.h>
@@ -39,6 +50,7 @@
 #include <script/standard.h>
 #include <spork.h>
 #include <streams.h>
+#include <test/util/index.h>
 #include <test/util/mining.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
@@ -49,6 +61,7 @@
 #include <util/time.h>
 #include <util/translation.h>
 #include <validation.h>
+#include <validationinterface.h>
 #include <version.h>
 
 #include <boost/test/unit_test.hpp>
@@ -295,6 +308,24 @@ struct DstxRelaySetup : RegTestingSetup {
 
     void Elapse(int64_t seconds) { SetMockTime(GetTime() + seconds); }
 
+    void SendDstx(CNode& from, const CCoinJoinBroadcastTx& dstx)
+    {
+        CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+        stream << dstx;
+        Deliver(from, NetMsgType::DSTX, stream);
+    }
+
+    // The test masternode's new mixing transactions since its last DSQUEUE.
+    int MixingCount() const { return m_node.mn_metaman->GetMetaInfo(protx)->GetMixingTxCount(); }
+
+    // What the mempool adds to the transaction's fee.
+    CAmount Priority(const uint256& txid) const
+    {
+        CAmount delta{0};
+        WITH_LOCK(m_node.mempool->cs, m_node.mempool->ApplyDelta(txid, delta));
+        return delta;
+    }
+
     void Trickle(CNode& node)
     {
         LOCK(NetEventsInterface::g_msgproc_mutex);
@@ -405,6 +436,26 @@ struct DstxRelaySetup : RegTestingSetup {
         });
     }
 };
+// A node's transaction index, started on the chain as it is and synced; stopped when the test ends.
+struct StartedTxIndex {
+    bool started{false};
+
+    explicit StartedTxIndex(CChainState& chainstate)
+    {
+        g_txindex = std::make_unique<TxIndex>(1 << 20, /*f_memory=*/true);
+        started = g_txindex->Start(chainstate);
+        if (started) IndexWaitSynced(*g_txindex);
+    }
+
+    ~StartedTxIndex()
+    {
+        g_txindex->Interrupt();
+        g_txindex->Stop();
+        SyncWithValidationInterfaceQueue();
+        g_txindex.reset();
+    }
+};
+
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(coinjoin_dstx_relay_tests, DstxRelaySetup)
@@ -645,6 +696,180 @@ BOOST_AUTO_TEST_CASE(old_amount_dstx_and_ordinary_payment_reach_both_peers)
         GetData(*peer, MSG_DSTX, only_old.tx->GetHash());
         BOOST_CHECK(SentDstx(*peer, only_old.tx->GetHash()));
     }
+}
+
+// F191: a DSTX counts against its masternode's allowance of new mixing transactions when it comes, before the mempool
+// takes it or not, so that a masternode cannot send DSTXes that fail there without end; but a DSTX of a transaction the
+// node knows as mined is not checked at all, as a plain copy of it is not: it neither counts nor raises the
+// transaction's priority. Anyone can send a mined DSTX again, signed as it is, once the DSTX cache has let it go (25
+// blocks after its block, or at its ChainLock): before, six copies sent after the masternode's next DSQUEUE used up its
+// allowance on every node that took them, with no misbehaviour score, and its next real mixing transaction was not
+// relayed. Here the peer manager knows the transaction from the block it was told of.
+BOOST_AUTO_TEST_CASE(a_copy_of_a_mined_dstx_does_not_use_up_the_mixing_allowance)
+{
+    constexpr int ALLOWANCE{MASTERNODE_MAX_MIXING_TXES + 1}; // new DSTXes taken after a DSQUEUE
+    const auto funded{Fund(std::vector<CAmount>(3 * (ALLOWANCE + 3), OLD_AMOUNT))};
+    InstallMasternode();
+    const auto three = [&](int i) { return std::vector<Funded>{funded[3 * i], funded[3 * i + 1], funded[3 * i + 2]}; };
+    CDSTXManager& dstxman{*m_node.cj_ctx->dstxman};
+    const CBlockIndex* tip{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+
+    const auto mined{MakeDstx(three(0))};
+    const uint256 hash{mined.tx->GetHash()};
+    Submit(mined);
+    BOOST_CHECK_EQUAL(MixingCount(), 1);
+    // Copies while the cache keeps it: the cache stops them, as before.
+    for (int i = 0; i < 6; ++i) SendDstx(*peer_new, mined);
+    BOOST_CHECK_EQUAL(MixingCount(), 1);
+    BOOST_CHECK_EQUAL(Priority(hash), COIN / 10);
+
+    // A block below the tip mines it, and the tip is 25 blocks above that block: the cache lets it go. This is what the
+    // node's notifications tell the cache; no block is connected, as a block after the test's masternode list would
+    // have to pay that masternode (InstallMasternode).
+    const auto block{std::make_shared<CBlock>()};
+    block->vtx.push_back(mined.tx);
+    dstxman.BlockConnected(block, tip->pprev);
+    CBlockIndex later;
+    later.nHeight = tip->pprev->nHeight + 25;
+    later.phashBlock = tip->phashBlock;
+    // The cache is checked at a new tip once the chain is synced.
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+    dstxman.UpdatedBlockTip(&later, *m_node.llmq_ctx->clhandler, *m_node.mn_sync);
+    BOOST_REQUIRE(!dstxman.GetDSTX(hash));
+    // The mempool lets the transaction go with its priority, as for a block, and the peer manager is told of the block.
+    WITH_LOCK(m_node.mempool->cs, m_node.mempool->removeForBlock(block->vtx, tip->nHeight));
+    RegisterValidationInterface(peerman.get());
+    GetMainSignals().BlockConnected(block, tip);
+    SyncWithValidationInterfaceQueue();
+    UnregisterValidationInterface(peerman.get());
+    BOOST_REQUIRE(!m_node.mempool->exists(hash));
+    BOOST_REQUIRE_EQUAL(Priority(hash), 0);
+
+    // The masternode's next DSQUEUE: the count starts again. Copies sent now neither count nor raise the priority.
+    m_node.mn_metaman->AllowMixing(protx);
+    CNode& other{*Connect(PROTOCOL_VERSION)};
+    for (int i = 0; i < 6; ++i) SendDstx(other, mined);
+    BOOST_CHECK_EQUAL(MixingCount(), 0);
+    BOOST_CHECK_EQUAL(Priority(hash), 0);
+    BOOST_CHECK(!m_node.mempool->exists(hash));
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*peerman, other), 0);
+    // A copy with a broken signature is dropped the same way, before its check: it scores nothing (a DSTX that fails the
+    // check scores 10), as the node relays no DSTX of a mined transaction.
+    CCoinJoinBroadcastTx broken{mined};
+    BOOST_REQUIRE(!broken.vchSig.empty());
+    broken.vchSig.back() ^= 1;
+    SendDstx(other, broken);
+    BOOST_CHECK_EQUAL(MixingCount(), 0);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*peerman, other), 0);
+
+    // A DSTX that the mempool does not take still counts: here its inputs are spent by one taken before.
+    Submit(MakeDstx(three(1)));
+    const auto conflicting{MakeDstx(three(1))};
+    SendDstx(*sender, conflicting);
+    BOOST_CHECK(!m_node.mempool->exists(conflicting.tx->GetHash()));
+    BOOST_CHECK_EQUAL(MixingCount(), 2);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*peerman, *sender), 0);
+
+    // The allowance after the next DSQUEUE is whole, and still a limit.
+    m_node.mn_metaman->AllowMixing(protx);
+    for (int i = 2; i < 2 + ALLOWANCE; ++i) Submit(MakeDstx(three(i)));
+    BOOST_CHECK_EQUAL(MixingCount(), ALLOWANCE);
+    const auto over{MakeDstx(three(2 + ALLOWANCE))};
+    SendDstx(*sender, over);
+    BOOST_CHECK(!m_node.mempool->exists(over.tx->GetHash()));
+}
+
+// F191: after a restart the peer manager knows of no confirmed transaction (here it is told of no block), and the
+// transaction index (on by default) knows the mined ones. A transaction of a disconnected block is back in the mempool,
+// without its priority (its block cleared it) and without a DSTX in the cache, though the index still has it: its DSTX
+// is checked, counted and raises its priority, as before, so that a block can take it again.
+BOOST_AUTO_TEST_CASE(the_index_knows_a_mined_dstx_and_one_back_in_the_mempool_gets_its_priority)
+{
+    const auto funded{Fund(std::vector<CAmount>(6, OLD_AMOUNT))};
+    const auto three = [&](int i) { return std::vector<Funded>{funded[3 * i], funded[3 * i + 1], funded[3 * i + 2]}; };
+    const CScript script{GetScriptForDestination(PKHash(coin_key.GetPubKey()))};
+    // Each in a block of its own, with the priority its DSTX gave it.
+    const auto mine = [&](const CCoinJoinBroadcastTx& dstx) {
+        const uint256 hash{dstx.tx->GetHash()};
+        m_node.mempool->PrioritiseTransaction(hash, COIN / 10);
+        BOOST_REQUIRE(WITH_LOCK(cs_main, return m_node.chainman->ProcessTransaction(dstx.tx).m_result_type) ==
+                      MempoolAcceptResult::ResultType::VALID);
+        MineBlock(m_node, script);
+        SyncWithValidationInterfaceQueue();
+        BOOST_REQUIRE(!m_node.mempool->exists(hash));
+        BOOST_REQUIRE_EQUAL(Priority(hash), 0); // its block cleared it
+    };
+    const auto kept{MakeDstx(three(0))};
+    mine(kept);
+    const auto disconnected{MakeDstx(three(1))};
+    mine(disconnected);
+    StartedTxIndex index{m_node.chainman->ActiveChainstate()};
+    BOOST_REQUIRE(index.started);
+    CBlockIndex* last{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BlockValidationState state;
+    BOOST_REQUIRE(m_node.chainman->ActiveChainstate().InvalidateBlock(state, last));
+    SyncWithValidationInterfaceQueue();
+    const uint256 old{kept.tx->GetHash()};
+    const uint256 back{disconnected.tx->GetHash()};
+    BOOST_REQUIRE(!m_node.mempool->exists(old));
+    BOOST_REQUIRE(m_node.mempool->exists(back));
+    BOOST_REQUIRE(g_txindex->HasTx(old));
+    BOOST_REQUIRE(g_txindex->HasTx(back));
+    InstallMasternode();
+
+    // Copies of the mined one.
+    for (int i = 0; i < 6; ++i) SendDstx(*peer_new, kept);
+    BOOST_CHECK_EQUAL(MixingCount(), 0);
+    BOOST_CHECK_EQUAL(Priority(old), 0);
+    BOOST_CHECK(!m_node.mempool->exists(old));
+
+    // The one back in the mempool pays less than a block takes, until its first DSTX comes.
+    const auto block_takes = [&] {
+        LOCK(m_node.mempool->cs);
+        const auto it{m_node.mempool->GetIter(back)};
+        BOOST_REQUIRE(it.has_value());
+        return (*it)->GetModifiedFee() >= CFeeRate{DEFAULT_BLOCK_MIN_TX_FEE}.GetFee((*it)->GetTxSize());
+    };
+    BOOST_REQUIRE(!block_takes());
+    SendDstx(*peer_new, disconnected);
+    BOOST_CHECK_EQUAL(MixingCount(), 1);
+    BOOST_CHECK_EQUAL(Priority(back), COIN / 10);
+    BOOST_CHECK(block_takes());
+    BOOST_CHECK(!m_node.cj_ctx->dstxman->GetDSTX(back)); // as before: the cache only keeps a DSTX the mempool took in
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*peerman, *peer_new), 0);
+}
+
+// F191: a transaction that waits among the orphans for its inputs is not mined: its DSTX is checked, counted and raises
+// its priority, as before, so that the mempool takes it once its inputs come (a mixing transaction pays no fee).
+BOOST_AUTO_TEST_CASE(the_dstx_of_an_orphan_still_raises_its_priority)
+{
+    const auto funded{Fund(std::vector<CAmount>(3, OLD_AMOUNT))};
+    InstallMasternode();
+    const auto parent{MakeDstx(funded)};
+    std::vector<Funded> outputs;
+    for (uint32_t i = 0; i < parent.tx->vout.size(); ++i) {
+        outputs.push_back({COutPoint{parent.tx->GetHash(), i}, parent.tx->vout[i].nValue});
+    }
+    const auto child{MakeDstx(outputs)};
+    const uint256 hash{child.tx->GetHash()};
+    // The child first as a plain transaction: its inputs are not known yet.
+    CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+    stream << child.tx;
+    Deliver(*peer_new, NetMsgType::TX, stream);
+    BOOST_REQUIRE(!m_node.mempool->exists(hash));
+    BOOST_REQUIRE_EQUAL(Priority(hash), 0);
+
+    SendDstx(*peer_new, child);
+    BOOST_CHECK_EQUAL(MixingCount(), 1);
+    BOOST_CHECK_EQUAL(Priority(hash), COIN / 10);
+    BOOST_CHECK(!m_node.mempool->exists(hash));
+    // Its inputs come: the mempool takes it from the orphans.
+    Submit(parent);
+    BOOST_CHECK(m_node.mempool->exists(hash));
+    BOOST_CHECK_EQUAL(MixingCount(), 2);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*peerman, *peer_new), 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
