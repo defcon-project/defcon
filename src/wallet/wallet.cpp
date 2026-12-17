@@ -870,12 +870,10 @@ int64_t CWallet::IncOrderPosNext(WalletBatch* batch)
 
 void CWallet::MarkDirty()
 {
-    {
-        LOCK(cs_wallet);
-        for (std::pair<const uint256, CWalletTx>& item : mapWallet)
-            item.second.MarkDirty();
-    }
-
+    LOCK(cs_wallet);
+    for (std::pair<const uint256, CWalletTx>& item : mapWallet)
+        item.second.MarkDirty();
+    // under the lock, as CoinJoin reads and writes them
     fAnonymizableTallyCached = false;
     fAnonymizableTallyCachedNonDenom = false;
 }
@@ -4880,6 +4878,7 @@ int64_t CWallet::GetOldestKeyPoolTime() const
 }
 
 void CWallet::MarkDestinationsDirty(const std::set<CTxDestination>& destinations) {
+    if (destinations.empty()) return; // with avoid_reuse, AddToWallet calls this for every transaction it is given
     for (auto& entry : mapWallet) {
         CWalletTx& wtx = entry.second;
         if (wtx.m_is_cache_empty) continue;

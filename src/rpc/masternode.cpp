@@ -182,10 +182,9 @@ static RPCHelpMan masternode_outputs()
     std::vector<COutput> vPossibleCoins;
     CCoinControl coin_control;
     coin_control.nCoinType = CoinType::ONLY_MASTERNODE_COLLATERAL;
-    {
-        LOCK(wallet->cs_wallet);
-        wallet->AvailableCoins(vPossibleCoins, &coin_control);
-    }
+    // One hold until the list has been used: COutput has raw pointers into mapWallet, and removeprunedfunds erases entries.
+    LOCK(wallet->cs_wallet);
+    wallet->AvailableCoins(vPossibleCoins, &coin_control);
     UniValue outputsArr(UniValue::VARR);
     for (const auto& out : vPossibleCoins) {
         outputsArr.push_back(out.GetInputCoin().outpoint.ToStringShort());
