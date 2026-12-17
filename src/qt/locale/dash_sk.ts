@@ -582,7 +582,7 @@
     </message>
     <message>
         <source>Show Automatic &amp;Backups</source>
-        <translation>Zobraziť automatické &amp;zálohy</translation>
+        <translation>Zobraziť &amp;automatické zálohy</translation>
     </message>
     <message>
         <source>Show automatically created wallet backups</source>
@@ -3362,7 +3362,7 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <source>Submitted Denom:</source>
-        <translation>Odoslaná denominácia:</translation>
+        <translation>Odoslané nominálne hodnoty:</translation>
     </message>
     <message>
         <source>n/a</source>
@@ -3378,7 +3378,7 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <source>The denominations you submitted to the Masternode.&lt;br&gt;To mix, other users must submit the exact same denominations.</source>
-        <translation>Denominácie, ktoré ste odoslali masternódu.&lt;br&gt;Pre miešanie musia ostatní používatelia odoslať presne rovnaké denominácie.</translation>
+        <translation>Nominálne hodnoty, ktoré ste odoslali masternódu.&lt;br&gt;Pre miešanie musia ostatní používatelia odoslať presne rovnaké nominálne hodnoty.</translation>
     </message>
     <message>
         <source>out of sync</source>
@@ -3702,7 +3702,7 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <source>Denominated</source>
-        <translation>Denominované</translation>
+        <translation>Rozdelené na nominálne hodnoty</translation>
     </message>
     <message>
         <source>Partially mixed</source>
@@ -3714,7 +3714,7 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message numerus="yes">
         <source>Denominated inputs have %5 of %n rounds on average</source>
-        <translation><numerusform>Denominované vstupy majú v priemere %5 z %n kola</numerusform><numerusform>Denominované vstupy majú v priemere %5 z %n kôl</numerusform><numerusform>Denominované vstupy majú v priemere %5 z %n kôl</numerusform></translation>
+        <translation><numerusform>Vstupy rozdelené na nominálne hodnoty majú v priemere %5 z %n kola</numerusform><numerusform>Vstupy rozdelené na nominálne hodnoty majú v priemere %5 z %n kôl</numerusform><numerusform>Vstupy rozdelené na nominálne hodnoty majú v priemere %5 z %n kôl</numerusform></translation>
     </message>
     <message>
         <source>keys left: %1</source>
@@ -6626,7 +6626,7 @@ Prehľad dostupných príkazov zobrazíte zadaním %5.
     </message>
     <message>
         <source>%1 Create Denominations</source>
-        <translation>Vytvorené denominácie %1</translation>
+        <translation>Vytvorené nominálne hodnoty %1</translation>
     </message>
     <message>
         <source>%1 Send</source>
@@ -6725,7 +6725,7 @@ Prehľad dostupných príkazov zobrazíte zadaním %5.
     </message>
     <message>
         <source>%1 Create Denominations</source>
-        <translation>Vytvorené denominácie %1</translation>
+        <translation>Vytvorené nominálne hodnoty %1</translation>
     </message>
     <message>
         <source>%1 Mixing</source>
@@ -7212,7 +7212,7 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
     </message>
     <message>
         <source>Found unconfirmed denominated outputs, will wait till they confirm to continue.</source>
-        <translation>Našli sa nepotvrdené denominované výstupy. Čaká sa na ich potvrdenie, aby bolo možné pokračovať.</translation>
+        <translation>Našli sa nepotvrdené výstupy rozdelené na nominálne hodnoty. Čaká sa na ich potvrdenie, aby bolo možné pokračovať.</translation>
     </message>
     <message>
         <source>Invalid -socketevents ('%s') specified. Only these modes are supported: %s</source>
@@ -7604,7 +7604,7 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
     </message>
     <message>
         <source>No matching denominations found for mixing.</source>
-        <translation>Nenašli sa zodpovedajúce denominácie pre miešanie.</translation>
+        <translation>Nenašli sa zodpovedajúce nominálne hodnoty pre miešanie.</translation>
     </message>
     <message>
         <source>Not compatible with existing transactions.</source>
@@ -7760,7 +7760,7 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
     </message>
     <message>
         <source>%s uses exact denominated amounts to send funds, you might simply need to mix some more coins.</source>
-        <translation>Na odoslanie prostriedkov používa %s presné denominované sumy. Možno stačí zmiešať viac mincí.</translation>
+        <translation>Na odoslanie prostriedkov používa %s presné sumy nominálnych hodnôt. Možno stačí zmiešať viac mincí.</translation>
     </message>
     <message>
         <source>-reindex-chainstate option is not compatible with -blockfilterindex. Please temporarily disable blockfilterindex while using -reindex-chainstate, or replace -reindex-chainstate with -reindex to fully rebuild all indexes.</source>
@@ -8128,7 +8128,7 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
     </message>
     <message>
         <source>Unable to locate enough non-denominated funds for this transaction.</source>
-        <translation>Pre túto transakciu sa nepodarilo nájsť dostatok nedenominovaných finančných prostriedkov.</translation>
+        <translation>Pre túto transakciu sa nepodarilo nájsť dostatok finančných prostriedkov, ktoré nie sú rozdelené na nominálne hodnoty.</translation>
     </message>
     <message>
         <source>Unable to sign spork message, wrong key?</source>

@@ -3362,7 +3362,7 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <source>Submitted Denom:</source>
-        <translation>Изпратени деноминации:</translation>
+        <translation>Подадени номинали:</translation>
     </message>
     <message>
         <source>n/a</source>
@@ -3702,7 +3702,7 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <source>Denominated</source>
-        <translation>Деноминирани</translation>
+        <translation>Разделени на номинали</translation>
     </message>
     <message>
         <source>Partially mixed</source>
@@ -3714,7 +3714,7 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message numerus="yes">
         <source>Denominated inputs have %5 of %n rounds on average</source>
-        <translation><numerusform>Деноминираните входове са преминали средно през %5 от %n цикъл</numerusform><numerusform>Деноминираните входове са преминали средно през %5 от %n цикъла</numerusform></translation>
+        <translation><numerusform>Входовете, разделени на номинали, са преминали средно през %5 от %n цикъл</numerusform><numerusform>Входовете, разделени на номинали, са преминали средно през %5 от %n цикъла</numerusform></translation>
     </message>
     <message>
         <source>keys left: %1</source>
@@ -7212,7 +7212,7 @@ Go to File &gt; Open Wallet to load a wallet.
     </message>
     <message>
         <source>Found unconfirmed denominated outputs, will wait till they confirm to continue.</source>
-        <translation>Намерени са непотвърдени деноминирани средства, ще се изчака потвърждаването им за да се продължи.</translation>
+        <translation>Намерени са непотвърдени изходи, разделени на номинали. Ще се изчака потвърждаването им, за да се продължи.</translation>
     </message>
     <message>
         <source>Invalid -socketevents ('%s') specified. Only these modes are supported: %s</source>
@@ -7760,7 +7760,7 @@ Go to File &gt; Open Wallet to load a wallet.
     </message>
     <message>
         <source>%s uses exact denominated amounts to send funds, you might simply need to mix some more coins.</source>
-        <translation>%s използва точно деноминирани суми за изпращане на средства, може просто да се наложи да смесите още няколко монети.</translation>
+        <translation>%s използва точни суми, разделени на номинали, за изпращане на средства; може просто да се наложи да смесите още няколко монети.</translation>
     </message>
     <message>
         <source>-reindex-chainstate option is not compatible with -blockfilterindex. Please temporarily disable blockfilterindex while using -reindex-chainstate, or replace -reindex-chainstate with -reindex to fully rebuild all indexes.</source>
@@ -8128,7 +8128,7 @@ Go to File &gt; Open Wallet to load a wallet.
     </message>
     <message>
         <source>Unable to locate enough non-denominated funds for this transaction.</source>
-        <translation>Не са намерени достатъчно неденоминирани средства за тази транзакция.</translation>
+        <translation>Не са намерени достатъчно средства, които не са разделени на номинали, за тази транзакция.</translation>
     </message>
     <message>
         <source>Unable to sign spork message, wrong key?</source>
