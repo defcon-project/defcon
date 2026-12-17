@@ -13,6 +13,8 @@
 
 #include <stdint.h>
 
+#include <string_view>
+
 #include <sys/stat.h>
 
 // Windows may not define S_IRUSR or S_IWUSR. We define both
@@ -311,7 +313,7 @@ BerkeleyDatabase::~BerkeleyDatabase()
     }
 }
 
-BerkeleyBatch::BerkeleyBatch(BerkeleyDatabase& database, const bool read_only, bool fFlushOnCloseIn) : pdb(nullptr), activeTxn(nullptr), m_cursor(nullptr), m_database(database)
+BerkeleyBatch::BerkeleyBatch(BerkeleyDatabase& database, const bool read_only, bool fFlushOnCloseIn, bool add_version) : pdb(nullptr), activeTxn(nullptr), m_cursor(nullptr), m_database(database)
 {
     database.AddRef();
     database.Open();
@@ -320,7 +322,7 @@ BerkeleyBatch::BerkeleyBatch(BerkeleyDatabase& database, const bool read_only, b
     env = database.env.get();
     pdb = database.m_db.get();
     strFile = database.strFile;
-    if (!Exists(std::string("version"))) {
+    if (add_version && !Exists(std::string("version"))) {
         bool fTmp = fReadOnly;
         fReadOnly = false;
         Write(std::string("version"), CLIENT_VERSION);
@@ -457,7 +459,132 @@ void BerkeleyEnvironment::ReloadDbEnv()
 
 std::unique_ptr<BerkeleyBatch> BerkeleyDatabase::MakeRewriteSource()
 {
-    return std::make_unique<BerkeleyBatch>(*this, true);
+    // It writes nothing into the file, also not a version record that the file does not have.
+    return std::make_unique<BerkeleyBatch>(*this, /*fReadOnly=*/true, /*fFlushOnCloseIn=*/true, /*add_version=*/false);
+}
+
+int BerkeleyDatabase::CloseFile(Db& original)
+{
+    return original.close(0);
+}
+
+int BerkeleyDatabase::CloseHandle()
+{
+    if (!m_db) return 0;
+    // The handle cannot be used again after a close, also after one that fails.
+    const int ret{CloseFile(*m_db)};
+    m_db.reset();
+    return ret;
+}
+
+int BerkeleyDatabase::OpenRewriteCopy(Db& copy, const std::string& filename)
+{
+    return copy.open(nullptr,          // Txn pointer
+                     filename.c_str(), // Filename
+                     "main",           // Logical db name
+                     DB_BTREE,         // Database type
+                     DB_CREATE,        // Flags
+                     0);
+}
+
+int BerkeleyDatabase::CloseRewriteCopy(Db& copy)
+{
+    return copy.close(0);
+}
+
+int BerkeleyDatabase::RenameFile(const std::string& from, const std::string& to)
+{
+    return Db(env->dbenv.get(), 0).rename(from.c_str(), nullptr, to.c_str(), 0);
+}
+
+int BerkeleyDatabase::RemoveFile(const std::string& filename)
+{
+    return Db(env->dbenv.get(), 0).remove(filename.c_str(), nullptr, 0);
+}
+
+int BerkeleyDatabase::PutRecord(Db& copy, Dbt& key, Dbt& value)
+{
+    return copy.put(nullptr, &key, &value, DB_NOOVERWRITE);
+}
+
+bool BerkeleyDatabase::CopyRecords(BerkeleyBatch& source, Db& copy, const std::string_view skip)
+{
+    // A cursor that does not open has copied nothing. That is not an empty database: the empty copy must not take the
+    // original's place.
+    if (!source.StartCursor()) return false;
+    bool complete{false};
+    while (true) {
+        CDataStream key(SER_DISK, CLIENT_VERSION);
+        CDataStream value(SER_DISK, CLIENT_VERSION);
+        if (!source.ReadAtCursor(key, value, complete)) break;
+        const std::string_view name{reinterpret_cast<const char*>(key.data()), key.size()};
+        if (!skip.empty() && name.substr(0, skip.size()) == skip) continue;
+        if (name == "\x07version") {
+            // Update version:
+            value.clear();
+            value << CLIENT_VERSION;
+        }
+        Dbt dat_key(key.data(), key.size());
+        Dbt dat_value(value.data(), value.size());
+        // A key that the copy already has keeps the copy's record, as before the change (DB_KEYEXIST): a rewrite that
+        // stopped earlier leaves the records that it copied. Any other code stops the copy, also one of Berkeley DB's
+        // own, which are negative: the record would be missing from the copy.
+        if (const int ret{PutRecord(copy, dat_key, dat_value)}; ret != 0 && ret != DB_KEYEXIST) break;
+    }
+    source.CloseCursor();
+    return complete;
+}
+
+bool BerkeleyDatabase::RewriteFile(const std::string_view skip)
+{
+    // The original is opened first, as it was before the change. One that does not open stops the rewrite with the
+    // error of its batch.
+    std::unique_ptr<BerkeleyBatch> source{MakeRewriteSource()};
+
+    const auto full_path = [&](const std::string& filename) { return fs::PathToString(env->Directory() / fs::PathFromString(filename)); };
+    const std::string copy_file{strFile + ".rewrite"};
+
+    bool copied{false};
+    { // surround usage of db with extra {}
+        Db copy(env->dbenv.get(), 0);
+        if (const int ret{OpenRewriteCopy(copy, copy_file)}; ret != 0) {
+            LogPrintf("BerkeleyBatch::Rewrite: Can't create database file %s (error %d)\n", full_path(copy_file), ret);
+        } else if (!CopyRecords(*source, copy, skip)) {
+            LogPrintf("BerkeleyBatch::Rewrite: Can't copy database file %s into %s\n", full_path(strFile), full_path(copy_file));
+        } else {
+            source->Close();
+            // The original is removed below, so its handle is closed now. One whose close fails is left in its place.
+            if (const int closed{CloseHandle()}; closed != 0) {
+                LogPrintf("BerkeleyBatch::Rewrite: Can't close %s (error %d)\n", full_path(strFile), closed);
+            } else {
+                copied = true;
+            }
+        }
+        // A handle is closed once, also when it did not open or its close fails.
+        if (const int ret{CloseRewriteCopy(copy)}; ret != 0 && copied) {
+            LogPrintf("BerkeleyBatch::Rewrite: Can't save database file %s (error %d)\n", full_path(copy_file), ret);
+            copied = false;
+        }
+    }
+    // The original's batch is let go before its file is removed.
+    source.reset();
+    // A copy that is not complete is left where it is, as it was before the change; a later rewrite keeps the records
+    // that it has (see CopyRecords).
+    if (!copied) return false;
+
+    // As before the change, the original is removed and the copy takes its name, and a step that fails fails the
+    // rewrite. The rename is tried also when the removal fails: an original that is gone leaves its name to the copy,
+    // and Berkeley DB does not rename a file over one that is there (EEXIST).
+    bool swapped{true};
+    if (const int ret{RemoveFile(strFile)}; ret != 0) {
+        LogPrintf("BerkeleyBatch::Rewrite: Can't remove %s (error %d)\n", full_path(strFile), ret);
+        swapped = false;
+    }
+    if (const int ret{RenameFile(copy_file, strFile)}; ret != 0) {
+        LogPrintf("BerkeleyBatch::Rewrite: Can't rename %s to %s (error %d)\n", full_path(copy_file), full_path(strFile), ret);
+        swapped = false;
+    }
+    return swapped;
 }
 
 bool BerkeleyDatabase::Rewrite(const char* pszSkip)
@@ -466,83 +593,18 @@ bool BerkeleyDatabase::Rewrite(const char* pszSkip)
         {
             LOCK(cs_db);
             if (m_refcount <= 0) {
+                // A database in memory has no file to rewrite.
+                if (env->IsMock()) return false;
+
                 // Flush log data to the dat file
                 env->CloseDb(strFile);
                 env->CheckpointLSN(strFile);
                 m_refcount = -1;
 
-                bool fSuccess = true;
                 LogPrintf("BerkeleyBatch::Rewrite: Rewriting %s...\n", strFile);
-                std::string strFileRes = strFile + ".rewrite";
-                { // surround usage of db with extra {}
-                    const std::unique_ptr<BerkeleyBatch> source = MakeRewriteSource();
-                    BerkeleyBatch& db = *source;
-                    std::unique_ptr<Db> pdbCopy = std::make_unique<Db>(env->dbenv.get(), 0);
-
-                    int ret = pdbCopy->open(nullptr,               // Txn pointer
-                                            strFileRes.c_str(), // Filename
-                                            "main",             // Logical db name
-                                            DB_BTREE,           // Database type
-                                            DB_CREATE,          // Flags
-                                            0);
-                    if (ret > 0) {
-                        LogPrintf("BerkeleyBatch::Rewrite: Can't create database file %s\n", strFileRes);
-                        fSuccess = false;
-                    }
-
-                    if (db.StartCursor()) {
-                        while (fSuccess) {
-                            CDataStream ssKey(SER_DISK, CLIENT_VERSION);
-                            CDataStream ssValue(SER_DISK, CLIENT_VERSION);
-                            bool complete;
-                            bool ret1 = db.ReadAtCursor(ssKey, ssValue, complete);
-                            if (complete) {
-                                break;
-                            } else if (!ret1) {
-                                fSuccess = false;
-                                break;
-                            }
-                            if (pszSkip &&
-                                strncmp((const char*)ssKey.data(), pszSkip, std::min(ssKey.size(), strlen(pszSkip))) == 0)
-                                continue;
-                            if (strncmp((const char*)ssKey.data(), "\x07version", 8) == 0) {
-                                // Update version:
-                                ssValue.clear();
-                                ssValue << CLIENT_VERSION;
-                            }
-                            Dbt datKey(ssKey.data(), ssKey.size());
-                            Dbt datValue(ssValue.data(), ssValue.size());
-                            int ret2 = pdbCopy->put(nullptr, &datKey, &datValue, DB_NOOVERWRITE);
-                            if (ret2 > 0)
-                                fSuccess = false;
-                        }
-                        db.CloseCursor();
-                    } else {
-                        // A cursor that does not open has copied nothing.
-                        // That is not an empty database: the empty copy must
-                        // not take the original's place.
-                        LogPrintf("BerkeleyBatch::Rewrite: Can't read database file %s\n", strFile);
-                        fSuccess = false;
-                    }
-                    if (fSuccess) {
-                        db.Close();
-                        env->CloseDb(strFile);
-                        if (pdbCopy->close(0))
-                            fSuccess = false;
-                    } else {
-                        pdbCopy->close(0);
-                    }
-                }
-                if (fSuccess) {
-                    Db dbA(env->dbenv.get(), 0);
-                    if (dbA.remove(strFile.c_str(), nullptr, 0))
-                        fSuccess = false;
-                    Db dbB(env->dbenv.get(), 0);
-                    if (dbB.rename(strFileRes.c_str(), nullptr, strFile.c_str(), 0))
-                        fSuccess = false;
-                }
+                const bool fSuccess = RewriteFile(pszSkip ? pszSkip : "");
                 if (!fSuccess)
-                    LogPrintf("BerkeleyBatch::Rewrite: Failed to rewrite database file %s\n", strFileRes);
+                    LogPrintf("BerkeleyBatch::Rewrite: Failed to rewrite database file %s\n", strFile);
                 return fSuccess;
             }
         }

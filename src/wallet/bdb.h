@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -108,7 +109,12 @@ public:
     /** Open the database if it is not already opened. */
     void Open() override;
 
-    /** Rewrite the entire database on disk, with the exception of key pszSkip if non-zero
+    /** Rewrite the entire database on disk, with the exception of key pszSkip if non-zero.
+     *  False if the file could not be copied: it is left as it was. Also false, as before this change, if the removal
+     *  of the file or the rename of the copy to its name fails: the log names the paths of the step that failed.
+     *  A copy that an earlier rewrite left under the copy's name keeps every record it has, as before this change: a
+     *  successful rewrite gives the same file as one without it if each of those records, key and value, is one that
+     *  the rewrite writes.
      */
     bool Rewrite(const char* pszSkip=nullptr) override;
 
@@ -168,6 +174,26 @@ protected:
     /** The read-only batch Rewrite copies the records from. A function of its own so that a test can hand Rewrite a
      *  batch whose cursor does not open. */
     virtual std::unique_ptr<BerkeleyBatch> MakeRewriteSource();
+
+    /** The steps of Rewrite on files in the environment's directory, with the code of their Berkeley DB call (0 is
+     *  success). Functions of their own so that a test can make one of them fail. */
+    virtual int CloseFile(Db& original);
+    virtual int OpenRewriteCopy(Db& copy, const std::string& filename);
+    virtual int CloseRewriteCopy(Db& copy);
+    virtual int RenameFile(const std::string& from, const std::string& to);
+    virtual int RemoveFile(const std::string& filename);
+    /** Writes one record into the copy, unless the copy has its key (DB_KEYEXIST then). */
+    virtual int PutRecord(Db& copy, Dbt& key, Dbt& value);
+
+private:
+    /** Copies the records of source to copy, without those whose key starts with skip, and with this client's version;
+     *  false if the copy is not complete. A key that the copy already has keeps the copy's record. */
+    bool CopyRecords(BerkeleyBatch& source, Db& copy, std::string_view skip);
+    /** Copies the file without the records whose key starts with skip, and puts the copy in its place: the file is
+     *  removed, then the copy is renamed, as before this change. */
+    bool RewriteFile(std::string_view skip);
+    /** Closes the handle of the file, if it is open; the code of the close. */
+    int CloseHandle();
 };
 
 /** RAII class that provides access to a Berkeley database */
@@ -210,7 +236,8 @@ protected:
     BerkeleyDatabase& m_database;
 
 public:
-    explicit BerkeleyBatch(BerkeleyDatabase& database, const bool fReadOnly, bool fFlushOnCloseIn=true);
+    /** add_version: write this client's version into a database that has no version record. */
+    explicit BerkeleyBatch(BerkeleyDatabase& database, const bool fReadOnly, bool fFlushOnCloseIn=true, bool add_version=true);
     ~BerkeleyBatch() override;
 
     BerkeleyBatch(const BerkeleyBatch&) = delete;
