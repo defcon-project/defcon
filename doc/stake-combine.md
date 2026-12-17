@@ -6,9 +6,9 @@ There are two independent ways to combine outputs.
 
 With `-stakecombine=1` (the default), a winning coinstake can spend up to 19
 additional eligible, unlocked outputs from the SAME wallet. The default
+`-stakecombinescope=key` restricts gathering to the winning key.
 `-stakecombinescope=wallet` permits different own keys and links those source
-addresses on chain. `-stakecombinescope=key` restricts gathering to the winning
-key. Masternode collateral amounts, CoinJoin denominations and CoinJoin
+addresses on chain. Masternode collateral amounts, CoinJoin denominations and CoinJoin
 collateral amounts are excluded in both scopes, and a stake won by an output of
 a CoinJoin collateral amount (possible only where the staking floor is zero; a
 coin of exactly a CoinJoin denomination amount does not stake at all) takes no

@@ -6,7 +6,8 @@
 
 A wallet that received many small payments at many addresses holds them as
 many outputs. A staking wallet's own combining takes at most 19 of them, and
-only when it wins (with -stakecombinescope=key, only the winning key's).
+only when it wins, and by default only the winning key's (any key's with
+-stakecombinescope=wallet).
 combineoutputs spends them in batches, each one transaction to one new address
 of the same wallet, paying its fee out of the combined amount.
 

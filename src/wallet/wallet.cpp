@@ -5632,7 +5632,7 @@ std::shared_ptr<CWallet> CWallet::Create(interfaces::Chain* chain, interfaces::C
         walletInstance->m_stake_target = stake_target.value();
     }
     walletInstance->m_stake_combine = gArgs.GetBoolArg("-stakecombine", DEFAULT_STAKE_COMBINE);
-    const std::string combine_scope = gArgs.GetArg("-stakecombinescope", "wallet");
+    const std::string combine_scope = gArgs.GetArg("-stakecombinescope", DEFAULT_STAKE_COMBINE_SCOPE);
     if (combine_scope != "wallet" && combine_scope != "key") {
         error = Untranslated("-stakecombinescope must be wallet or key");
         return nullptr;

@@ -2,10 +2,11 @@
 # Copyright (c) 2026 The DeFCoN Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Continuous stake consolidation: disabled control, default cross-key inputs,
-rest budget, excluded outputs, stable layout, and observer reindex. Run both
-legacy and descriptor variants. --key-only checks the privacy-preserving scope;
---observer-binary can use an unchanged validator from the previous build."""
+"""Continuous stake consolidation: disabled control, cross-key inputs
+(-stakecombinescope=wallet), rest budget, excluded outputs, stable layout, and
+observer reindex. Run both legacy and descriptor variants. --key-only checks the
+default, privacy-preserving scope (key); --observer-binary can use an unchanged
+validator from the previous build."""
 
 import os
 import re
@@ -259,7 +260,8 @@ class PosStakeCombineTest(BitcoinTestFramework):
         info = self.staking_info(staker, "off")
         assert_equal(info["stake_combine"], False)
         # each win says that consolidation is off rather than counting reasons
-        with staker.assert_debug_log(["scope=wallet combine=off (not yet accepted)"]):
+        # the scope by default is the winning key's (-stakecombinescope=key)
+        with staker.assert_debug_log(["scope=key combine=off (not yet accepted)"]):
             blocks = self.stake_until(staker, "off", lambda b: True, max_blocks=3)
         for block in blocks:
             coinstake = self.check_coinstake(staker, block)
@@ -270,8 +272,8 @@ class PosStakeCombineTest(BitcoinTestFramework):
         self.sync_blocks()
 
         # ---- restart with combining on (the default) -------------------------
-        self.log.info("Restarting the staking node with the defaults")
-        self.restart_node(0, extra_args=["-staking=1", "-txindex=1", "-debug=pos", FAST_STAKING_ARG] + (["-stakecombinescope=key"] if self.options.key_only else []))
+        self.log.info("Restarting the staking node with combining on, in the default scope with --key-only")
+        self.restart_node(0, extra_args=["-staking=1", "-txindex=1", "-debug=pos", FAST_STAKING_ARG] + ([] if self.options.key_only else ["-stakecombinescope=wallet"]))
         for name in ("combine", "split"):
             if name not in staker.listwallets():
                 staker.loadwallet(name)

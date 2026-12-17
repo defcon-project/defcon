@@ -149,7 +149,8 @@ static RPCArg GetRpcArg(const std::string& strParamName)
         },
         {"submit",
             {"submit", RPCArg::Type::BOOL, RPCArg::Default{true},
-                "If true, the resulting transaction is sent to the network."}
+                "If true, the resulting transaction is sent to the network. If false, it is returned unsent, and the\n"
+                "coins it pays its fee with are not reserved: until it is sent, the wallet can spend them, staking included."}
         },
         {"votingAddress_register",
             {"votingAddress", RPCArg::Type::STR, RPCArg::Optional::NO,
@@ -493,7 +494,8 @@ static RPCHelpMan protx_register_prepare_wrapper(const bool legacy)
     return RPCHelpMan{rpc_full_name,
         "\nCreates an unsigned ProTx and a message that must be signed externally\n"
         "with the private key that corresponds to collateralAddress to prove collateral ownership.\n"
-        "The prepared transaction will also contain inputs and outputs to cover fees.\n",
+        "The prepared transaction will also contain inputs and outputs to cover fees. Those coins are not reserved:\n"
+        "until the transaction is submitted, the wallet can spend them, staking included.\n",
         {
             GetRpcArg("collateralHash"),
             GetRpcArg("collateralIndex"),

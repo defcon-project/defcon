@@ -2441,7 +2441,7 @@ static RPCHelpMan combineoutputs()
         "Use staking_only=true to require staking-sized outputs after fees. A preview does not reserve inputs; a later call selects again. "
         "A send may partially complete: inspect every batch and txid before retrying.\n"
         "With -stakecombine (the default), a winning stake can also combine up to 19 more small outputs of this wallet: "
-        "from any of its addresses, or with -stakecombinescope=key only the winning key's. Staking skips the same "
+        "only the winning key's, or with -stakecombinescope=wallet from any of its addresses. Staking skips the same "
         "CoinJoin amounts. This call combines without waiting for wins.\n" +
             HELP_REQUIRING_PASSPHRASE,
         {
