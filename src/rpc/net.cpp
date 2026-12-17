@@ -7,6 +7,7 @@
 
 #include <addrman.h>
 #include <banman.h>
+#include <chain.h>
 #include <chainparams.h>
 #include <clientversion.h>
 #include <core_io.h>
@@ -15,6 +16,7 @@
 #include <net_types.h> // For banmap_t
 #include <netbase.h>
 #include <node/context.h>
+#include <node/release_signals.h>
 #include <policy/settings.h>
 #include <rpc/blockchain.h>
 #include <rpc/protocol.h>
@@ -606,6 +608,29 @@ static UniValue GetNetworksInfo()
     return networks;
 }
 
+static std::vector<RPCResult> ReleaseSignalDoc(bool mandatory = false)
+{
+    std::vector<RPCResult> fields{{RPCResult::Type::STR, "version", "the release"}};
+    if (mandatory) fields.emplace_back(RPCResult::Type::NUM, "mandatory_height", "the block from which it is mandatory");
+    fields.emplace_back(RPCResult::Type::NUM, "sequence", "the sequence number of the signal");
+    fields.emplace_back(RPCResult::Type::NUM, "until", "the last block at which the signal holds");
+    fields.emplace_back(RPCResult::Type::NUM, "height", "the block that the signal is in");
+    fields.emplace_back(RPCResult::Type::STR_HEX, "blockhash", "the hash of that block");
+    return fields;
+}
+
+static UniValue ReleaseSignalToJSON(const node::FoundReleaseSignal& found)
+{
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("version", found.signal.Version());
+    if (found.signal.type == node::ReleaseSignal::Type::MANDATORY) obj.pushKV("mandatory_height", int64_t{found.signal.mandatory_height});
+    obj.pushKV("sequence", int{found.signal.sequence});
+    obj.pushKV("until", found.signal.Until());
+    obj.pushKV("height", found.block->nHeight);
+    obj.pushKV("blockhash", found.block->GetBlockHash().ToString());
+    return obj;
+}
+
 static RPCHelpMan getnetworkinfo()
 {
     return RPCHelpMan{"getnetworkinfo",
@@ -653,6 +678,22 @@ static RPCHelpMan getnetworkinfo()
                                 {RPCResult::Type::STR, "address", "network address"},
                                 {RPCResult::Type::NUM, "port", "network port"},
                                 {RPCResult::Type::NUM, "score", "relative score"},
+                            }},
+                        }},
+                        {RPCResult::Type::OBJ, "release", /*optional=*/true, "the project's signed release signals in the last " + ToString(node::ReleaseSignal::WINDOW) + " blocks (absent with -releasesignals=0, and on a chain without a release address)",
+                        {
+                            {RPCResult::Type::BOOL, "complete", "whether all of those blocks up to the active tip have been read and their signals checked; nothing below but the addresses is given until then"},
+                            {RPCResult::Type::ARR, "addresses", "the addresses whose signatures count",
+                            {
+                                {RPCResult::Type::STR, "", "an address"},
+                            }},
+                            {RPCResult::Type::NUM, "height", /*optional=*/true, "the height of the active tip that all of this is true at"},
+                            {RPCResult::Type::NUM, "last_sequence", /*optional=*/true, "the largest sequence number of a signal in them, cancellations and expired signals included (0 if there is none)"},
+                            {RPCResult::Type::OBJ, "recommended", /*optional=*/true, "the recommended release", ReleaseSignalDoc()},
+                            {RPCResult::Type::OBJ, "mandatory", /*optional=*/true, "the mandatory release", ReleaseSignalDoc(/*mandatory=*/true)},
+                            {RPCResult::Type::ARR, "withdrawn", /*optional=*/true, "the releases that should not be used",
+                            {
+                                {RPCResult::Type::OBJ, "", "", ReleaseSignalDoc()},
                             }},
                         }},
                         {RPCResult::Type::STR, "warnings", "any network and blockchain warnings"},
@@ -708,7 +749,29 @@ static RPCHelpMan getnetworkinfo()
         }
     }
     obj.pushKV("localaddresses", localAddresses);
-    obj.pushKV("warnings",       GetWarnings(false).original);
+    // The notifications can be behind the active chain: what is true at another tip is not given, a release warning
+    // included. The tip does not change during the call (cs_main).
+    const CBlockIndex* active_tip{node.chainman ? node.chainman->ActiveTip() : nullptr};
+    if (node.release_signals) {
+        const node::CReleaseSignals::Status status{node.release_signals->GetStatus()};
+        const bool complete{status.complete && status.tip == active_tip};
+        UniValue release(UniValue::VOBJ);
+        release.pushKV("complete", complete);
+        UniValue addresses(UniValue::VARR);
+        for (const std::string& address : Params().ReleaseAddresses()) addresses.push_back(address);
+        release.pushKV("addresses", addresses);
+        if (complete) {
+            release.pushKV("height", status.height);
+            release.pushKV("last_sequence", int{status.last_sequence});
+            if (status.state.recommended) release.pushKV("recommended", ReleaseSignalToJSON(*status.state.recommended));
+            if (status.state.mandatory) release.pushKV("mandatory", ReleaseSignalToJSON(*status.state.mandatory));
+            UniValue withdrawn(UniValue::VARR);
+            for (const auto& found : status.state.withdrawn) withdrawn.push_back(ReleaseSignalToJSON(found));
+            release.pushKV("withdrawn", withdrawn);
+        }
+        obj.pushKV("release", release);
+    }
+    obj.pushKV("warnings",       GetWarnings(false, active_tip).original);
     return obj;
 },
     };

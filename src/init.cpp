@@ -43,6 +43,8 @@
 #include <node/chainstate.h>
 #include <node/context.h>
 #include <node/interface_ui.h>
+#include <node/release_signals.h>
+#include <node/release_warnings.h>
 #include <node/storage_error.h>
 #include <node/txreconciliation.h>
 #include <policy/feerate.h>
@@ -114,6 +116,7 @@
 #endif // ENABLE_WALLET
 
 #include <algorithm>
+#include <array>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -258,6 +261,7 @@ void PrepareShutdown(NodeContext& node)
 #endif // ENABLE_WALLET
 
     if (node.mempool) node.mempool->AddTransactionsUpdated(1);
+    if (node.release_signals) node.release_signals->Stop();
 
     StopHTTPRPC();
     StopREST();
@@ -373,6 +377,11 @@ void PrepareShutdown(NodeContext& node)
     if (g_ds_notification_interface) {
         UnregisterValidationInterface(g_ds_notification_interface.get());
         g_ds_notification_interface.reset();
+    }
+
+    if (node.release_signals) {
+        UnregisterSharedValidationInterface(node.release_signals);
+        node.release_signals.reset();
     }
 
     if (node.mn_activeman) {
@@ -566,6 +575,7 @@ void SetupServerArgs(ArgsManager& argsman)
     argsman.AddArg("-version", "Print version and exit", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
 
     argsman.AddArg("-addressindex", strprintf("Maintain a full address index, used to query for the balance, txids and unspent outputs for addresses (default: %u)", DEFAULT_ADDRESSINDEX), ArgsManager::ALLOW_ANY, OptionsCategory::INDEXING);
+    argsman.AddArg("-releasesignals", strprintf("Look in the blocks for the project's signed release signals, and warn if this version has been withdrawn or a newer one is mandatory (default: %u)", node::DEFAULT_RELEASE_SIGNALS), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-reindex", "Rebuild chain state and block index from the blk*.dat files on disk. This will also rebuild active optional indexes.", ArgsManager::ALLOW_ANY, OptionsCategory::INDEXING);
     argsman.AddArg("-reindex-chainstate", "Rebuild chain state from the currently indexed blocks. When in pruning mode or if blocks on disk might be corrupted, use full -reindex instead. Deactivate all optional indexes before running this.", ArgsManager::ALLOW_ANY, OptionsCategory::INDEXING);
     argsman.AddArg("-spentindex", strprintf("Maintain a full spent index, used to query the spending txid and input index for an outpoint (default: %u)", DEFAULT_SPENTINDEX), ArgsManager::ALLOW_ANY, OptionsCategory::INDEXING);
@@ -2164,6 +2174,21 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
     );
     RegisterValidationInterface(g_ds_notification_interface.get());
 
+    assert(!node.release_signals);
+    if (args.GetBoolArg("-releasesignals", node::DEFAULT_RELEASE_SIGNALS) && !chainparams.ReleaseAddresses().empty()) {
+        // The warnings are given for the active tip only. No status comes once the work is stopped (PrepareShutdown()).
+        const auto active_tip = [chainman = &chainman]() -> const CBlockIndex* {
+            AssertLockHeld(::cs_main);
+            return chainman->ActiveTip();
+        };
+        const auto warnings{std::make_shared<node::CReleaseWarnings>(
+            std::array<uint8_t, 3>{CLIENT_VERSION_MAJOR, CLIENT_VERSION_MINOR, CLIENT_VERSION_BUILD}, RunAlertNotify, active_tip)};
+        node.release_signals = std::make_shared<node::CReleaseSignals>(
+            chainparams, node::CReleaseSignals::Reader{}, node::CReleaseSignals::DEFAULT_SLICE,
+            [warnings](const node::CReleaseSignals::Status& status) { return warnings->Update(status); });
+        RegisterSharedValidationInterface(node.release_signals);
+    }
+
     // ********************************************************* Step 7c: Setup CoinJoin
 
     node.cj_ctx = std::make_unique<CJContext>(chainman, *node.connman, *node.dmnman, *node.mn_metaman, *node.mempool,
@@ -2356,6 +2381,12 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         // thread end the process, and names the way out.
         try {
             ThreadImport(chainman, *node.dmnman, *g_ds_notification_interface, vImportFiles, node.mn_activeman.get(), args);
+
+            // The chain can be up to date as it is loaded; otherwise the first tip after the initial download begins this.
+            if (node.release_signals && !chainman.ActiveChainstate().IsInitialBlockDownload()) {
+                LOCK(cs_main);
+                if (const CBlockIndex* tip = chainman.ActiveTip()) node.release_signals->Start(*tip);
+            }
 
             if (skip_evodb_repair_on_reindex) {
                 LogPrintf("Skipping evodb repair during reindex\n");

@@ -213,6 +213,7 @@ BASE_SCRIPTS = [
     'wallet_staking_coinjoin_amount.py',
     'feature_import_corrupt_pos_block.py',
     'feature_notifications.py',
+    'feature_release_signals.py',
     # vv Tests less than 60s vv
     'p2p_sendheaders.py', # NOTE: needs dash_hash to pass
     'p2p_sendheaders_compressed.py', # NOTE: needs dash_hash to pass

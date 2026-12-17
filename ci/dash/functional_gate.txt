@@ -138,6 +138,7 @@
 31   interface_zmq.py                       # the ZMQ notifications: block and transaction hashes and raw data, the sequence topic over the mempool and reorgs
 30   feature_dsl_service.py                 # the Sentinel probe end to end: announcements flood, reports pool, a stopped node is reported MISSED
 30   p2p_invalid_tx.py                      # invalid transactions from a peer: each reject reason and its disconnect, orphans and their limits
+30   feature_release_signals.py             # signed release signals in the chain: reported, warned of with one alert, read again after a restart, gone with their block or when cancelled; the sending tool
 28   feature_llmq_nonforming_quiet.py       # a quorum type past its end logs no DKG failure, while one that forms and fails still does
 27   feature_dsl_perf_burst.py              # internal InstantSend locks and a new ChainLock during the real report cutoff
 27   feature_dsl_perf.py                    # bounded epoch diagnostics and report BLS reuse in the real service scenario

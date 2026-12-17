@@ -1568,9 +1568,8 @@ bool CChainState::IsInitialBlockDownload() const
     return false;
 }
 
-static void AlertNotify(const std::string& strMessage)
+void RunAlertNotify(const std::string& strMessage)
 {
-    uiInterface.NotifyAlertChanged();
 #if HAVE_SYSTEM
     std::string strCmd = gArgs.GetArg("-alertnotify", "");
     if (strCmd.empty()) return;
@@ -1586,6 +1585,12 @@ static void AlertNotify(const std::string& strMessage)
     std::thread t(runCommand, strCmd);
     t.detach(); // thread runs free
 #endif
+}
+
+static void AlertNotify(const std::string& strMessage)
+{
+    uiInterface.NotifyAlertChanged();
+    RunAlertNotify(strMessage);
 }
 
 void CChainState::CheckForkWarningConditions()
@@ -3664,7 +3669,20 @@ bool CChainState::InvalidateBlock(BlockValidationState& state, CBlockIndex* pind
         // and we're not doing a very deep invalidation (in which case
         // keeping the mempool up to date is probably futile anyway).
         MaybeUpdateMempoolForReorg(disconnectpool, /* fAddToMempool = */ (++disconnected <= 10) && ret);
-        if (!ret) return false;
+        if (!ret) {
+            // The blocks disconnected before this one stay disconnected: the tip they left is told, or whoever follows
+            // the tip waits for it until the next block. Its block may be the one that could not be read: told as its
+            // own fork, which the listeners take for blocks disconnected without new ones, it is not announced to peers
+            // or published (ZMQ), which would read it. The synchronous notification keeps no fork, as at the end, so
+            // the masternode list follows the tip.
+            if (disconnected > 1) {
+                const bool initial_download{IsInitialBlockDownload()};
+                GetMainSignals().SynchronousUpdatedBlockTip(m_chain.Tip(), nullptr, initial_download);
+                GetMainSignals().UpdatedBlockTip(m_chain.Tip(), m_chain.Tip(), initial_download);
+                uiInterface.NotifyBlockTip(GetSynchronizationState(initial_download), m_chain.Tip());
+            }
+            return false;
+        }
         assert(invalid_walk_tip->pprev == m_chain.Tip());
 
         if (pindexOldTip == m_chainman.m_best_header) {

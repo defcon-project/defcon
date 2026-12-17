@@ -941,6 +941,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'feature_dsl_service.py', 'feature_dsl_perf.py', 'feature_dsl_perf_burst.py',
             'feature_llmq_is_nonrotation.py', 'feature_llmq_is_nonrotated_verify.py',
             'feature_llmq_is_named_quorum_window.py', 'feature_llmq_no_rotation.py', 'feature_superblock_retirement.py',
+            'feature_release_signals.py',
             'feature_v23_bundle_heights.py', 'feature_v231_no_payee.py', 'feature_llmq_q60_proto_floor.py',
             'feature_v231_mn_payment_count.py', 'feature_v231_retired_commitment.py',
             'feature_evodb_reconcile.py',

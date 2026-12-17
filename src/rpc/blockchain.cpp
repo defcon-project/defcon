@@ -1612,7 +1612,7 @@ RPCHelpMan getblockchaininfo()
     }
     obj.pushKV("softforks", softforks);
 
-    obj.pushKV("warnings", GetWarnings(false).original);
+    obj.pushKV("warnings", GetWarnings(false, &tip).original);
     return obj;
 },
     };
