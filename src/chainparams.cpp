@@ -1212,6 +1212,9 @@ public:
         vSporkAddresses = {"yj949n1UH6fDhw6HtVE5VMj2iSTaSWBMcW"};
         nMinSporkKeys = 1;
 
+        // The key is public: cU4zhap7nPJAWeMFu4j6jLrfPmqakDAzy8zn8Fhb3oEevdm4e5Lc
+        vReleaseAddresses = {"yeMpGzMj3rhtnz48XsfpB8itPHhHtgxLc3"};
+
         nCreditPoolPeriodBlocks = 100;
 
         checkpointData = {
