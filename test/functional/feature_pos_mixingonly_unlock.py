@@ -171,17 +171,12 @@ class PosMixingOnlyUnlockTest(BitcoinTestFramework):
         mempool_before = node.getmempoolinfo()["size"]
         # A change address of its own: a locked legacy wallet with an empty
         # keypool could not hand out a new one, and would fail before signing.
-        send = lambda: node.send(outputs={address: 1}, options={"change_address": change})
-        if mixing_only or self.options.descriptors:
-            # Unlocked for mixing only the wallet must not sign; fully locked, a
-            # descriptor wallet cannot. Either way the transaction comes back unsigned.
-            sent = send()
-            assert_equal(sent["complete"], False)
-            assert "txid" not in sent and "psbt" in sent
-        else:
-            # Fully locked, a legacy HD wallet fails on the key lookup instead, as it
-            # always has (the change does not touch this state).
-            assert_raises_rpc_error(-1, "GetKey: DecryptHDChain failed", send)
+        # Unlocked for mixing only, or fully locked, the wallet does not sign: the
+        # transaction comes back unsigned. A locked legacy HD wallet used to fail
+        # on the key lookup (GetKey: DecryptHDChain failed); now it is not asked to sign.
+        sent = node.send(outputs={address: 1}, options={"change_address": change})
+        assert_equal(sent["complete"], False)
+        assert "txid" not in sent and "psbt" in sent
         assert_equal(node.getmempoolinfo()["size"], mempool_before)
         assert_raises_rpc_error(UNLOCK_NEEDED, UNLOCK_NEEDED_MSG, node.signmessage, address, "staking only")
         if self.options.descriptors:

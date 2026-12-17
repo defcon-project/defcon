@@ -811,6 +811,25 @@ private:
 
     bool Unlock(const CKeyingMaterial& vMasterKeyIn, bool fForMixingOnly = false, bool accept_no_keys = false);
 
+    //! Puts back, when it goes out of scope, the unlock mode the wallet had when it was made: locked, unlocked for mixing
+    //! and staking only, or fully unlocked. For code that locks and unlocks the wallet for its own work, on every way
+    //! out, an exception included. cs_wallet is held from its making to its end; the master key itself must not change in
+    //! between. If the mode cannot be put back, the wallet ends locked.
+    class UnlockModeKeeper
+    {
+        CWallet& m_wallet;
+        const std::string m_work;
+        bool m_was_locked;
+        bool m_was_mixing_only;
+        CKeyingMaterial m_key;
+
+    public:
+        UnlockModeKeeper(CWallet& wallet, const std::string& work) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet);
+        ~UnlockModeKeeper();
+        UnlockModeKeeper(const UnlockModeKeeper&) = delete;
+        UnlockModeKeeper& operator=(const UnlockModeKeeper&) = delete;
+    };
+
     std::atomic<bool> fAbortRescan{false}; // reset by WalletRescanReserver::reserve()
     std::atomic<bool> fScanningWallet{false}; // controlled by WalletRescanReserver
     std::atomic<bool> m_attaching_chain{false};

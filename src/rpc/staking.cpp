@@ -311,6 +311,7 @@ static RPCHelpMan setstaking()
         "\nToggles the staking switch of a wallet: a call turns it off if it was on, and tries to turn it on if it was off.\n"
         "Turning it on can fail, and the reply is then false: for example for a descriptor wallet that is locked (an\n"
         "unlock for mixing only is enough) or holds no private keys, whose coinstake descriptors cannot be prepared.\n"
+        "A legacy wallet that is locked is turned on, and stakes once it is unlocked.\n"
         "There is no argument to choose the position; read it first with liststakingwallets.",
         {
             {"id", RPCArg::Type::NUM, RPCArg::Optional::NO, "The walletid (as shown by liststakingwallets)."},

@@ -450,37 +450,39 @@ void CWallet::UpgradeDescriptorCache()
     SetWalletFlag(WALLET_FLAG_LAST_HARDENED_XPUB_CACHED);
 }
 
+CWallet::UnlockModeKeeper::UnlockModeKeeper(CWallet& wallet, const std::string& work) :
+    m_wallet(wallet),
+    m_work(work),
+    m_was_locked(wallet.IsLocked(/*fForMixing=*/true)),
+    m_was_mixing_only(!m_was_locked && wallet.IsLocked()),
+    m_key(wallet.vMasterKey)
+{
+}
+
+CWallet::UnlockModeKeeper::~UnlockModeKeeper()
+{
+    try {
+        m_wallet.Lock();
+        if (!m_was_locked && !m_wallet.Unlock(m_key, /*fForMixingOnly=*/m_was_mixing_only)) {
+            m_wallet.Lock();
+            m_wallet.WalletLogPrintf("The wallet could not be unlocked again after %s; it stays locked\n", m_work);
+        }
+    } catch (...) {
+        try {
+            m_wallet.Lock();
+            m_wallet.WalletLogPrintf("Restoring the unlock mode after %s failed; the wallet stays locked\n", m_work);
+        } catch (...) {
+        }
+    }
+}
+
 bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase, const SecureString& strNewWalletPassphrase)
 {
     {
         LOCK(cs_wallet);
-        // The unlock mode before the change is back on every way out, an exception included, whether the passphrase
-        // changed or not: locked, unlocked for mixing and staking only, or fully unlocked (read and restored under
-        // cs_wallet, which Lock and Unlock change it under; the master key itself does not change). If it cannot be
-        // restored, the wallet ends locked. Before, a wallet unlocked for mixing and staking only came out of a change
-        // fully unlocked, and out of a wrong old passphrase locked, not staking.
-        const bool was_locked{IsLocked(/*fForMixing=*/true)};
-        const bool was_mixing_only{!was_locked && IsLocked()};
-        const CKeyingMaterial previous_key{vMasterKey};
-        const auto restore = [&]() noexcept {
-            try {
-                Lock();
-                if (!was_locked && !Unlock(previous_key, /*fForMixingOnly=*/was_mixing_only)) {
-                    Lock();
-                    WalletLogPrintf("%s: the wallet could not be unlocked again after the passphrase change; it stays locked\n", __func__);
-                }
-            } catch (...) {
-                try {
-                    Lock();
-                    WalletLogPrintf("%s: restoring the unlock mode after the passphrase change failed; the wallet stays locked\n", __func__);
-                } catch (...) {
-                }
-            }
-        };
-        struct RestoreOnExit {
-            decltype(restore)& f;
-            ~RestoreOnExit() { f(); }
-        } restore_on_exit{restore};
+        // Whether the passphrase changes or not. Before, a wallet unlocked for mixing and staking only came out of a
+        // change fully unlocked, and out of a wrong old passphrase locked, not staking.
+        const UnlockModeKeeper keeper{*this, "the passphrase change"};
         Lock();
 
         CCrypter crypter;
@@ -3518,10 +3520,13 @@ TransactionError CWallet::FillPSBT(PartiallySignedTransaction& psbtx, bool& comp
     }
     const PrecomputedTransactionData txdata = PrecomputePSBTData(psbtx);
     LOCK(cs_wallet);
-    // A wallet unlocked for mixing (and staking) only holds its keys, but must not sign a spend. Checked
-    // here, for every caller, and under cs_wallet, which unlocking takes too: the wallet cannot be unlocked
-    // between this check and the signing below. The transaction is filled in, unsigned.
-    if (sign && IsLocked() && !IsLocked(/*fForMixing=*/true)) {
+    // Only a fully unlocked wallet signs a spend: one unlocked for mixing (and staking) only holds its keys,
+    // but must not, and a locked one would throw where a legacy HD key is derived. Checked here, for every
+    // caller, and under cs_wallet, which unlocking and locking take too: the mode cannot change between this
+    // check and the signing below. The transaction is filled in, unsigned, and no input counts as signed: asked not to
+    // sign, the managers count each input they could sign, which a caller that asked for signatures would read as made.
+    const bool refused{sign && IsLocked()};
+    if (refused) {
         sign = false;
     }
     // Get all of the previous transactions
@@ -3554,7 +3559,7 @@ TransactionError CWallet::FillPSBT(PartiallySignedTransaction& psbtx, bool& comp
             return res;
         }
 
-        if (n_signed) {
+        if (n_signed && !refused) {
             (*n_signed) += n_signed_this_spkm;
         }
     }
@@ -3595,9 +3600,13 @@ SigningResult CWallet::SignMessage(const std::string& message, const PKHash& pkh
 {
     SignatureData sigdata;
     CScript script_pub_key = GetScriptForDestination(pkhash);
+    // Before the walk of the managers, which adding a descriptor changes under it. DescriptorScriptPubKeyMan calls IsLocked,
+    // which can lock cs_wallet in a deadlocking order. Not fully unlocked (locked, or unlocked for mixing and staking
+    // only), the wallet signs no message: a legacy HD key would throw where it is derived.
+    LOCK(cs_wallet);
+    if (IsLocked()) return SigningResult::PRIVATE_KEY_NOT_AVAILABLE;
     for (const auto& spk_man_pair : m_spk_managers) {
         if (spk_man_pair.second->CanProvide(script_pub_key, sigdata)) {
-            LOCK(cs_wallet);  // DescriptorScriptPubKeyMan calls IsLocked which can lock cs_wallet in a deadlocking order
             return spk_man_pair.second->SignMessage(message, pkhash, str_sig);
         }
     }
@@ -3608,9 +3617,11 @@ bool CWallet::SignSpecialTxPayload(const uint256& hash, const CKeyID& keyid, std
 {
     SignatureData sigdata;
     CScript script_pub_key = GetScriptForDestination(PKHash(keyid));
+    // As in SignMessage: the lock before the walk of the managers, and only a fully unlocked wallet signs.
+    LOCK(cs_wallet);
+    if (IsLocked()) return false;
     for (const auto& spk_man_pair : m_spk_managers) {
         if (spk_man_pair.second->CanProvide(script_pub_key, sigdata)) {
-            LOCK(cs_wallet);  // DescriptorScriptPubKeyMan calls IsLocked which can lock cs_wallet in a deadlocking order
             return spk_man_pair.second->SignSpecialTxPayload(hash, keyid, vchSig);
         }
     }
@@ -4085,6 +4096,11 @@ bool CWallet::GetBudgetSystemCollateralTX(CTransactionRef& tx, uint256 hash, CAm
         coinControl.Select(outpoint);
     }
     FeeCalculation fee_calc_out;
+    LOCK(cs_wallet);
+    if (IsLocked()) {
+        WalletLogPrintf("CWallet::GetBudgetSystemCollateralTX -- Error: the wallet is not fully unlocked\n");
+        return false;
+    }
     bool success = CreateTransaction(vecSend, tx, nFeeRet, nChangePosRet, error, coinControl, fee_calc_out);
     if(!success){
         WalletLogPrintf("CWallet::GetBudgetSystemCollateralTX -- Error: %s\n", error.original);
@@ -6527,7 +6543,10 @@ bool CWallet::GenerateNewHDChain(const SecureString& secureMnemonic, const Secur
             throw std::runtime_error(strprintf("%s: encrypted but supplied empty wallet passphrase", __func__));
         }
 
-        bool is_locked = IsLocked();
+        LOCK(cs_wallet);
+        // Whether the chain is made or not. Before, a wallet unlocked for mixing and staking only came out locked, not
+        // staking, a wrong passphrase locked any wallet, and an invalid mnemonic left it fully unlocked.
+        const UnlockModeKeeper keeper{*this, "the HD chain generation"};
 
         CCrypter crypter;
         CKeyingMaterial vMasterKey;
@@ -6536,7 +6555,6 @@ bool CWallet::GenerateNewHDChain(const SecureString& secureMnemonic, const Secur
         // by verifying if it can unlock the wallet
         Lock();
 
-        LOCK(cs_wallet);
         for (const auto& [_, master_key] : mapMasterKeys) {
             CKeyingMaterial _vMasterKey;
             if (!crypter.SetKeyFromPassphrase(secureWalletPassphrase, master_key.vchSalt, master_key.nDeriveIterations, master_key.nDerivationMethod)) {
@@ -6562,10 +6580,6 @@ bool CWallet::GenerateNewHDChain(const SecureString& secureMnemonic, const Secur
         }
 
         spk_man->GenerateNewHDChain(secureMnemonic, secureMnemonicPassphrase, vMasterKey);
-
-        if (is_locked) {
-            Lock();
-        }
     } else {
         spk_man->GenerateNewHDChain(secureMnemonic, secureMnemonicPassphrase);
     }

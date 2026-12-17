@@ -605,6 +605,71 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_locked_wallet_cannot_start, CTransactionBuilder
     BOOST_CHECK(RemoveWallet(locked_wallet, std::nullopt));
 }
 
+// Unlocked for mixing and staking only, the wallet signs for CoinJoin and for nothing else that asks for a signature: a
+// message, the payload of a provider transaction or a vote, a payment from the GUI, the fee of a proposal. Their callers
+// check the mode when they start; this is the check of the wallet itself, which a change of the mode since then meets.
+BOOST_FIXTURE_TEST_CASE(mixing_only_unlock_signs_for_coinjoin_alone, CTransactionBuilderTestSetup)
+{
+    gArgs.ForceSetArg("-keypool", "10");
+    const SecureString passphrase{"coinjoin-test-passphrase"};
+    // The fixture's mock database cannot be encrypted. A descriptor wallet: the dummy database reads nothing back, and
+    // a legacy keypool reads the key it reserves for the change.
+    const auto encrypted = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "coinjoin-signs-alone", CreateDummyWalletDatabase());
+    encrypted->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    {
+        LOCK2(encrypted->cs_wallet, ::cs_main);
+        encrypted->SetupDescriptorScriptPubKeyMans(); // the change comes from its active descriptors
+        FlatSigningProvider provider;
+        std::string error;
+        std::unique_ptr<Descriptor> desc{Parse("combo(" + EncodeSecret(coinbaseKey) + ")", provider, error)};
+        BOOST_REQUIRE_MESSAGE(desc, error);
+        WalletDescriptor w_desc(std::move(desc), /*creation_time=*/0, /*range_start=*/0, /*range_end=*/0, /*next_index=*/0);
+        BOOST_REQUIRE(encrypted->AddWalletDescriptor(w_desc, provider, "", /*internal=*/false));
+        encrypted->SetLastBlockProcessed(m_node.chainman->ActiveChain().Height(), m_node.chainman->ActiveChain().Tip()->GetBlockHash());
+    }
+    {
+        WalletRescanReserver reserver(*encrypted);
+        BOOST_REQUIRE(reserver.reserve());
+        BOOST_REQUIRE_EQUAL(encrypted->ScanForWalletTransactions(encrypted->chain().getBlockHash(0), 0, {}, reserver, /*fUpdate=*/true).status,
+                            CWallet::ScanResult::SUCCESS);
+    }
+    BOOST_REQUIRE(encrypted->EncryptWallet(passphrase));
+
+    const PKHash address{coinbaseKey.GetPubKey()};
+    const std::vector<CRecipient> recipients{{GetScriptForDestination(address), COIN, /*fSubtractFeeFromAmount=*/false}};
+    const std::unique_ptr<interfaces::Wallet> gui = interfaces::MakeWallet(encrypted);
+    const auto gui_payment = [&](bool sign, bilingual_str& reason) {
+        int change{-1};
+        CAmount fee{0};
+        return gui->createTransaction(recipients, CCoinControl(), sign, change, fee, reason) != nullptr;
+    };
+    for (const bool full : {false, true}) {
+        BOOST_TEST_CONTEXT((full ? "unlocked fully" : "unlocked for mixing only"))
+        {
+            BOOST_REQUIRE(encrypted->Lock());
+            BOOST_REQUIRE(encrypted->Unlock(passphrase, /*fForMixingOnly=*/!full));
+            std::string message_signature;
+            BOOST_CHECK(encrypted->SignMessage("message", address, message_signature) == (full ? SigningResult::OK : SigningResult::PRIVATE_KEY_NOT_AVAILABLE));
+            BOOST_CHECK_EQUAL(message_signature.empty(), !full);
+            std::vector<unsigned char> payload_signature;
+            BOOST_CHECK_EQUAL(encrypted->SignSpecialTxPayload(uint256::ONE, ToKeyID(address), payload_signature), full);
+            BOOST_CHECK_EQUAL(payload_signature.empty(), !full);
+            bilingual_str reason;
+            BOOST_CHECK_EQUAL(gui_payment(/*sign=*/true, reason), full);
+            BOOST_CHECK_EQUAL(reason.original.empty(), full);
+            BOOST_CHECK_MESSAGE(gui_payment(/*sign=*/false, reason), reason.original);
+            CTransactionRef proposal_fee;
+            BOOST_CHECK_EQUAL(encrypted->GetBudgetSystemCollateralTX(proposal_fee, uint256::ONE, COIN), full);
+            // What CoinJoin's transaction builder calls.
+            CTransactionRef tx;
+            CAmount fee{0};
+            int change{-1};
+            FeeCalculation calculation;
+            BOOST_CHECK_MESSAGE(encrypted->CreateTransaction(recipients, tx, fee, change, reason, CCoinControl(), calculation), reason.original);
+        }
+    }
+}
+
 BOOST_FIXTURE_TEST_CASE(coinjoin_wallet_add_preserves_disabled_option, CTransactionBuilderTestSetup)
 {
     const bool enabled_before = CCoinJoinClientOptions::IsEnabled();

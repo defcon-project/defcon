@@ -13,6 +13,8 @@
 #include <rpc/server.h>
 #include <script/standard.h>
 #include <univalue.h>
+#include <util/system.h>
+#include <util/time.h>
 #include <util/translation.h>
 #include <wallet/test/wallet_test_fixture.h>
 #include <wallet/wallet.h>
@@ -26,6 +28,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -497,15 +500,29 @@ BOOST_AUTO_TEST_CASE(mixing_only_unlock_signs_no_psbt)
     const auto fill_and_sign = [&] {
         PartiallySignedTransaction psbt{setup.psbt};
         bool complete{true};
-        BOOST_CHECK(iwallet->fillPSBT(SIGHASH_ALL, /*sign=*/true, /*bip32derivs=*/false, /*n_signed=*/nullptr, psbt, complete) == TransactionError::OK);
+        size_t n_signed{99};
+        BOOST_CHECK(iwallet->fillPSBT(SIGHASH_ALL, /*sign=*/true, /*bip32derivs=*/false, &n_signed, psbt, complete) == TransactionError::OK);
         BOOST_CHECK_EQUAL(complete, Signed(psbt));
+        // The count the PSBT and multisig windows report: none, unless the input was signed (r2/R8).
+        BOOST_CHECK_EQUAL(n_signed > 0, Signed(psbt));
         return Signed(psbt);
+    };
+    // Asked not to sign, the wallet still says it could: the estimate the PSBT window shows is the base's.
+    const auto could_sign = [&] {
+        PartiallySignedTransaction psbt{setup.psbt};
+        bool complete{true};
+        size_t n_could_sign{0};
+        BOOST_CHECK(iwallet->fillPSBT(SIGHASH_ALL, /*sign=*/false, /*bip32derivs=*/false, &n_could_sign, psbt, complete) == TransactionError::OK);
+        BOOST_CHECK(!Signed(psbt));
+        return n_could_sign > 0;
     };
 
     BOOST_CHECK(!fill_and_sign()); // locked
+    BOOST_CHECK(could_sign());
 
     BOOST_REQUIRE(wallet.Unlock(PASSPHRASE, /*fForMixingOnly=*/true));
     BOOST_CHECK(!fill_and_sign()); // unlocked for mixing only
+    BOOST_CHECK(could_sign());
 
     BOOST_REQUIRE(wallet.Lock());
     BOOST_REQUIRE(wallet.Unlock(PASSPHRASE));
@@ -543,6 +560,144 @@ BOOST_AUTO_TEST_CASE(passphrase_change_keeps_the_unlock_mode)
         BOOST_CHECK(wallet.Unlock(next, /*fForMixingOnly=*/true));
         current = next;
     }
+}
+
+// The upgrade to HD keeps the unlock mode, after a wrong passphrase, after a mnemonic that is not valid, and when it is
+// made. Before, a wallet unlocked for mixing and staking only came out of it locked, a wrong passphrase locked any
+// wallet, and an invalid mnemonic left a locked one fully unlocked.
+BOOST_AUTO_TEST_CASE(the_hd_upgrade_keeps_the_unlock_mode)
+{
+    gArgs.ForceSetArg("-keypool", "2");
+    enum Mode { LOCKED, MIXING_ONLY, FULL };
+    const SecureString passphrase{PASSPHRASE};
+    for (const Mode start : {LOCKED, MIXING_ONLY, FULL}) {
+        CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "hd-upgrade-test", CreateDummyWalletDatabase());
+        WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+        BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+        BOOST_REQUIRE(!wallet.IsHDEnabled());
+        const auto mode = [&] { return wallet.IsLocked(/*fForMixing=*/true) ? LOCKED : wallet.IsLocked() ? MIXING_ONLY : FULL; };
+        if (start != LOCKED) BOOST_REQUIRE(wallet.Unlock(passphrase, /*fForMixingOnly=*/start == MIXING_ONLY));
+        BOOST_REQUIRE_EQUAL(mode(), start);
+        bilingual_str error;
+        BOOST_CHECK_THROW(wallet.UpgradeToHD("", "", SecureString{"not the passphrase"}, error), std::runtime_error);
+        BOOST_CHECK_EQUAL(mode(), start);
+        BOOST_CHECK_THROW(wallet.UpgradeToHD(SecureString{"not a mnemonic"}, "", passphrase, error), std::runtime_error);
+        BOOST_CHECK_EQUAL(mode(), start);
+        BOOST_CHECK(!wallet.IsHDEnabled());
+        BOOST_CHECK(wallet.UpgradeToHD("", "", passphrase, error));
+        BOOST_CHECK_EQUAL(mode(), start);
+        BOOST_CHECK(wallet.IsHDEnabled());
+    }
+}
+
+// Not fully unlocked, an HD wallet signs no message and no payload with its HD key, and throws nothing. Such a key is
+// derived when it is read, from a chain only the master key decrypts: a full lock after the caller's check of the mode,
+// before the signature, made SignMessage throw, which the GUI did not catch.
+BOOST_AUTO_TEST_CASE(a_wallet_not_fully_unlocked_signs_with_no_hd_key_and_throws_nothing)
+{
+    gArgs.ForceSetArg("-keypool", "2");
+    const SecureString passphrase{PASSPHRASE};
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "hd-signing-test", CreateDummyWalletDatabase());
+    WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+    BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+    BOOST_REQUIRE(wallet.Unlock(passphrase));
+    bilingual_str error;
+    BOOST_REQUIRE(wallet.UpgradeToHD("", "", passphrase, error));
+    BOOST_REQUIRE(wallet.IsHDEnabled());
+    LegacyScriptPubKeyMan* const spk_man{wallet.GetLegacyScriptPubKeyMan()};
+    BOOST_REQUIRE(spk_man);
+    CPubKey pubkey;
+    {
+        LOCK2(wallet.cs_wallet, spk_man->cs_KeyStore);
+        WalletBatch batch(wallet.GetDatabase());
+        pubkey = spk_man->GenerateNewKey(batch, /*nAccountIndex=*/0, /*fInternal=*/false);
+    }
+    const PKHash address{pubkey};
+    CHDChain chain;
+    BOOST_REQUIRE(spk_man->HaveHDKey(ToKeyID(address), chain));
+    // A spend of a coin paid to that key, as a PSBT that carries the coin.
+    CMutableTransaction funding;
+    funding.vin.emplace_back(COutPoint(uint256::ONE, 0));
+    funding.vout.emplace_back(COIN, GetScriptForDestination(address));
+    const CTransactionRef funding_tx{MakeTransactionRef(funding)};
+    CMutableTransaction spend;
+    spend.vin.emplace_back(COutPoint(funding_tx->GetHash(), 0));
+    spend.vout.emplace_back(COIN / 2, GetScriptForDestination(address));
+    PartiallySignedTransaction spend_psbt(spend);
+    spend_psbt.inputs[0].non_witness_utxo = funding_tx;
+    const auto fill_and_sign = [&] {
+        PartiallySignedTransaction psbt{spend_psbt};
+        bool complete{false};
+        size_t n_signed{99};
+        TransactionError result{TransactionError::MISSING_INPUTS};
+        BOOST_CHECK_NO_THROW(result = wallet.FillPSBT(psbt, complete, SIGHASH_ALL, /*sign=*/true, /*bip32derivs=*/false, &n_signed));
+        BOOST_CHECK(result == TransactionError::OK);
+        // None counts as signed unless the input was (r2/R8): the multisig window would report a signature not made.
+        // Signed() reads a partial signature too, which complete does not (r3/R17).
+        BOOST_CHECK_EQUAL(n_signed > 0, Signed(psbt));
+        BOOST_CHECK_EQUAL(complete, Signed(psbt));
+        return Signed(psbt);
+    };
+    // Asked not to sign, the wallet still says it could: the estimate is the base's.
+    const auto could_sign = [&] {
+        PartiallySignedTransaction psbt{spend_psbt};
+        bool complete{false};
+        size_t n_could_sign{0};
+        BOOST_CHECK(wallet.FillPSBT(psbt, complete, SIGHASH_ALL, /*sign=*/false, /*bip32derivs=*/false, &n_could_sign) == TransactionError::OK);
+        BOOST_CHECK(!complete);
+        return n_could_sign > 0;
+    };
+
+    for (const bool mixing : {false, true}) {
+        BOOST_TEST_CONTEXT((mixing ? "locked back to mixing and staking" : "locked"))
+        {
+            BOOST_REQUIRE(wallet.Lock());
+            BOOST_REQUIRE(wallet.Unlock(passphrase));
+            BOOST_REQUIRE(wallet.Lock(/*fAllowMixing=*/mixing));
+            std::string message_signature;
+            SigningResult result{SigningResult::OK};
+            BOOST_CHECK_NO_THROW(result = wallet.SignMessage("message", address, message_signature));
+            BOOST_CHECK(result == SigningResult::PRIVATE_KEY_NOT_AVAILABLE);
+            BOOST_CHECK(message_signature.empty());
+            std::vector<unsigned char> payload_signature;
+            bool payload_signed{true};
+            BOOST_CHECK_NO_THROW(payload_signed = wallet.SignSpecialTxPayload(uint256::ONE, ToKeyID(address), payload_signature));
+            BOOST_CHECK(!payload_signed);
+            BOOST_CHECK(payload_signature.empty());
+            BOOST_CHECK(!fill_and_sign()); // filled in, unsigned
+            BOOST_CHECK(could_sign());
+        }
+    }
+    BOOST_REQUIRE(wallet.Lock());
+    BOOST_REQUIRE(wallet.Unlock(passphrase));
+    std::string message_signature;
+    BOOST_CHECK(wallet.SignMessage("message", address, message_signature) == SigningResult::OK);
+    BOOST_CHECK(!message_signature.empty());
+    std::vector<unsigned char> payload_signature;
+    BOOST_CHECK(wallet.SignSpecialTxPayload(uint256::ONE, ToKeyID(address), payload_signature));
+    BOOST_CHECK(fill_and_sign()); // fully unlocked: signed, so the checks above can tell
+}
+
+// The time walletpassphrase gives ends when the GUI locks the wallet: the timer does nothing once the time has been taken
+// away, and an unlock for staking after that stays. Going back from a full unlock to mixing and staking only, at the end
+// of one action in the GUI, leaves the time as it is.
+BOOST_AUTO_TEST_CASE(a_lock_in_the_gui_ends_the_unlock_time)
+{
+    const EncryptedWalletWithCoin setup = MakeEncryptedWalletWithCoin(m_node, "pos-unlock-time-test");
+    CWallet& wallet = *setup.wallet;
+    const std::unique_ptr<interfaces::Wallet> iwallet = interfaces::MakeWallet(setup.wallet);
+    const auto relock_time = [&] { return WITH_LOCK(wallet.cs_wallet, return wallet.nRelockTime); };
+    const int64_t until{GetTime() + 60};
+    BOOST_REQUIRE(wallet.Unlock(PASSPHRASE));
+    WITH_LOCK(wallet.cs_wallet, wallet.nRelockTime = until);
+
+    BOOST_CHECK(iwallet->lock(/*fAllowMixing=*/true));
+    BOOST_CHECK(wallet.IsLocked() && !wallet.IsLocked(/*fForMixing=*/true));
+    BOOST_CHECK_EQUAL(relock_time(), until);
+
+    BOOST_CHECK(iwallet->lock(/*fAllowMixing=*/false));
+    BOOST_CHECK(wallet.IsLocked(/*fForMixing=*/true));
+    BOOST_CHECK_EQUAL(relock_time(), 0);
 }
 
 // The signing guard reads the mode under the wallet lock, which unlocking takes too. The wallet is

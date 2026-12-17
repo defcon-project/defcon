@@ -143,7 +143,14 @@ public:
         return m_wallet->EncryptWallet(wallet_passphrase);
     }
     bool isCrypted() override { return m_wallet->IsCrypted(); }
-    bool lock(bool fAllowMixing) override { return m_wallet->Lock(fAllowMixing); }
+    bool lock(bool fAllowMixing) override
+    {
+        LOCK(m_wallet->cs_wallet);
+        // Locking ends the time that walletpassphrase gave, as walletlock does. Otherwise its timer would lock the
+        // wallet later on, when it has been unlocked again without a time, to stake for example.
+        if (!fAllowMixing) m_wallet->nRelockTime = 0;
+        return m_wallet->Lock(fAllowMixing);
+    }
     bool unlock(const SecureString& wallet_passphrase, bool fAllowMixing) override { return m_wallet->Unlock(wallet_passphrase, fAllowMixing); }
     bool isLocked(bool fForMixing) override { return m_wallet->IsLocked(fForMixing); }
     bool changeWalletPassphrase(const SecureString& old_wallet_passphrase,
@@ -278,6 +285,12 @@ public:
         bilingual_str& fail_reason) override
     {
         LOCK(m_wallet->cs_wallet);
+        // CreateTransaction signs for CoinJoin too, so it does not ask. This is a payment of the user's: only a fully
+        // unlocked wallet signs it (a legacy HD key would throw where it is derived).
+        if (sign && m_wallet->IsLocked()) {
+            fail_reason = _("The wallet is not fully unlocked. Unlock it fully to send.");
+            return {};
+        }
         ReserveDestination m_dest(m_wallet.get());
         CTransactionRef tx;
         FeeCalculation fee_calc_out;
