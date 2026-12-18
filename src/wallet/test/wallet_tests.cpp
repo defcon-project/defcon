@@ -1481,6 +1481,39 @@ BOOST_FIXTURE_TEST_CASE(CreateWalletWithoutChain, BasicTestingSetup)
     UnloadWallet(std::move(wallet));
 }
 
+// A staking exclusion (setstakingexclusion) is not the address's label: deleting the address book entry, as the GUI
+// deletes a send address, keeps it, in memory and in the record that the next load reads. The address here is not the
+// wallet's own, as the address of a key that only a pk() descriptor holds is not, which is when the deletion is
+// allowed. Before the change the deletion erased the record but not the exclusion in memory, and a load lost it.
+BOOST_FIXTURE_TEST_CASE(deleting_an_address_keeps_its_staking_exclusion, BasicTestingSetup)
+{
+    CKey key;
+    key.MakeNewKey(true);
+    const CTxDestination dest{PKHash(key.GetPubKey())};
+    auto wallet = TestLoadWallet(nullptr, nullptr);
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_REQUIRE(wallet->IsMine(dest) == ISMINE_NO);
+        BOOST_REQUIRE(wallet->SetStakingExcluded(dest, true));
+    }
+    BOOST_REQUIRE(wallet->SetAddressBook(dest, "fee", "send"));
+    BOOST_REQUIRE(wallet->DelAddressBook(dest));
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_CHECK(wallet->GetStakingExclusions() == std::set<CTxDestination>{dest});
+        // The label is gone: what is left is the entry that holds the exclusion, without a name, as a load makes it.
+        BOOST_CHECK(wallet->FindAddressBookEntry(dest) == nullptr);
+    }
+    UnloadWallet(std::move(wallet));
+    wallet = TestLoadWallet(nullptr, nullptr);
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_CHECK(wallet->GetStakingExclusions() == std::set<CTxDestination>{dest});
+        BOOST_CHECK(wallet->FindAddressBookEntry(dest) == nullptr);
+    }
+    UnloadWallet(std::move(wallet));
+}
+
 BOOST_FIXTURE_TEST_CASE(ZapSelectTx, TestChain100Setup)
 {
     gArgs.ForceSetArg("-unsafesqlitesync", "1");

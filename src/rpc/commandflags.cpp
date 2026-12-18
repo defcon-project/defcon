@@ -214,6 +214,7 @@ constexpr CommandFlags ROWS[] = {
     {"listreceivedbyaddress", CMDFLAG_WALLET},
     {"listreceivedbylabel", CMDFLAG_WALLET},
     {"listsinceblock", CMDFLAG_WALLET},
+    {"liststakingexclusions", CMDFLAG_WALLET},
 #endif
     {"liststakingwallets", 0},
 #ifdef ENABLE_WALLET
@@ -310,6 +311,7 @@ constexpr CommandFlags ROWS[] = {
     {"setstaking", 0},
 #endif
 #ifdef ENABLE_WALLET
+    {"setstakingexclusion", CMDFLAG_CHANGES | CMDFLAG_WALLET},
     {"settxfee", CMDFLAG_CHANGES | CMDFLAG_WALLET},
     {"setwalletflag", CMDFLAG_CHANGES | CMDFLAG_WALLET},
     {"signmessage", CMDFLAG_WALLET | CMDFLAG_UNLOCK},

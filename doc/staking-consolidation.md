@@ -13,7 +13,10 @@ gathering stays within the winning key. With `-stakecombinescope=wallet`, spenda
 P2PK/P2PKH outputs from different keys of the SAME wallet can join a winning input.
 This links those source addresses on chain, and it can take a coin kept at its own
 address on purpose, such as one set aside to pay a masternode transaction's fee
-(`protx` then finds nothing at that address). `-stakecombine=0` disables gathering and
+(`protx` then finds nothing at that address). `setstakingexclusion` keeps such an
+address out of staking in either scope: from the next stake selection after the
+call, its outputs are never a kernel or combined (a stake already built by then is
+not undone and can still spend them), and they stay spendable. `-stakecombine=0` disables gathering and
 uses the original split policy. Neither mode sends independent maintenance
 transactions. No funds are taken from a different loaded wallet. CoinJoin
 denominations and CoinJoin collateral amounts never join, in either scope, and a

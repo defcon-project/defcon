@@ -505,12 +505,16 @@ bool CStakeWallet::SelectCoinsForStaking(CAmount nTargetValue, int64_t nTime, in
             break;
         }
 
-        // Determine depth
+        // Determine depth, and whether the address is kept out of staking
+        // (setstakingexclusion): such a coin stays spendable but never stakes.
         int nDepth;
+        bool excluded;
         {
             LOCK(wallet->cs_wallet);
             nDepth = pcoin->GetDepthInMainChain();
+            excluded = wallet->IsStakingExcluded(pcoin->tx->vout[i].scriptPubKey);
         }
+        if (excluded) continue;
 
         std::vector<valtype> vSolutions;
         const TxoutType whichType = Solver(pcoin->tx->vout[i].scriptPubKey, vSolutions);
@@ -771,6 +775,9 @@ CStakeWallet::CombineChoice CStakeWallet::PlanCombine(CWallet& wallet, const COu
         const TxoutType type = Solver(txout.scriptPubKey, solutions);
         if (type != TxoutType::PUBKEY && type != TxoutType::PUBKEYHASH) continue;
         if (!wallet.m_stake_combine_wallet && !PaysToKey(txout.scriptPubKey, kernel_key)) continue;
+        // Never an output at an address kept out of staking, in either scope;
+        // like a CoinJoin amount, it is not counted below.
+        if (wallet.IsStakingExcluded(txout.scriptPubKey)) continue;
         // From here on this is an output consolidation would take, so
         // each reason it is still left out is counted (K01).
         if (txout.nValue > allowance || (stakeable && txout.nValue > rest_allowance)) {

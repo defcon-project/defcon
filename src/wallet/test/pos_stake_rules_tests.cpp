@@ -1261,6 +1261,131 @@ BOOST_FIXTURE_TEST_CASE(staking_info_preserves_selection_and_exclusions, TestCha
     BOOST_CHECK_EQUAL(expired.GetStakingInfo(0, 0).excluded.Total(), 0);
 }
 
+/**
+ * An address kept out of staking (setstakingexclusion): its outputs are never
+ * offered as a kernel, carry no weight and are never combined into a stake. A
+ * pay-to-pubkey output of the address's key is the same address. Clearing the exclusion brings the outputs back, and the
+ * stored record brings it back when the wallet loads.
+ */
+BOOST_FIXTURE_TEST_CASE(an_excluded_address_neither_stakes_nor_combines, TestChain100Setup)
+{
+    for (int i = 0; i < 3; ++i) CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+    const CBlockIndex* tip = m_node.chainman->ActiveChain().Tip();
+    const CBlockIndex* old = m_node.chainman->ActiveChain()[1];
+    // Regtest's limits: every amount stakes, so only the exclusion decides.
+    Consensus::Params params = Params().GetConsensus();
+    BOOST_REQUIRE_EQUAL(params.stakeValueRange[0], CAmount{0});
+
+    auto wallet = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "exclusion", CreateMockWalletDatabase());
+    wallet->LoadWallet();
+    CKey stake_key, fee_key;
+    stake_key.MakeNewKey(true);
+    fee_key.MakeNewKey(true);
+    const CScript stake_pkh = GetScriptForDestination(PKHash(stake_key.GetPubKey()));
+    const CTxDestination fee_address = PKHash(fee_key.GetPubKey());
+    const CScript fee_pkh = GetScriptForDestination(fee_address);
+    const CScript fee_pk = GetScriptForRawPubKey(fee_key.GetPubKey());
+    // 0 is the kernel, 1 a small output of its key, 2 and 3 the fee address as P2PKH and as P2PK; all deep and old.
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint(uint256S("01"), 0));
+    tx.vout.emplace_back(20 * COIN, stake_pkh);
+    tx.vout.emplace_back(3 * COIN, stake_pkh);
+    tx.vout.emplace_back(2 * COIN, fee_pkh);
+    tx.vout.emplace_back(1 * COIN, fee_pk);
+    const CTransactionRef ref = MakeTransactionRef(tx);
+    // And one more at the fee address in the tip's block, too shallow to stake.
+    CMutableTransaction shallow;
+    shallow.vin.emplace_back(COutPoint(uint256S("02"), 0));
+    shallow.vout.emplace_back(4 * COIN, fee_pkh);
+    const CTransactionRef shallow_ref = MakeTransactionRef(shallow);
+    {
+        auto* manager = wallet->GetOrCreateLegacyScriptPubKeyMan();
+        LOCK2(wallet->cs_wallet, manager->cs_KeyStore);
+        BOOST_REQUIRE(manager->AddKeyPubKey(stake_key, stake_key.GetPubKey()));
+        BOOST_REQUIRE(manager->AddKeyPubKey(fee_key, fee_key.GetPubKey()));
+        wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+        const auto load = [&](const CTransactionRef& loaded, const CBlockIndex* block) {
+            BOOST_REQUIRE(wallet->LoadToWallet(loaded->GetHash(), [&](CWalletTx& wtx, bool) {
+                wtx.tx = loaded;
+                wtx.m_confirm = {CWalletTx::CONFIRMED, block->nHeight, block->GetBlockHash(), 0};
+                return true;
+            }));
+        };
+        load(ref, old);
+        load(shallow_ref, tip);
+        // Rebuilds the spendable-output index that AvailableCoins and staking walk; loading a
+        // transaction does not add to it.
+        wallet->AutoLockMasternodeCollaterals();
+        std::vector<COutput> coins;
+        wallet->AvailableCoins(coins);
+        BOOST_REQUIRE_EQUAL(coins.size(), size_t{5});
+        BOOST_REQUIRE(wallet->IsMine(fee_pk) & ISMINE_SPENDABLE);
+    }
+    wallet->m_stake_combine_wallet = true;
+
+    CStakeWallet staker(wallet, params);
+    const int64_t time = old->GetBlockTime() + params.stakeAgeRange[0];
+    const int height = tip->nHeight + 1;
+    const auto out = [&](uint32_t n) { return COutPoint(ref->GetHash(), n); };
+    const auto selected = [&] {
+        std::set<std::pair<const CWalletTx*, unsigned int>> coins;
+        CAmount value = 0;
+        BOOST_REQUIRE(staker.SelectCoinsForStaking(100 * COIN, time, height, coins, value));
+        std::set<COutPoint> outputs;
+        for (const auto& [wtx, n] : coins) outputs.insert(COutPoint(wtx->GetHash(), n));
+        return outputs;
+    };
+    // The candidates a win of output 0 could combine, from any key of the wallet.
+    const auto combined = [&] {
+        LOCK(wallet->cs_wallet);
+        const auto choice = staker.PlanCombine(*wallet, out(0), stake_key.GetPubKey(), 20 * COIN,
+                                               COIN, MIN_STAKE_TARGET, /*max_extra=*/19, MAX_MONEY, MAX_MONEY);
+        std::set<COutPoint> outputs;
+        for (const auto& [wtx, n] : choice.refs) outputs.insert(COutPoint(wtx->GetHash(), n));
+        return outputs;
+    };
+
+    // Without an exclusion every deep output stakes and every other one can be combined.
+    BOOST_CHECK(selected() == (std::set<COutPoint>{out(0), out(1), out(2), out(3)}));
+    BOOST_CHECK_EQUAL(staker.GetStakeWeight(time, height), uint64_t(26 * COIN));
+    BOOST_CHECK(combined() == (std::set<COutPoint>{out(1), out(2), out(3)}));
+
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_CHECK(!wallet->SetStakingExcluded(CNoDestination(), true));
+        BOOST_REQUIRE(wallet->SetStakingExcluded(fee_address, true));
+        BOOST_CHECK(wallet->IsStakingExcluded(fee_pkh));
+        BOOST_CHECK(wallet->IsStakingExcluded(fee_pk));
+        BOOST_CHECK(!wallet->IsStakingExcluded(stake_pkh));
+        BOOST_CHECK(wallet->GetStakingExclusions() == std::set<CTxDestination>{fee_address});
+    }
+    // Both forms of the address are out of selection, weight and combining.
+    BOOST_CHECK(selected() == (std::set<COutPoint>{out(0), out(1)}));
+    BOOST_CHECK_EQUAL(staker.GetStakeWeight(time, height), uint64_t(23 * COIN));
+    BOOST_CHECK(combined() == std::set<COutPoint>{out(1)});
+    const StakeWalletInfo info = staker.GetStakingInfo(time, height);
+    BOOST_CHECK_EQUAL(info.weight, uint64_t(23 * COIN));
+    // Still the wallet's to spend.
+    BOOST_CHECK_EQUAL(wallet->GetAvailableBalance(), 30 * COIN);
+
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_REQUIRE(wallet->SetStakingExcluded(fee_address, false));
+        BOOST_CHECK(!wallet->IsStakingExcluded(fee_pk));
+        BOOST_CHECK(wallet->GetStakingExclusions().empty());
+    }
+    BOOST_CHECK(selected() == (std::set<COutPoint>{out(0), out(1), out(2), out(3)}));
+    BOOST_CHECK_EQUAL(staker.GetStakeWeight(time, height), uint64_t(26 * COIN));
+
+    // The record a wallet loads from its database is the exclusion itself.
+    {
+        LOCK(wallet->cs_wallet);
+        wallet->LoadDestData(fee_address, DESTDATA_STAKING_EXCLUDED, "1");
+        BOOST_CHECK(wallet->IsStakingExcluded(fee_pk));
+    }
+    BOOST_CHECK(selected() == (std::set<COutPoint>{out(0), out(1)}));
+}
+
 namespace {
 /**
  * The node's chain, with the block lookup the excluded-coin scan makes for

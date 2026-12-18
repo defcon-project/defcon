@@ -377,8 +377,10 @@ class CStakeWallet
          * lay out the coinstake (PlanCoinstake). `max_extra` is how many more
          * inputs the block has room for; the scan runs whatever it is, so a full
          * block's size brake is counted. The kernel itself is never a candidate,
-         * nor, in either scope, a CoinJoin denomination or collateral amount; a
-         * kernel of such an amount takes no other input, and nothing is counted.
+         * nor, in either scope, a CoinJoin denomination or collateral amount or
+         * an output at an address kept out of staking (setstakingexclusion);
+         * neither is counted. A kernel of a CoinJoin amount takes no other
+         * input, and nothing is counted.
          */
         CombineChoice PlanCombine(CWallet& wallet, const COutPoint& kernel_outpoint, const CPubKey& kernel_key,
                                   CAmount kernel_value, CAmount reward, CAmount target, size_t max_extra,

@@ -2434,7 +2434,8 @@ static RPCHelpMan combineoutputs()
     return RPCHelpMan{"combineoutputs",
         "\nCombine this wallet's small outputs into a few larger ones, in batches of one transaction each.\n"
         "Only spendable, unlocked outputs below max_amount are used, never one of exactly a masternode collateral amount, "
-        "and never a CoinJoin denomination or CoinJoin collateral amount. "
+        "never a CoinJoin denomination or CoinJoin collateral amount, and never one at an address excluded with "
+        "setstakingexclusion. "
         "Every batch pays to one new address of this wallet and pays its own fee out of the combined amount, so nothing "
         "else in the wallet is touched. Spending outputs of several addresses in one transaction links those addresses on the chain.\n"
         "By default nothing is sent: the batches are only reported, with their fees (dry_run).\n"
@@ -2562,6 +2563,8 @@ static RPCHelpMan combineoutputs()
             std::vector<std::vector<unsigned char>> solutions;
             const TxoutType type = Solver(txout.scriptPubKey, solutions);
             if (type != TxoutType::PUBKEY && type != TxoutType::PUBKEYHASH) continue;
+            // Nor an output at an address kept out of staking: combining it would move it to a new address.
+            if (pwallet->IsStakingExcluded(txout.scriptPubKey)) continue;
             candidates.push_back({COutPoint(out.tx->GetHash(), out.i), txout.nValue});
             candidate_amount += txout.nValue;
         }
@@ -2732,6 +2735,120 @@ static RPCHelpMan combineoutputs()
         batches.push_back(entry);
     }
     result.pushKV("batches", batches);
+    return result;
+},
+    };
+}
+
+//! Whether this wallet can spend what pays `dest`. A pay-to-pubkey output has the
+//! pay-to-pubkey-hash address of its key, and a descriptor wallet holding only a
+//! pk() descriptor knows that script but not the address's own, so IsMine(dest)
+//! alone would refuse an address whose coins can stake.
+static bool IsOwnStakingAddress(const CWallet& wallet, const CTxDestination& dest) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    if (wallet.IsMine(dest) & ISMINE_SPENDABLE) return true;
+    const PKHash* pkhash = std::get_if<PKHash>(&dest);
+    if (!pkhash || !wallet.IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS)) return false;
+    for (ScriptPubKeyMan* spk_man : wallet.GetAllScriptPubKeyMans()) {
+        const auto* desc_man = dynamic_cast<const DescriptorScriptPubKeyMan*>(spk_man);
+        if (desc_man == nullptr) continue;
+        for (const CScript& script : desc_man->GetScriptPubKeys()) {
+            std::vector<std::vector<unsigned char>> solutions;
+            if (Solver(script, solutions) != TxoutType::PUBKEY) continue;
+            if (PKHash(CPubKey(solutions[0])) != *pkhash) continue;
+            if (wallet.IsMine(script) & ISMINE_SPENDABLE) return true;
+        }
+    }
+    return false;
+}
+
+static RPCHelpMan setstakingexclusion()
+{
+    return RPCHelpMan{"setstakingexclusion",
+        "\nKeeps an address of this wallet out of staking, or lets it stake again. The outputs of an excluded address,\n"
+        "pay-to-pubkey-hash and pay-to-pubkey alike, are never a stake's kernel, never combined into a stake and never\n"
+        "taken by combineoutputs. They stay spendable for fees and payments, for example to keep a coin for a masternode\n"
+        "transaction's fee. The setting applies from the next selection after the call returns: a stake already built\n"
+        "by then is not undone and can still spend these outputs. It is stored in the wallet and holds across restarts.\n"
+        "A version without this call does not apply it, and loses it if that version deletes the address from the\n"
+        "address book. It changes no key, so a locked wallet can be changed. A wallet with private keys disabled does\n"
+        "not stake and is refused, and so is an address of any other kind than pay-to-pubkey-hash, such as a script\n"
+        "hash or a BLS address: it never stakes.\n",
+        {
+            {"address", RPCArg::Type::STR, RPCArg::Optional::NO, "A pay-to-pubkey-hash address of this wallet"},
+            {"exclude", RPCArg::Type::BOOL, RPCArg::Optional::NO, "true keeps it out of staking, false lets it stake again"},
+        },
+        RPCResult{RPCResult::Type::BOOL, "", "Whether the address is excluded after the call"},
+        RPCExamples{
+            HelpExampleCli("setstakingexclusion", "\"" + EXAMPLE_ADDRESS[0] + "\" true")
+    + HelpExampleRpc("setstakingexclusion", "\"" + EXAMPLE_ADDRESS[0] + "\", true")
+        },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!pwallet) return NullUniValue;
+
+    const CTxDestination dest = DecodeDestination(request.params[0].get_str());
+    if (!IsValidDestination(dest)) {
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid DeFCoN address");
+    }
+    // A stake's kernel and the outputs combined into it pay a single key, by its hash or by the key itself
+    // (CreateCoinStake): a script hash, which IsMine can count as spendable with only some of its keys, and a BLS
+    // address never stake. Looked at before the ownership, whose first test would let them through.
+    if (!std::holds_alternative<PKHash>(dest)) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Only a pay-to-pubkey-hash address can be excluded: no other kind stakes");
+    }
+    const bool exclude = request.params[1].get_bool();
+
+    LOCK(pwallet->cs_wallet);
+    // Such a wallet signs nothing, so it never stakes (EnsureCoinstakeDescriptors),
+    // and a watched descriptor still counts as spendable to IsMine.
+    if (pwallet->IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS)) {
+        throw JSONRPCError(RPC_WALLET_ERROR, "This wallet has private keys disabled and does not stake");
+    }
+    if (!IsOwnStakingAddress(*pwallet, dest)) {
+        throw JSONRPCError(RPC_WALLET_ERROR, "The address does not belong to this wallet");
+    }
+    if (!pwallet->SetStakingExcluded(dest, exclude)) {
+        throw JSONRPCError(RPC_WALLET_ERROR, "Could not store the staking exclusion");
+    }
+    return exclude;
+},
+    };
+}
+
+static RPCHelpMan liststakingexclusions()
+{
+    return RPCHelpMan{"liststakingexclusions",
+        "\nLists the addresses of this wallet that setstakingexclusion keeps out of staking.\n",
+        {},
+        RPCResult{
+            RPCResult::Type::ARR, "", "",
+            {
+                {RPCResult::Type::STR, "address", "An excluded address"},
+            }
+        },
+        RPCExamples{
+            HelpExampleCli("liststakingexclusions", "")
+    + HelpExampleRpc("liststakingexclusions", "")
+        },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    std::shared_ptr<CWallet> const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!pwallet) return NullUniValue;
+
+    // In text order, so the answer does not depend on how destinations compare.
+    std::set<std::string> addresses;
+    {
+        LOCK(pwallet->cs_wallet);
+        for (const CTxDestination& dest : pwallet->GetStakingExclusions()) {
+            addresses.insert(EncodeDestination(dest));
+        }
+    }
+    UniValue result(UniValue::VARR);
+    for (const std::string& address : addresses) {
+        result.push_back(address);
+    }
     return result;
 },
     };
@@ -5208,6 +5325,8 @@ static const CRPCCommand commands[] =
     { "wallet",             &addmultisigaddress,             },
     { "wallet",             &backupwallet,                   },
     { "staking",            &combineoutputs,                 },
+    { "staking",            &liststakingexclusions,          },
+    { "staking",            &setstakingexclusion,            },
     { "wallet",             &createwallet,                   },
     { "wallet",             &restorewallet,                  },
     { "wallet",             &dumphdinfo,                     },
