@@ -39,6 +39,10 @@ class CPoSeServiceManager;
 class CFaultInjector;
 } // namespace dsl
 
+namespace node {
+class CReleaseSignals;
+} // namespace node
+
 namespace interfaces {
 class Chain;
 class ChainClient;
@@ -93,6 +97,8 @@ struct NodeContext {
     std::unique_ptr<CMNHFManager> mnhf_manager;
     std::unique_ptr<CNetFulfilledRequestManager> netfulfilledman;
     std::unique_ptr<CSporkManager> sporkman;
+    //! Null with -releasesignals=0, or if the chain parameters have no release address
+    std::shared_ptr<node::CReleaseSignals> release_signals;
     std::unique_ptr<LLMQContext> llmq_ctx;
     std::unique_ptr<dsl::CPoSeServiceManager> dslman;
     //! DSL fault injection: process-local, test networks only, never persisted.

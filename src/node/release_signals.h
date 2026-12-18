@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class CBlock;
@@ -64,6 +65,9 @@ struct ReleaseSignal {
     int Until() const { return expiry * EXPIRY_UNIT; }
     /** The text that is signed. */
     std::string Text(const std::string& network) const;
+    /** The version as text, such as 23.3.0. */
+    std::string Version() const { return FormatVersion(version); }
+    static std::string FormatVersion(const std::array<uint8_t, 3>& version);
 
     friend bool operator==(const ReleaseSignal& a, const ReleaseSignal& b)
     {
@@ -161,6 +165,7 @@ ReleaseState EvaluateReleaseSignals(const std::map<int, std::vector<FoundRelease
 class CReleaseSignals final : public CValidationInterface, public std::enable_shared_from_this<CReleaseSignals>
 {
 public:
+    static constexpr std::chrono::microseconds DEFAULT_SLICE{20000};
     /** Blocks kept below the window, so that the window is still whole when the tip steps back this far. */
     static constexpr int MARGIN{576};
     /** More than the signals of a full block: an output of one takes 92 bytes, so 2 MB hold fewer than 21 740. */
@@ -174,14 +179,24 @@ public:
     using Reader = std::function<ReadResult(const CBlockIndex&, CBlock&)>;
 
     struct Status {
-        bool complete{false}; //!< the whole window has been read and checked; `state` is empty until then
-        int height{-1};       //!< the tip this is true at
+        bool complete{false};             //!< the whole window has been read and checked; `state` and `last_sequence` are empty until then
+        const CBlockIndex* tip{nullptr};  //!< the tip this is true at, set whether or not it is complete: the notifications have reached it, the chain can be further
+        int height{-1};                   //!< of the tip, set whether or not it is complete
         ReleaseState state;
+        uint16_t last_sequence{0};        //!< the largest sequence number in the window, whether or not its signal holds
     };
 
+    /**
+     * Called in the notification queue with the status at the tip the chain settled at (in a reorganization, not on the
+     * way there): when the tip is new, and once more as soon as the status there becomes complete, before another block
+     * is read. A status that is not complete is given too: nothing is known then. Returns whether the status was taken:
+     * one that was not (the active chain has moved on from its tip) is given again only after the next tip is told.
+     */
+    using OnStatus = std::function<bool(const Status&)>;
+
     /** `params` are the selected chain parameters. A test brings its own blocks, slice and limit. */
-    explicit CReleaseSignals(const CChainParams& params, Reader reader = {},
-                             std::chrono::microseconds slice = std::chrono::milliseconds{20}, size_t max_queued = MAX_QUEUED);
+    explicit CReleaseSignals(const CChainParams& params, Reader reader = {}, std::chrono::microseconds slice = DEFAULT_SLICE,
+                             OnStatus on_status = {}, size_t max_queued = MAX_QUEUED);
 
     /** Begin at the active tip, for a node that starts outside its initial download. The caller holds cs_main from
      *  reading the tip until here, so that the notifications queued after this are those of the blocks after it. */
@@ -227,11 +242,16 @@ private:
     void Work() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
     void Step() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
     void Check(const SignedReleaseSignal& candidate, const CBlockIndex& block) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** The status to m_on_status, if it is new: neither taken nor refused before. */
+    void Report() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex);
+    /** Whether the whole window has been read and checked. */
+    bool Complete() const EXCLUSIVE_LOCKS_REQUIRED(m_mutex);
 
     const std::string m_network;
     const ReleaseSigners m_signers;
     const Reader m_reader;
     const std::chrono::microseconds m_slice;
+    const OnStatus m_on_status;
     const size_t m_max_queued;
 
     std::atomic<bool> m_stop{false};
@@ -241,6 +261,10 @@ private:
 
     // Used in the notification queue only.
     const CBlockIndex* m_tip{nullptr};    //!< null until the work begins
+    const CBlockIndex* m_new_tip{nullptr}; //!< the last tip the chain settled at; in a reorganization m_tip is on its way there
+    using Given = std::pair<const CBlockIndex*, bool>; //!< the tip of a status, and whether it is complete
+    Given m_given{nullptr, false};         //!< of the last status taken
+    Given m_refused{nullptr, false};       //!< of the last status not taken; cleared when a tip is told
     std::deque<Pending> m_connected;      //!< the blocks connected since that have signals, oldest first
     size_t m_queued{0};                   //!< candidates held in m_connected
     std::deque<int> m_holes;              //!< connected blocks that could not be read in their turn, lowest first
@@ -250,6 +274,7 @@ private:
     bool m_cursor_unreadable{false};      //!< reading back stopped at the cursor's block
 
     mutable Mutex m_mutex; //!< never held while a block is read or a signature is checked
+    const CBlockIndex* m_at GUARDED_BY(m_mutex){nullptr}; //!< m_tip, for GetStatus()
     int m_height GUARDED_BY(m_mutex){-1};
     int m_read_from GUARDED_BY(m_mutex){0}; //!< ReadFrom()
     size_t m_pending GUARDED_BY(m_mutex){0}; //!< blocks in m_connected

@@ -15,6 +15,8 @@
 
 static Mutex g_warnings_mutex;
 static bilingual_str g_misc_warnings GUARDED_BY(g_warnings_mutex);
+static bilingual_str g_release_warning GUARDED_BY(g_warnings_mutex);
+static const CBlockIndex* g_release_warning_tip GUARDED_BY(g_warnings_mutex){nullptr}; //!< only compared, never read
 static bool fLargeWorkInvalidChainFound GUARDED_BY(g_warnings_mutex) = false;
 static bool g_deep_fork GUARDED_BY(g_warnings_mutex) = false;
 
@@ -38,12 +40,28 @@ bool SetDeepForkWarning(bool flag)
     return changed;
 }
 
-bilingual_str GetWarnings(bool verbose)
+bool SetReleaseWarning(const bilingual_str& warning, const CBlockIndex* tip)
+{
+    LOCK(g_warnings_mutex);
+    const bool changed{g_release_warning.original != warning.original || (!warning.empty() && g_release_warning_tip != tip)};
+    g_release_warning = warning;
+    g_release_warning_tip = tip;
+    return changed;
+}
+
+bilingual_str GetWarnings(bool verbose, const CBlockIndex* active_tip)
 {
     bilingual_str warnings_concise;
     std::vector<bilingual_str> warnings_verbose;
 
     LOCK(g_warnings_mutex);
+
+    // First, so that every other warning stands above it in the concise form: those are about this node or its chain
+    // now. Only at the tip it was set for: the active chain can have moved on since.
+    if (!g_release_warning.empty() && active_tip && g_release_warning_tip == active_tip) {
+        warnings_concise = g_release_warning;
+        warnings_verbose.emplace_back(warnings_concise);
+    }
 
     // Pre-release build warning
     if (!CLIENT_VERSION_IS_RELEASE) {

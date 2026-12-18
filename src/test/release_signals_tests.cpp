@@ -15,6 +15,7 @@
 #include <key.h>
 #include <key_io.h>
 #include <node/blockstorage.h>
+#include <node/release_warnings.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
@@ -29,8 +30,10 @@
 #include <util/check.h>
 #include <util/message.h>
 #include <util/strencodings.h>
+#include <util/string.h>
 #include <validation.h>
 #include <validationinterface.h>
+#include <warnings.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -190,6 +193,8 @@ struct ReleaseFollowerSetup : public ChainTestingSetup {
     const CBlockIndex* tip{nullptr};
 
     std::shared_ptr<CReleaseSignals> signals;
+    //! Given the status, in the notification queue (the next Register() takes it).
+    CReleaseSignals::OnStatus on_status;
     //! Called before a block is read back, in the notification queue: what it sends to the queue comes before the next step.
     std::function<void(const CBlockIndex&)> on_read;
     //! Blocks below this height are not stored.
@@ -216,6 +221,7 @@ struct ReleaseFollowerSetup : public ChainTestingSetup {
     {
         Unregister();
         on_read = nullptr;
+        on_status = nullptr;
         reads = 0;
         lost = -1;
         tip = nullptr;
@@ -234,9 +240,14 @@ struct ReleaseFollowerSetup : public ChainTestingSetup {
             if (block.nHeight == lost) return ReadResult::FAILED;
             out = *Content(&block);
             return ReadResult::OK;
-        }, slice, max_queued);
+        }, slice, on_status, max_queued);
         RegisterSharedValidationInterface(signals);
     }
+    //! Declared after what on_status and on_read use: at the end of its scope the notifications end before that does.
+    struct Unregistering {
+        ReleaseFollowerSetup& setup;
+        ~Unregistering() { setup.Unregister(); }
+    };
 
     std::shared_ptr<const CBlock> Content(const CBlockIndex* block)
     {
@@ -286,11 +297,17 @@ struct ReleaseFollowerSetup : public ChainTestingSetup {
 
     void Tip(bool initial_download = false) { GetMainSignals().UpdatedBlockTip(tip, tip->pprev, initial_download); }
 
+    //! Until the queue is empty and the follower idle: what a step queues (a test's block or tip, in on_read) comes after
+    //! the mark that SyncWithValidationInterfaceQueue() waits for, and it can queue more. Asked in the queue itself: the
+    //! scheduler takes a callback off the queue before it runs it, so from outside, an empty queue and an idle follower can
+    //! be seen while a callback still runs; in the queue, no other one runs.
     static void Drain(const CReleaseSignals& of)
     {
-        do {
-            SyncWithValidationInterfaceQueue();
-        } while (of.Busy());
+        for (bool idle{false}; !idle;) {
+            std::promise<bool> asked;
+            CallFunctionInValidationInterfaceQueue([&] { asked.set_value(!of.Busy() && GetMainSignals().CallbacksPending() == 0); });
+            idle = asked.get_future().get();
+        }
     }
     std::string Status()
     {
@@ -721,6 +738,7 @@ BOOST_FIXTURE_TEST_CASE(the_tip_steps_back_at_the_lower_edge_of_the_window, Rele
     int answered{0}, mandatory{0};
     for (int step = 1; step <= MARGIN; ++step) {
         Disconnect();
+        Tip();
         CallFunctionInValidationInterfaceQueue([&] {
             const CReleaseSignals::Status status{signals->GetStatus()};
             answered += status.complete && status.height == height - step;
@@ -740,6 +758,7 @@ BOOST_FIXTURE_TEST_CASE(the_tip_steps_back_at_the_lower_edge_of_the_window, Rele
         std::promise<void> go;
         CallFunctionInValidationInterfaceQueue([&] { go.get_future().wait(); });
         Disconnect(MARGIN + 100);
+        Tip();
         CallFunctionInValidationInterfaceQueue([&] { complete.push_back(signals->GetStatus().complete); });
         go.set_value();
         BOOST_CHECK_EQUAL(Status(), FreshStatus());
@@ -753,6 +772,7 @@ BOOST_FIXTURE_TEST_CASE(the_tip_steps_back_at_the_lower_edge_of_the_window, Rele
     // What it left below on the way is read again when the tip steps back as far: the cancellation among it.
     const int forward_reads{reads};
     Disconnect(MARGIN + 100);
+    Tip();
     BOOST_CHECK_EQUAL(tip->nHeight, height - MARGIN);
     BOOST_CHECK_EQUAL(Status(), FreshStatus());
     BOOST_CHECK(!signals->GetStatus().state.mandatory);
@@ -1244,12 +1264,336 @@ BOOST_FIXTURE_TEST_CASE(a_block_full_of_false_signals_does_not_hold_up_the_queue
     BOOST_CHECK(work < std::chrono::milliseconds{500});
     BOOST_CHECK_EQUAL(Status(), Expect({{Recommended(1, 1), 11}}));
 
-    // Stopped in the middle, it leaves the rest, and knows nothing.
+    // Stopped in the middle, it leaves the rest. A signal on each side of the false ones: the first one checked stops
+    // the work from the queue, whenever this thread runs again, and the other one is not checked.
     Disconnect();
-    Connect(outputs);
-    signals->Stop();
+    const ReleaseSignal first{Recommended(2, 1)};
+    const ReleaseSignal last{Recommended(3, 1)};
+    std::vector<CScript> both{Script(first)};
+    both.insert(both.end(), outputs.begin(), outputs.end() - 1);
+    both.push_back(Script(last));
+    int logged{0};
+    const auto stop_at_the_first = [&](const std::string* line) {
+        if (line && logged++ == 0) signals->Stop();
+        return false;
+    };
+    {
+        DebugLogHelper log_first(first.Text("regtest"), stop_at_the_first);
+        DebugLogHelper log_last(last.Text("regtest"), stop_at_the_first);
+        Connect(both);
+        Drain(*signals);
+    }
+    BOOST_CHECK_EQUAL(logged, 1);
+    BOOST_CHECK(!signals->GetStatus().complete);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_status_is_given_at_each_new_tip_and_once_more_when_it_is_complete, ReleaseFollowerSetup)
+{
+    MineTo(20);
+    Mine({Script(Recommended(5, 1))});
+    MineTo(30);
+    std::vector<std::string> given;
+    std::vector<const CBlockIndex*> tips;
+    on_status = [&](const CReleaseSignals::Status& status) {
+        given.push_back(Describe(status));
+        tips.push_back(status.tip);
+        return true;
+    };
+    const Unregistering unregistering{*this};
+    Register(/*slice=*/std::chrono::microseconds{0});
+    std::vector<std::string> expected;
+    const auto check = [&](const std::vector<std::string>& more) {
+        Drain(*signals);
+        expected.insert(expected.end(), more.begin(), more.end());
+        BOOST_CHECK(given == expected);
+        if (!more.empty()) {
+            BOOST_REQUIRE(!tips.empty());
+            BOOST_CHECK(tips.back() == tip);
+        }
+    };
+    const auto incomplete = [&] { return strprintf("height %d incomplete", tip->nHeight); };
+
+    Tip(/*initial_download=*/true);
+    check({});
+    // At once, and again when the blocks have been read.
+    Tip();
+    check({incomplete(), Expect({{Recommended(5, 1), 21}})});
+    // A block without a signal is known at once.
+    Connect();
+    Tip();
+    check({Expect({{Recommended(5, 1), 21}})});
+    // A block with signals, its tip told before they are checked: nothing is known until they are.
+    std::promise<void> go;
+    CallFunctionInValidationInterfaceQueue([&] { go.get_future().wait(); });
+    Connect({Script(Mandatory(6, 1)), Script(Recommended(7, 1)), Script(Recommended(8, 1), Sign(Cancel(1)))});
+    Tip();
+    go.set_value();
+    check({incomplete(), Expect({{Recommended(7, 1), 32}, {Mandatory(6, 1), 32}})});
+    // The same, checked before the tip is told: once.
+    Connect({Script(Recommended(9, 1))});
     Drain(*signals);
-    BOOST_CHECK_EQUAL(Status(), strprintf("height %d incomplete", tip->nHeight));
+    Tip();
+    check({Expect({{Recommended(9, 1), 33}, {Mandatory(6, 1), 32}})});
+    // On the way to another tip of the same height the signals come and go: nothing is given until the chain is there.
+    Disconnect(4);
+    check({});
+    Connect({Script(Withdrawn(6, 1)), Script(Mandatory(6, 1))});
+    check({});
+    ConnectTo(33);
+    check({});
+    Tip();
+    check({Expect({{Recommended(5, 1), 21}, {Mandatory(6, 1), 30}, {Withdrawn(6, 1), 30}})});
+    // Stopped, it gives nothing.
+    signals->Stop();
+    Connect();
+    Tip();
+    check({});
+}
+
+BOOST_FIXTURE_TEST_CASE(a_status_complete_while_the_margin_is_read_is_given_at_once, ReleaseFollowerSetup)
+{
+    // A mandatory release that holds up to this tip and no further, so that no later tip has it.
+    const int height{36 * UNIT};
+    BOOST_REQUIRE_EQUAL(height, WINDOW + MARGIN);
+    MineTo(height - 1);
+    Mine({Script(Mandatory(5, 36))});
+    const std::string at_tip{Expect({{Mandatory(5, 36), height}})};
+    std::vector<std::string> given;
+    on_status = [&](const CReleaseSignals::Status& status) {
+        given.push_back(Describe(status));
+        return true;
+    };
+    // The window is read once the cursor is below it. The status is given before the first block of the margin is read,
+    // in the same slice; the next block comes while the margin is read.
+    std::vector<std::string> before_the_margin;
+    on_read = [&](const CBlockIndex& block) {
+        if (block.nHeight != height - WINDOW) return;
+        before_the_margin = given;
+        CallFunctionInValidationInterfaceQueue([&] { Connect(); });
+    };
+    const Unregistering unregistering{*this};
+    Register(/*slice=*/std::chrono::minutes{1});
+    Tip();
+    Drain(*signals);
+    BOOST_REQUIRE_EQUAL(tip->nHeight, height + 1);
+    const auto list = [](const std::vector<std::string>& items) { return Join(items, " | "); };
+    const std::string incomplete{strprintf("height %d incomplete", height)};
+    BOOST_CHECK_EQUAL(list(before_the_margin), list({incomplete, at_tip}));
+    BOOST_CHECK_EQUAL(list(given), list({incomplete, at_tip}));
+    Tip();
+    Drain(*signals);
+    BOOST_CHECK_EQUAL(list(given), list({incomplete, at_tip, Expect({})}));
+}
+
+BOOST_FIXTURE_TEST_CASE(a_step_back_is_given_before_the_margin_is_read, ReleaseFollowerSetup)
+{
+    // The tip has a whole window and the blocks kept below it, but for the lowest of them, which a step back reaches. A
+    // mandatory release holds at the tip below this one and no further.
+    const int height{36 * UNIT + 1};
+    BOOST_REQUIRE_EQUAL(height, WINDOW + MARGIN + 1);
+    MineTo(height - 2);
+    Mine({Script(Mandatory(5, 36))});
+    MineTo(height);
+    std::vector<std::string> given;
+    on_status = [&](const CReleaseSignals::Status& status) {
+        given.push_back(Describe(status));
+        return true;
+    };
+    std::vector<size_t> given_before_a_read;
+    on_read = [&](const CBlockIndex&) { given_before_a_read.push_back(given.size()); };
+    const Unregistering unregistering{*this};
+    Register();
+    Tip();
+    Drain(*signals);
+    BOOST_CHECK_EQUAL(reads, WINDOW + MARGIN);
+    given.clear();
+    given_before_a_read.clear();
+    // The step back, its tip not told yet: its window is whole, and the block below the kept ones waits.
+    Disconnect();
+    Drain(*signals);
+    BOOST_CHECK_EQUAL(reads, WINDOW + MARGIN);
+    BOOST_CHECK(given.empty());
+    // Told, its status is given first, and then the block is read.
+    Tip();
+    Drain(*signals);
+    BOOST_CHECK_EQUAL(Join(given, " | "), Expect({{Mandatory(5, 36), height - 1}}));
+    BOOST_CHECK_EQUAL(reads, WINDOW + MARGIN + 1);
+    BOOST_CHECK(given_before_a_read == std::vector<size_t>{1});
+}
+
+BOOST_FIXTURE_TEST_CASE(a_tip_connected_again_without_being_told_gives_its_status, ReleaseFollowerSetup)
+{
+    // The tip steps back, and the same block is connected again, as when a competing branch turns out invalid: the chain
+    // is back at the tip it was told of, and validation tells a new tip only. Once at a tip whose window reaches the first
+    // block, and once at a tip whose window is whole, with the blocks kept below it read next. One read in a slice: the step
+    // back comes after the read of the second lowest block of the window. At the first tip the block comes again once the
+    // follower is idle (connected in a read, work queued before it would give the status anyway); at the second, after
+    // the read of the lowest block, before those kept below.
+    for (const int height : {UNIT, WINDOW + MARGIN}) {
+        Reset();
+        const uint16_t expiry{static_cast<uint16_t>(height / UNIT)}; // up to this tip and no further
+        MineTo(height - 2);
+        Mine({Script(Mandatory(5, expiry))});
+        Mine();
+        const CBlockIndex* const told{tip};
+        const std::string at_tip{Expect({{Mandatory(5, expiry), height - 1}})};
+        const int lowest{std::max(0, height - WINDOW + 1)};
+        std::vector<std::string> given;
+        on_status = [&](const CReleaseSignals::Status& status) {
+            given.push_back(Describe(status));
+            return true;
+        };
+        const bool when_idle{lowest == 0};
+        const auto connect_again{[&] {
+            GetMainSignals().BlockConnected(Content(told), told);
+            tip = told;
+        }};
+        std::vector<size_t> given_before_a_kept_read;
+        on_read = [&](const CBlockIndex& block) {
+            if (block.nHeight == lowest + 1) Disconnect();
+            if (block.nHeight == lowest && !when_idle) connect_again();
+            if (block.nHeight < lowest) given_before_a_kept_read.push_back(given.size());
+        };
+        const Unregistering unregistering{*this};
+        Register(/*slice=*/std::chrono::microseconds{0});
+        Tip();
+        Drain(*signals);
+        if (when_idle) {
+            // Stepped back, nothing is given: the tip followed is not the one told.
+            BOOST_CHECK_EQUAL(Join(given, " | "), strprintf("height %d incomplete", height));
+            connect_again();
+            Drain(*signals);
+        }
+        BOOST_REQUIRE(tip == told);
+        BOOST_CHECK_EQUAL(Join(given, " | "), Join(std::vector<std::string>{strprintf("height %d incomplete", height), at_tip}, " | "));
+        // The blocks kept below the window are read after the status.
+        BOOST_CHECK_EQUAL(given_before_a_kept_read.empty(), lowest == 0);
+        for (const size_t count : given_before_a_kept_read) BOOST_CHECK_EQUAL(count, 2U);
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(a_warning_goes_while_the_signals_of_a_new_tip_wait_for_their_check, ReleaseFollowerSetup)
+{
+    // As the node has it (init.cpp): it runs 23.3.1, and 23.4.0 is mandatory.
+    struct Clear {
+        ~Clear() { SetReleaseWarning({}, nullptr); }
+    } clear;
+    // The active tip is the test's tip: the tip the test has told of, or will tell of next.
+    node::CReleaseWarnings warnings{{23, 3, 1}, [](const std::string&) {}, [&] { return tip; }};
+    // The statuses given: their tip, and whether they are complete.
+    using Given = std::pair<const CBlockIndex*, bool>;
+    std::vector<Given> given;
+    on_status = [&](const CReleaseSignals::Status& status) {
+        given.emplace_back(status.tip, status.complete);
+        return warnings.Update(status);
+    };
+    const auto warned_at = [](const CBlockIndex* at) { return GetWarnings(/*verbose=*/true, at).original.find("23.4.0") != std::string::npos; };
+    const auto warned = [&] { return warned_at(tip); };
+    const Unregistering unregistering{*this};
+    MineTo(20);
+    Mine({Script(Mandatory(5, 1))});
+    MineTo(30);
+    Register();
+    Tip();
+    Drain(*signals);
+    BOOST_CHECK(warned());
+    // A block with a signal, its tip told before the signal is checked.
+    std::promise<void> go;
+    bool between{true};
+    CallFunctionInValidationInterfaceQueue([&] { go.get_future().wait(); });
+    Connect({Script(Recommended(6, 1))});
+    Tip();
+    // Before the notifications reach the new tip, the warning is not given with it: it holds at the tip before.
+    BOOST_CHECK(!warned());
+    BOOST_CHECK(warned_at(tip->pprev));
+    Given given_between{nullptr, true};
+    CallFunctionInValidationInterfaceQueue([&] {
+        between = warned();
+        if (!given.empty()) given_between = given.back();
+    });
+    go.set_value();
+    Drain(*signals);
+    BOOST_CHECK(!between);
+    // The status of the new tip was given at once, not complete, before its signal was checked.
+    BOOST_CHECK(given_between == Given(tip, false));
+    BOOST_CHECK(warned());
+    // A cancellation takes it away.
+    Connect({Script(Cancel(6))});
+    Tip();
+    Drain(*signals);
+    BOOST_CHECK(!warned());
+}
+
+BOOST_FIXTURE_TEST_CASE(a_status_the_active_chain_has_moved_on_from_gives_no_warning_and_no_alert, ReleaseFollowerSetup)
+{
+    // As the node has it (init.cpp): it runs 23.3.1, and 23.4.0 is mandatory up to this tip and no further.
+    struct Clear {
+        ~Clear() { SetReleaseWarning({}, nullptr); }
+    } clear;
+    MineTo(10);
+    Mine({Script(Mandatory(5, 1))});
+    MineTo(UNIT);
+    const CBlockIndex* const last{tip};
+    std::vector<std::string> alerts;
+    const CBlockIndex* active{last};
+    node::CReleaseWarnings warnings{{23, 3, 1}, [&](const std::string& text) { alerts.push_back(text); }, [&] { return active; }};
+    on_status = [&](const CReleaseSignals::Status& status) { return warnings.Update(status); };
+    // While the window is read, the next block becomes the active tip: its notifications come after the slice, in which
+    // the status at the last tip of the signal becomes complete.
+    bool moved{false};
+    on_read = [&](const CBlockIndex& block) {
+        if (moved || &block != last) return;
+        moved = true;
+        Mine();
+        active = tip;
+        CallFunctionInValidationInterfaceQueue([&] {
+            GetMainSignals().BlockConnected(Content(tip), tip);
+            Tip();
+        });
+    };
+    const Unregistering unregistering{*this};
+    Register(/*slice=*/std::chrono::minutes{1});
+    WITH_LOCK(::cs_main, signals->Start(*last));
+    Drain(*signals);
+    BOOST_REQUIRE(moved);
+    BOOST_REQUIRE_EQUAL(tip->nHeight, UNIT + 1);
+    BOOST_CHECK_EQUAL(Status(), Expect({}));
+    BOOST_CHECK(alerts.empty());
+    BOOST_CHECK(GetWarnings(/*verbose=*/true, tip).original.find("23.4.0") == std::string::npos);
+    // The chain steps back to the last tip of the signal: the alert was not used up.
+    Disconnect();
+    active = tip;
+    Tip();
+    Drain(*signals);
+    BOOST_REQUIRE(alerts.size() == 1);
+    BOOST_CHECK(alerts[0].find("23.4.0") != std::string::npos);
+    BOOST_CHECK(GetWarnings(/*verbose=*/true, tip).original.find("23.4.0") != std::string::npos);
+}
+
+BOOST_FIXTURE_TEST_CASE(the_last_sequence_number_is_that_of_any_signal_in_the_window, ReleaseFollowerSetup)
+{
+    const auto last = [&] {
+        Drain(*signals);
+        const CReleaseSignals::Status status{signals->GetStatus()};
+        BOOST_CHECK(status.complete);
+        return status.last_sequence;
+    };
+    MineTo(10);
+    Register();
+    Tip();
+    BOOST_CHECK_EQUAL(last(), 0);
+    Connect({Script(Recommended(5, 1)), Script(Recommended(9, 1), Sign(Recommended(8, 1)))});
+    BOOST_CHECK_EQUAL(last(), 5);
+    Connect({Script(Cancel(7)), Script(Withdrawn(6, 1))});
+    BOOST_CHECK_EQUAL(last(), 7);
+    Connect({Script(Mandatory(8, 1))});
+    ConnectTo(UNIT + 1); // it has expired
+    BOOST_CHECK_EQUAL(last(), 8);
+    Check({});
+    ConnectTo(13 + WINDOW - 1);
+    BOOST_CHECK_EQUAL(last(), 8);
+    Connect(); // the block of the signal is below the window now, still kept
+    BOOST_CHECK_EQUAL(last(), 0);
 }
 
 BOOST_FIXTURE_TEST_CASE(signals_in_validated_blocks, TestChain100Setup)
@@ -1326,6 +1670,69 @@ BOOST_FIXTURE_TEST_CASE(signals_in_validated_blocks, TestChain100Setup)
     UnregisterSharedValidationInterface(reading);
     UnregisterSharedValidationInterface(damaged);
     SyncWithValidationInterfaceQueue();
+}
+
+BOOST_FIXTURE_TEST_CASE(an_invalidation_that_stops_on_the_way_tells_the_tip_it_left, TestChain100Setup)
+{
+    CreateAndProcessBlock({}, coinbaseKey);
+    CreateAndProcessBlock({}, coinbaseKey);
+    std::vector<std::string> given;
+    const auto signals{std::make_shared<CReleaseSignals>(Params(), CReleaseSignals::Reader{}, CReleaseSignals::DEFAULT_SLICE,
+                                                         [&](const CReleaseSignals::Status& status) {
+                                                             given.push_back(Describe(status));
+                                                             return true;
+                                                         })};
+    struct Unregister {
+        const std::shared_ptr<CReleaseSignals>& signals;
+        ~Unregister()
+        {
+            signals->Stop();
+            UnregisterSharedValidationInterface(signals);
+            SyncWithValidationInterfaceQueue();
+        }
+    } unregister{signals};
+    RegisterSharedValidationInterface(signals);
+    WITH_LOCK(::cs_main, signals->Start(*Assert(m_node.chainman->ActiveTip())));
+    ReleaseFollowerSetup::Drain(*signals);
+    BOOST_REQUIRE(!given.empty());
+    BOOST_CHECK_EQUAL(given.back(), "height 102");
+    given.clear();
+
+    // The block below the tip cannot be read: an invalidation of it disconnects the tip, and stops at it.
+    CBlockIndex* const below{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[101])};
+    {
+        const FlatFilePos pos{WITH_LOCK(::cs_main, return below->GetBlockPos())};
+        FILE* file{OpenBlockFile(pos)};
+        BOOST_REQUIRE(file);
+        BOOST_REQUIRE_EQUAL(std::fseek(file, pos.nPos, SEEK_SET), 0);
+        const int first{std::fgetc(file)}; // of the version: the block has another hash then
+        BOOST_REQUIRE(first != EOF);
+        BOOST_REQUIRE_EQUAL(std::fseek(file, pos.nPos, SEEK_SET), 0);
+        BOOST_REQUIRE_EQUAL(std::fputc(first ^ 0xff, file), first ^ 0xff);
+        BOOST_REQUIRE_EQUAL(std::fclose(file), 0);
+        CBlock damaged;
+        BOOST_REQUIRE(!ReadBlockFromDisk(damaged, below, Params().GetConsensus()));
+    }
+    // What the listeners are told: the tip is its own fork, which PeerManager takes for no block to announce and ZMQ for
+    // none to publish (either would read the block that cannot be read). The synchronous notification has no fork, so
+    // the masternode list follows the tip (CDSNotificationInterface).
+    using TipAndFork = std::pair<const CBlockIndex*, const CBlockIndex*>;
+    struct Told final : public CValidationInterface {
+        std::vector<TipAndFork> synchronous, queued;
+        void SynchronousUpdatedBlockTip(const CBlockIndex* tip, const CBlockIndex* fork, bool) override { synchronous.emplace_back(tip, fork); }
+        void UpdatedBlockTip(const CBlockIndex* tip, const CBlockIndex* fork, bool) override { queued.emplace_back(tip, fork); }
+    };
+    const auto told{std::make_shared<Told>()};
+    RegisterSharedValidationInterface(told);
+    BlockValidationState state;
+    BOOST_CHECK(!m_node.chainman->ActiveChainstate().InvalidateBlock(state, below));
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return m_node.chainman->ActiveTip()) == below);
+    // The tip that is left is told: the follower gives the status there.
+    ReleaseFollowerSetup::Drain(*signals);
+    UnregisterSharedValidationInterface(told);
+    BOOST_CHECK_EQUAL(Join(given, " | "), "height 101");
+    BOOST_CHECK((told->synchronous == std::vector<TipAndFork>{{below, nullptr}}));
+    BOOST_CHECK((told->queued == std::vector<TipAndFork>{{below, below}}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

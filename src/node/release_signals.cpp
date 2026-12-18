@@ -67,10 +67,15 @@ void LogUnreadable(const CBlockIndex& block, CReleaseSignals::ReadResult result)
 }
 } // namespace
 
+std::string ReleaseSignal::FormatVersion(const std::array<uint8_t, 3>& version)
+{
+    return strprintf("%d.%d.%d", version[0], version[1], version[2]);
+}
+
 std::string ReleaseSignal::Text(const std::string& network) const
 {
     const std::string start{strprintf("DeFCoN release signal 1 %s ", network)};
-    const std::string release{strprintf("%d.%d.%d", version[0], version[1], version[2])};
+    const std::string release{Version()};
     const std::string end{strprintf("seq %d until %d", sequence, Until())};
     switch (type) {
     case Type::RECOMMENDED: return start + "recommended " + release + " " + end;
@@ -175,13 +180,14 @@ ReleaseState EvaluateReleaseSignals(const std::map<int, std::vector<FoundRelease
     return state;
 }
 
-CReleaseSignals::CReleaseSignals(const CChainParams& params, Reader reader, std::chrono::microseconds slice, size_t max_queued)
+CReleaseSignals::CReleaseSignals(const CChainParams& params, Reader reader, std::chrono::microseconds slice, OnStatus on_status, size_t max_queued)
     : m_network{params.NetworkIDString()},
       m_signers{params},
       m_reader{reader ? std::move(reader) : Reader{[&consensus = params.GetConsensus()](const CBlockIndex& index, CBlock& block) {
           return ReadStoredBlock(index, block, consensus);
       }}},
       m_slice{slice},
+      m_on_status{std::move(on_status)},
       m_max_queued{max_queued}
 {
 }
@@ -190,15 +196,21 @@ void CReleaseSignals::Start(const CBlockIndex& tip)
 {
     AssertLockHeld(::cs_main);
     CallFunctionInValidationInterfaceQueue([self = shared_from_this(), &tip] {
-        if (!self->m_tip) self->Begin(&tip);
+        if (self->m_tip) return;
+        self->m_new_tip = &tip;
+        self->Begin(&tip);
     });
 }
 
 void CReleaseSignals::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBlockIndex*, bool fInitialDownload)
 {
+    m_new_tip = pindexNew;
+    m_refused = {}; // the chain has come to this tip: a status that was refused before can be the active tip's now
     // The blocks of a new tip are connected before it is told: another tip than the one followed means that a
     // notification was missed, and everything is read again at once, not only when the next block comes.
     if (m_tip ? pindexNew != m_tip : !fInitialDownload) Begin(pindexNew);
+    Report(); // at once, even while signals wait for their check: a status that is not complete takes the warnings away
+    Schedule(); // the blocks kept below the window, which wait for this (HasWork())
 }
 
 void CReleaseSignals::BlockConnected(const std::shared_ptr<const CBlock>& block, const CBlockIndex* pindex)
@@ -237,10 +249,14 @@ void CReleaseSignals::BlockConnected(const std::shared_ptr<const CBlock>& block,
     {
         LOCK(m_mutex);
         m_found.erase(m_found.begin(), m_found.lower_bound(keep_from));
+        m_at = pindex;
         m_height = pindex->nHeight;
         m_read_from = ReadFrom();
         m_pending = m_connected.size();
     }
+    // The chain can come back to the tip it was told at, and not be told again: a competing branch turned out invalid,
+    // and the block of that tip was connected again. Its status is given now, before another block is read.
+    Report();
     Schedule();
 }
 
@@ -259,6 +275,7 @@ void CReleaseSignals::BlockDisconnected(const std::shared_ptr<const CBlock>&, co
     {
         LOCK(m_mutex);
         m_found.erase(pindex->nHeight);
+        m_at = pindex->pprev;
         m_height = pindex->nHeight - 1;
         m_read_from = ReadFrom();
         m_pending = m_connected.size();
@@ -277,6 +294,7 @@ void CReleaseSignals::Begin(const CBlockIndex* tip)
     {
         LOCK(m_mutex);
         m_found.clear();
+        m_at = tip;
         m_height = CursorHeight();
         m_read_from = ReadFrom();
         m_pending = 0;
@@ -312,7 +330,12 @@ std::vector<SignedReleaseSignal> CReleaseSignals::Take(const CBlock& block, int 
 bool CReleaseSignals::HasWork() const
 {
     if (!m_tip) return false;
-    return !m_connected.empty() || (CursorHeight() >= FirstOf(ReleaseSignal::WINDOW + MARGIN, m_tip->nHeight) && !m_cursor_unreadable);
+    if (!m_connected.empty()) return true;
+    if (m_cursor_unreadable || CursorHeight() < FirstOf(ReleaseSignal::WINDOW + MARGIN, m_tip->nHeight)) return false;
+    // Below the window, the blocks are kept for a step back, and the status at this tip does not wait for them: they are
+    // read once the chain has settled at the tip, after its status is given. A step back connects nothing, so such a read
+    // could come between its blocks and the notification of its tip, and hold that back.
+    return CursorHeight() >= FirstOf(ReleaseSignal::WINDOW, m_tip->nHeight) || m_tip == m_new_tip;
 }
 
 void CReleaseSignals::Schedule()
@@ -332,9 +355,14 @@ void CReleaseSignals::Work()
             break;
         }
         Step();
+        // After every step, so that a status that is complete now is given before the next read (the blocks kept below
+        // the window are still read after it), and before another notification can change it.
+        Report();
     } while (std::chrono::steady_clock::now() < start + m_slice);
     const int64_t took{std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()};
     if (took > m_longest_work) m_longest_work = took;
+    // And before the work is seen to end: whoever waits for the end finds the status given.
+    Report();
     if (more && !m_stop) {
         CallFunctionInValidationInterfaceQueue([self = shared_from_this()] { self->Work(); });
         return;
@@ -419,15 +447,40 @@ void CReleaseSignals::Check(const SignedReleaseSignal& candidate, const CBlockIn
     LogPrintf("%s (block %s at height %d)\n", candidate.signal.Text(m_network), block.GetBlockHash().ToString(), block.nHeight);
 }
 
+void CReleaseSignals::Report()
+{
+    if (!m_on_status || m_stop || !m_tip || m_tip != m_new_tip) return;
+    // A status is given at each new tip, and once more when it is complete there: anything else would be the same again.
+    // This is asked after every step, so the status itself is only made when it is new.
+    const Given now{WITH_LOCK(m_mutex, return Given(m_at, Complete()))};
+    if (now == m_given || now == m_refused) return;
+    const Status status{GetStatus()};
+    if (m_on_status(status)) {
+        m_given = {status.tip, status.complete};
+    } else {
+        m_refused = {status.tip, status.complete};
+    }
+}
+
+bool CReleaseSignals::Complete() const
+{
+    AssertLockHeld(m_mutex);
+    // m_pending: a connected block whose signals are not all checked yet.
+    return m_height >= 0 && m_read_from <= FirstOf(ReleaseSignal::WINDOW, m_height) && m_pending == 0;
+}
+
 CReleaseSignals::Status CReleaseSignals::GetStatus() const
 {
     LOCK(m_mutex);
     Status status;
+    status.tip = m_at;
     status.height = m_height;
-    if (m_height < 0 || m_read_from > FirstOf(ReleaseSignal::WINDOW, m_height)) return status;
-    if (m_pending > 0) return status; // a block in the window with signals not checked yet
+    if (!Complete()) return status;
     status.complete = true;
     status.state = EvaluateReleaseSignals(m_found, m_height);
+    for (auto it{m_found.lower_bound(FirstOf(ReleaseSignal::WINDOW, m_height))}; it != m_found.end(); ++it) {
+        for (const FoundReleaseSignal& found : it->second) status.last_sequence = std::max(status.last_sequence, found.signal.sequence);
+    }
     return status;
 }
 } // namespace node

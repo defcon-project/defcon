@@ -46,7 +46,9 @@ DIST_CONTRIB = \
            $(top_srcdir)/test/sanitizer_suppressions/ubsan \
            $(top_srcdir)/contrib/linearize/linearize-data.py \
            $(top_srcdir)/contrib/linearize/linearize-hashes.py \
-           $(top_srcdir)/contrib/devtools/dsl_perf_pct.py
+           $(top_srcdir)/contrib/devtools/dsl_perf_pct.py \
+           $(top_srcdir)/contrib/release-signal/release_signal.py \
+           $(top_srcdir)/contrib/release-signal/README.md
 
 DIST_SHARE = \
   $(top_srcdir)/share/genbuild.sh \

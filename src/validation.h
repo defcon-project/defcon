@@ -173,6 +173,10 @@ CAmount GetProofOfStakeReward();
 
 bool AbortNode(BlockValidationState& state, const std::string& strMessage, const bilingual_str& userMessage = bilingual_str{});
 
+/** Run -alertnotify with the message, in a thread of its own. The GUI is not told: the caller tells it once its warning
+ *  has changed. */
+void RunAlertNotify(const std::string& strMessage);
+
 /** Guess verification progress (as a fraction between 0.0=genesis and 1.0=current tip). */
 double GuessVerificationProgress(const ChainTxData& data, const CBlockIndex* pindex);
 

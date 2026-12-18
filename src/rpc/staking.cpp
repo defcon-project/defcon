@@ -109,6 +109,7 @@ static RPCHelpMan getstakinginfo()
     int tip_height;
     int64_t tip_time;
     double tip_difficulty;
+    std::string warnings; // read with the tip: the release warning holds at a tip, and the chain can move on while the wallets are read
     uint64_t nNetworkWeight;
     {
         LOCK(cs_main);
@@ -119,6 +120,7 @@ static RPCHelpMan getstakinginfo()
         tip_height = pindex->nHeight;
         tip_time = pindex->GetBlockTime();
         tip_difficulty = GetDifficulty(pindex);
+        warnings = GetWarnings("statusbar", pindex).original;
         nNetworkWeight = NetworkStakeWeightForRpc(GetPoSKernelPS(pindex, consensusParams));
     }
 
@@ -188,7 +190,7 @@ static RPCHelpMan getstakinginfo()
             obj2.pushKV("last_error_time", MinterLastErrorTime());
         }
 
-        obj2.pushKV("errors", GetWarnings("statusbar").original);
+        obj2.pushKV("errors", warnings);
         obj2.pushKV("pooledtx", (uint64_t)mempool.size());
         obj2.pushKV("difficulty", tip_difficulty);
         obj2.pushKV("search-interval", (int)lastCoinStakeSearchInterval);
