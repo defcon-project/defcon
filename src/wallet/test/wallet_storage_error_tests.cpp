@@ -4,6 +4,7 @@
 
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/amount.h>
 #include <core_io.h>
 #include <dbwrapper.h>
 #include <evo/deterministicmns.h>
@@ -317,6 +318,28 @@ struct RefusedConflict {
         wallet = LoadTestWallet(node);
     }
 };
+
+// The wallet's transaction S, confirmed by a block that is delivered to the wallet by hand: it spends a mature coinbase
+// into X (output 0, a quarter of it) and Y (output 1, the rest), both outputs of the wallet.
+CTransactionRef ConfirmTwoOutputs(WalletDIP3ChainSetup& setup, CWallet& wallet)
+{
+    auto& chainman = *Assert(setup.m_node.chainman);
+    const CTransactionRef& coinbase{setup.m_coinbase_txns[0]};
+    const CAmount value{coinbase->vout[0].nValue};
+    const CScript mine{GetScriptForDestination(PKHash(setup.coinbaseKey.GetPubKey()))};
+    CMutableTransaction s;
+    s.vin.emplace_back(COutPoint(coinbase->GetHash(), 0));
+    s.vout.emplace_back(value / 4, mine);
+    s.vout.emplace_back(value - value / 4, mine);
+    FillableSigningProvider keystore;
+    BOOST_REQUIRE(keystore.AddKey(setup.coinbaseKey));
+    BOOST_REQUIRE(SignSignature(keystore, *coinbase, s, 0, SIGHASH_ALL));
+    const CBlock block = setup.CreateAndProcessBlock({s}, setup.coinbaseKey);
+    SyncWithValidationInterfaceQueue();
+    BOOST_REQUIRE_EQUAL(Tip(chainman)->GetBlockHash(), block.GetHash());
+    wallet.blockConnected(block, Tip(chainman)->nHeight);
+    return MakeTransactionRef(s);
+}
 } // namespace
 
 RPCHelpMan importprunedfunds();
@@ -620,6 +643,108 @@ BOOST_AUTO_TEST_CASE(importprunedfunds_fails_until_the_transaction_is_saved)
     {
         LOCK(wallet->cs_wallet);
         BOOST_CHECK(wallet->GetWalletTx(imported) != nullptr);
+    }
+    UnloadTestWallet(std::move(wallet));
+}
+
+// A transaction taken out of the wallet (ZapSelectTx: removeprunedfunds, wipewallettxes) takes out only its own spends
+// of its inputs. Here the wallet's two unconfirmed spends B and C of its output X are conflicted by another spend Q of X
+// that a block confirmed, and both are taken out in one call, as wipewallettxes with keep_confirmed takes them out: X
+// stays spent by Q, and no spend of B or C is left. Before the change every spend of X went, Q's too, and X counted as
+// available.
+BOOST_AUTO_TEST_CASE(a_removed_transaction_leaves_the_other_spends_of_its_inputs)
+{
+    auto& chainman = *Assert(m_node.chainman);
+    auto wallet = LoadTestWallet(m_node);
+    // The notifications are delivered by hand, one block at a time.
+    SyncWithValidationInterfaceQueue();
+    wallet->m_chain_notifications_handler.reset();
+    AddKey(*wallet, coinbaseKey);
+    const CTransactionRef s = ConfirmTwoOutputs(*this, *wallet);
+    const CAmount y{s->vout[1].nValue};
+
+    CKey other;
+    other.MakeNewKey(true);
+    CKey third;
+    third.MakeNewKey(true);
+    const CTransactionRef b = MakeTransactionRef(SpendFirstOutput(s, coinbaseKey, GetScriptForDestination(PKHash(other.GetPubKey()))));
+    const CTransactionRef c = MakeTransactionRef(SpendFirstOutput(s, coinbaseKey, GetScriptForDestination(PKHash(third.GetPubKey()))));
+    const CMutableTransaction q = SpendFirstOutput(s, coinbaseKey, GetScriptForRawPubKey(other.GetPubKey()));
+    const uint256 q_hash{q.GetHash()};
+    const std::set<uint256> removed{b->GetHash(), c->GetHash()};
+    BOOST_REQUIRE_EQUAL(removed.size(), 2U);
+    BOOST_REQUIRE(!removed.count(q_hash));
+    BOOST_REQUIRE(wallet->AddToWallet(b, {}) != nullptr);
+    BOOST_REQUIRE(wallet->AddToWallet(c, {}) != nullptr);
+    const CBlock block = CreateAndProcessBlock({q}, coinbaseKey);
+    SyncWithValidationInterfaceQueue();
+    BOOST_REQUIRE_EQUAL(Tip(chainman)->GetBlockHash(), block.GetHash());
+    wallet->blockConnected(block, Tip(chainman)->nHeight);
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_REQUIRE(wallet->GetWalletTx(q_hash) != nullptr);
+        BOOST_REQUIRE(wallet->GetWalletTx(b->GetHash())->isConflicted());
+        BOOST_REQUIRE(wallet->GetWalletTx(c->GetHash())->isConflicted());
+        // X has three spends: B, C and Q
+        BOOST_REQUIRE(wallet->GetConflicts(q_hash) == (std::set<uint256>{b->GetHash(), c->GetHash(), q_hash}));
+        BOOST_REQUIRE(wallet->IsSpent(s->GetHash(), 0));
+        BOOST_REQUIRE_EQUAL(wallet->GetWalletTx(s->GetHash())->GetAvailableCredit(), y);
+
+        std::vector<uint256> in{b->GetHash(), c->GetHash()};
+        std::vector<uint256> out;
+        BOOST_CHECK(wallet->ZapSelectTx(in, out) == DBErrors::LOAD_OK);
+        BOOST_CHECK(std::set<uint256>(out.begin(), out.end()) == removed);
+        BOOST_CHECK_EQUAL(out.size(), 2U);
+        BOOST_CHECK(wallet->GetWalletTx(b->GetHash()) == nullptr);
+        BOOST_CHECK(wallet->GetWalletTx(c->GetHash()) == nullptr);
+        BOOST_CHECK(wallet->GetWalletTx(q_hash) != nullptr);
+        BOOST_CHECK_MESSAGE(wallet->IsSpent(s->GetHash(), 0), "X is not spent after B and C were taken out");
+        BOOST_CHECK_EQUAL(wallet->GetWalletTx(s->GetHash())->GetAvailableCredit(), y);
+        // Q is the only spend of X left
+        BOOST_CHECK_MESSAGE(wallet->GetConflicts(q_hash).empty(), "a spend of B or C is left in the index");
+        BOOST_CHECK(!Stored(*wallet, b->GetHash()));
+        BOOST_CHECK(!Stored(*wallet, c->GetHash()));
+        BOOST_CHECK(Stored(*wallet, q_hash));
+    }
+    // Loaded again, the wallet reads the same from its records.
+    UnloadTestWallet(std::move(wallet));
+    wallet = LoadTestWallet(m_node);
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_CHECK(wallet->GetWalletTx(b->GetHash()) == nullptr);
+        BOOST_CHECK(wallet->GetWalletTx(c->GetHash()) == nullptr);
+        BOOST_CHECK(wallet->IsSpent(s->GetHash(), 0));
+        BOOST_CHECK_EQUAL(wallet->GetWalletTx(s->GetHash())->GetAvailableCredit(), y);
+    }
+    UnloadTestWallet(std::move(wallet));
+}
+
+// A record whose transaction is not in the wallet's memory is erased from the database, and no transaction is taken out
+// of memory for it; as after any call that succeeds, the cached balances of the wallet's transactions are computed
+// again. The wallet's own call leaves such a record when the database refuses to erase one: the transaction goes out of
+// memory, its record stays on disk, and a later call that names it, as removeprunedfunds does, selects it again (here
+// the test writes one). Before the change such a call read past the end of the wallet's map.
+BOOST_AUTO_TEST_CASE(a_record_without_its_transaction_in_memory_is_erased)
+{
+    auto wallet = LoadTestWallet(m_node);
+    SyncWithValidationInterfaceQueue();
+    wallet->m_chain_notifications_handler.reset();
+    CKey other;
+    other.MakeNewKey(true);
+    const CTransactionRef t = MakeTransactionRef(SpendFirstOutput(m_coinbase_txns[0], coinbaseKey, GetScriptForDestination(PKHash(other.GetPubKey()))));
+    {
+        LOCK(wallet->cs_wallet);
+        const size_t txs{wallet->mapWallet.size()};
+        BOOST_REQUIRE(WalletBatch(wallet->GetDatabase()).WriteTx(CWalletTx(wallet.get(), t)));
+        BOOST_REQUIRE(Stored(*wallet, t->GetHash()));
+        BOOST_REQUIRE(wallet->GetWalletTx(t->GetHash()) == nullptr);
+
+        std::vector<uint256> in{t->GetHash()};
+        std::vector<uint256> out;
+        BOOST_CHECK(wallet->ZapSelectTx(in, out) == DBErrors::LOAD_OK);
+        BOOST_CHECK(out == std::vector<uint256>{t->GetHash()});
+        BOOST_CHECK(!Stored(*wallet, t->GetHash()));
+        BOOST_CHECK_EQUAL(wallet->mapWallet.size(), txs);
     }
     UnloadTestWallet(std::move(wallet));
 }

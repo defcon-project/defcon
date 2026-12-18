@@ -4724,11 +4724,31 @@ DBErrors CWallet::ZapSelectTx(std::vector<uint256>& vHashIn, std::vector<uint256
     WalletLogPrintf("ZapSelectTx started for %d transactions...\n", vHashIn.size());
 
     DBErrors nZapSelectTxRet = WalletBatch(GetDatabase()).ZapSelectTx(vHashIn, vHashOut);
+    // The transactions of vHashOut that are in memory, whose spends go with them.
+    std::set<uint256> removed;
+    for (const uint256& hash : vHashOut) {
+        if (mapWallet.count(hash)) removed.insert(hash);
+    }
+    // The spent outputs whose spends are looked at already: each once.
+    std::set<COutPoint> inputs_done;
     for (const uint256& hash : vHashOut) {
         const auto& it = mapWallet.find(hash);
+        // A record whose transaction is not in memory has nothing to take out of memory.
+        if (it == mapWallet.end()) continue;
         wtxOrdered.erase(it->second.m_it_wtxOrdered);
-        for (const auto& txin : it->second.tx->vin)
-            mapTxSpends.erase(txin.prevout);
+        // Only the spends of the removed transactions: another transaction that spends the same output, such as one
+        // that a block confirmed in its place, still spends it.
+        for (const auto& txin : it->second.tx->vin) {
+            if (!inputs_done.insert(txin.prevout).second) continue;
+            auto range = mapTxSpends.equal_range(txin.prevout);
+            while (range.first != range.second) {
+                if (removed.count(range.first->second)) {
+                    range.first = mapTxSpends.erase(range.first);
+                } else {
+                    ++range.first;
+                }
+            }
+        }
         mapWallet.erase(it);
         m_coinstakes_to_check.erase(hash);
         m_unsaved_txs.erase(hash);
