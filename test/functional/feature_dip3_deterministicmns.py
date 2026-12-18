@@ -231,7 +231,11 @@ class DIP3Test(BitcoinTestFramework):
         # change voting address and see if changes are reflected in `masternode status` rpc output
         mn = mns[0]
         node = self.nodes[0]
-        old_dmnState = mn.node.masternode("status")["dmnState"]
+        # the masternode runs: its state and status, as `masternode status` derives them
+        status = mn.node.masternode("status")
+        assert_equal(status["state"], "READY")
+        assert_equal(status["status"], "Ready")
+        old_dmnState = status["dmnState"]
         old_voting_address = old_dmnState["votingAddress"]
         new_voting_address = node.getnewaddress()
         assert old_voting_address != new_voting_address

@@ -62,9 +62,9 @@ CActiveMasternodeManager::CActiveMasternodeManager(const CBLSSecretKey& sk, CCon
             m_info.blsPubKeyOperator.ToString(/*specificLegacyScheme=*/ false));
 }
 
-std::string CActiveMasternodeManager::GetStateString() const
+std::string CActiveMasternodeManager::StateString(MasternodeState state)
 {
-    switch (WITH_READ_LOCK(cs, return m_state)) {
+    switch (state) {
     case MasternodeState::WAITING_FOR_PROTX:
         return "WAITING_FOR_PROTX";
     case MasternodeState::POSE_BANNED:
@@ -84,10 +84,9 @@ std::string CActiveMasternodeManager::GetStateString() const
     }
 }
 
-std::string CActiveMasternodeManager::GetStatus() const
+std::string CActiveMasternodeManager::StatusString(MasternodeState state, const std::string& error)
 {
-    READ_LOCK(cs);
-    switch (m_state) {
+    switch (state) {
     case MasternodeState::WAITING_FOR_PROTX:
         return "Waiting for ProTx to appear on-chain";
     case MasternodeState::POSE_BANNED:
@@ -101,10 +100,51 @@ std::string CActiveMasternodeManager::GetStatus() const
     case MasternodeState::READY:
         return "Ready";
     case MasternodeState::SOME_ERROR:
-        return "Error. " + m_error;
+        return "Error. " + error;
     default:
         return "Unknown";
     }
+}
+
+std::string CActiveMasternodeManager::GetStateString() const
+{
+    return StateString(WITH_READ_LOCK(cs, return m_state));
+}
+
+std::string CActiveMasternodeManager::GetStatus() const
+{
+    READ_LOCK(cs);
+    return StatusString(m_state, m_error);
+}
+
+CActiveMasternodeManager::StatusSnapshot CActiveMasternodeManager::GetStatusSnapshot() const
+{
+    // One read lock: GetPubKey() takes it as well, and it is not recursive.
+    READ_LOCK(cs);
+    return {m_state, m_error, m_info.blsPubKeyOperator};
+}
+
+MasternodeStatusText DeriveMasternodeStatus(const CActiveMasternodeManager::StatusSnapshot& snapshot,
+                                           const CDeterministicMNList& tip_list, const uint256& tip_hash)
+{
+    using MasternodeState = CActiveMasternodeManager::MasternodeState;
+    // A block hash names one list, so the list is that of the tip that was read after the snapshot. The key is looked
+    // for in the index of the list's unique properties, under both schemes, without unpacking the members' keys.
+    if (snapshot.state == MasternodeState::POSE_BANNED && !tip_hash.IsNull() && tip_list.GetBlockHash() == tip_hash &&
+        !tip_list.HasOperatorKeyUnderAnyScheme(snapshot.pubkey, /*self=*/uint256{})) {
+        return {"REMOVED", "No masternode on the list has this operator key: it was removed, or its operator key was changed or revoked"};
+    }
+    return {CActiveMasternodeManager::StateString(snapshot.state),
+            CActiveMasternodeManager::StatusString(snapshot.state, snapshot.error)};
+}
+
+MasternodeStatusText MasternodeStatusAtTip(
+    const CDeterministicMNList& tip_list, const std::function<CActiveMasternodeManager::StatusSnapshot()>& read_snapshot,
+    const std::function<uint256()>& read_tip_hash)
+{
+    const CActiveMasternodeManager::StatusSnapshot snapshot{read_snapshot()};
+    const uint256 tip_hash{read_tip_hash()};
+    return DeriveMasternodeStatus(snapshot, tip_list, tip_hash);
 }
 
 void CActiveMasternodeManager::InitInternal(const CBlockIndex* pindex)

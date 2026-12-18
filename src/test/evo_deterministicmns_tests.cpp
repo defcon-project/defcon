@@ -33,6 +33,7 @@
 #include <evo/deterministicmns.h>
 #include <evo/evodb.h>
 #include <governance/classes.h>
+#include <masternode/node.h>
 #include <masternode/payments.h>
 #include <evo/simplifiedmns.h>
 #include <llmq/context.h>
@@ -2097,6 +2098,111 @@ void FuncTestMempoolReorgRevalidatesProviderTxs(TestChainSetup& setup, bool lega
     BOOST_CHECK_EQUAL(bls::bls_legacy_scheme.load(), legacy);
 }
 
+// The daemons of a masternode whose operator key is changed twice, then revoked, on a chain on which DIP3 is enforced
+// (the daemon's Init reads the lists there, and finds the local address): the state machine keeps POSE_BANNED once no
+// masternode has the daemon's key, as before, for a key that was changed and for one that was revoked; `masternode
+// status` shows it as removed from the tip's list (masternode/node.h). The snapshot of a daemon in error carries that
+// error's text, and taking a snapshot changes nothing.
+void FuncRemovedMasternodeStatus(TestChainSetup& setup)
+{
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& dmnman = *Assert(setup.m_node.dmnman);
+    const auto mine = [&](const std::vector<CMutableTransaction>& txns) {
+        const int height{chainman.ActiveChain().Height()};
+        auto block = std::make_shared<CBlock>(setup.CreateBlock(txns, setup.coinbaseKey, chainman.ActiveChainstate()));
+        BOOST_REQUIRE(chainman.ProcessNewBlock(Params(), block, true, nullptr));
+        BOOST_REQUIRE_EQUAL(chainman.ActiveChain().Height(), height + 1);
+        dmnman.UpdatedBlockTip(chainman.ActiveChain().Tip());
+        return chainman.ActiveChain().Tip();
+    };
+    const auto unchanged = [](const CActiveMasternodeManager& daemon) {
+        return std::make_tuple(daemon.GetStateString(), daemon.GetStatus(), daemon.GetProTxHash(), daemon.GetOutPoint(), daemon.GetService());
+    };
+    const std::string removed_status{"No masternode on the list has this operator key: it was removed, or its operator key was changed or revoked"};
+
+    const CBlockIndex* tip{mine({})};
+    BOOST_REQUIRE(DeploymentDIP0003Enforced(tip->nHeight, Params().GetConsensus()));
+
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    CKey owner_key;
+    CBLSSecretKey operator_key;
+    const CScript payout{GenerateRandomAddress()};
+    const auto tx_reg = CreateProRegTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, 1, payout, setup.coinbaseKey, owner_key, operator_key);
+    const uint256 protx{tx_reg.GetHash()};
+    tip = mine({tx_reg});
+    BOOST_REQUIRE(dmnman.GetListAtChainTip().IsMNValid(protx));
+
+    // An error of the daemon: it does not run at the masternode's registered address
+    {
+        CActiveMasternodeManager daemon(operator_key, *Assert(setup.m_node.connman), setup.m_node.dmnman);
+        daemon.Init(tip);
+        const auto before{unchanged(daemon)};
+        const auto snapshot{daemon.GetStatusSnapshot()};
+        BOOST_CHECK(snapshot.state == CActiveMasternodeManager::MasternodeState::SOME_ERROR);
+        BOOST_CHECK_EQUAL(snapshot.error, "Local address does not match the address from ProTx");
+        BOOST_CHECK(snapshot.pubkey == operator_key.GetPublicKey());
+        const MasternodeStatusText shown{DeriveMasternodeStatus(snapshot, dmnman.GetListAtChainTip(), tip->GetBlockHash())};
+        BOOST_CHECK_EQUAL(shown.state, "ERROR");
+        BOOST_CHECK_EQUAL(shown.status, "Error. Local address does not match the address from ProTx");
+        BOOST_CHECK_EQUAL(shown.status, daemon.GetStatus());
+        BOOST_CHECK(unchanged(daemon) == before);
+    }
+
+    // The owner gives the masternode another operator key: the masternode is banned, with that key. The daemon of the
+    // new key is POSE_BANNED, and is shown so.
+    CBLSSecretKey new_operator_key;
+    new_operator_key.MakeNewKey();
+    const auto tx_upreg = CreateProUpRegTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, protx, owner_key, new_operator_key.GetPublicKey(), owner_key.GetPubKey().GetID(), payout, setup.coinbaseKey);
+    tip = mine({tx_upreg});
+    const CDeterministicMNList banned_list{dmnman.GetListAtChainTip()};
+    BOOST_REQUIRE(banned_list.IsMNPoSeBanned(protx));
+    CActiveMasternodeManager daemon(new_operator_key, *Assert(setup.m_node.connman), setup.m_node.dmnman);
+    daemon.Init(tip);
+    BOOST_REQUIRE_EQUAL(daemon.GetStateString(), "POSE_BANNED");
+    MasternodeStatusText shown{DeriveMasternodeStatus(daemon.GetStatusSnapshot(), banned_list, tip->GetBlockHash())};
+    BOOST_CHECK_EQUAL(shown.state, "POSE_BANNED");
+    BOOST_CHECK_EQUAL(shown.status, "Masternode was PoSe banned");
+
+    // The owner gives the masternode a third operator key while it is banned: the daemon of the key before keeps
+    // POSE_BANNED, and is shown as removed from the tip's list.
+    CBLSSecretKey third_operator_key;
+    third_operator_key.MakeNewKey();
+    const auto tx_upreg_third = CreateProUpRegTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, protx, owner_key, third_operator_key.GetPublicKey(), owner_key.GetPubKey().GetID(), payout, setup.coinbaseKey);
+    tip = mine({tx_upreg_third});
+    daemon.UpdatedBlockTip(tip, tip->pprev, /*fInitialDownload=*/false);
+    BOOST_CHECK_EQUAL(daemon.GetStateString(), "POSE_BANNED");
+    BOOST_CHECK_EQUAL(daemon.GetStatus(), "Masternode was PoSe banned");
+    const CDeterministicMNList third_list{dmnman.GetListAtChainTip()};
+    BOOST_REQUIRE(third_list.GetBlockHash() == tip->GetBlockHash());
+    BOOST_REQUIRE(third_list.IsMNPoSeBanned(protx));
+    BOOST_REQUIRE(!third_list.HasOperatorKeyUnderAnyScheme(new_operator_key.GetPublicKey(), uint256{}));
+    shown = DeriveMasternodeStatus(daemon.GetStatusSnapshot(), third_list, tip->GetBlockHash());
+    BOOST_CHECK_EQUAL(shown.state, "REMOVED");
+    BOOST_CHECK_EQUAL(shown.status, removed_status);
+
+    // The operator revokes the third key: no masternode has it. Its daemon keeps POSE_BANNED; shown from the tip's list
+    // it is REMOVED, and from the list before, which is not the tip's, as before.
+    CActiveMasternodeManager third_daemon(third_operator_key, *Assert(setup.m_node.connman), setup.m_node.dmnman);
+    third_daemon.Init(tip);
+    BOOST_REQUIRE_EQUAL(third_daemon.GetStateString(), "POSE_BANNED");
+    const auto tx_uprev = CreateProUpRevTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, protx, third_operator_key, setup.coinbaseKey);
+    tip = mine({tx_uprev});
+    third_daemon.UpdatedBlockTip(tip, tip->pprev, /*fInitialDownload=*/false);
+    BOOST_CHECK_EQUAL(third_daemon.GetStateString(), "POSE_BANNED");
+    BOOST_CHECK_EQUAL(third_daemon.GetStatus(), "Masternode was PoSe banned");
+    const auto before{unchanged(third_daemon)};
+    const CDeterministicMNList tip_list{dmnman.GetListAtChainTip()};
+    BOOST_REQUIRE(tip_list.GetBlockHash() == tip->GetBlockHash());
+    BOOST_REQUIRE(!tip_list.HasOperatorKeyUnderAnyScheme(third_operator_key.GetPublicKey(), uint256{}));
+    shown = DeriveMasternodeStatus(third_daemon.GetStatusSnapshot(), tip_list, tip->GetBlockHash());
+    BOOST_CHECK_EQUAL(shown.state, "REMOVED");
+    BOOST_CHECK_EQUAL(shown.status, removed_status);
+    shown = DeriveMasternodeStatus(third_daemon.GetStatusSnapshot(), third_list, tip->GetBlockHash());
+    BOOST_CHECK_EQUAL(shown.state, "POSE_BANNED");
+    BOOST_CHECK_EQUAL(shown.status, "Masternode was PoSe banned");
+    BOOST_CHECK(unchanged(third_daemon) == before);
+}
+
 BOOST_AUTO_TEST_SUITE(evo_dip3_activation_tests)
 
 struct TestChainDIP3BeforeActivationSetup : public TestChainSetup {
@@ -2210,6 +2316,13 @@ BOOST_AUTO_TEST_CASE(dip3_protx_basic)
 {
     TestChainV19Setup setup;
     FuncDIP3Protx(setup);
+}
+
+BOOST_AUTO_TEST_CASE(removed_masternode_status)
+{
+    // The next block is at 500, where DIP3 is enforced
+    TestChainV19Setup setup;
+    FuncRemovedMasternodeStatus(setup);
 }
 
 BOOST_AUTO_TEST_CASE(v231_unresolved_payee_coinbase_bound_legacy)

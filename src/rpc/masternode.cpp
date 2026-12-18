@@ -212,11 +212,16 @@ static RPCHelpMan masternode_status()
         throw JSONRPCError(RPC_INTERNAL_ERROR, "This node does not run an active masternode.");
     }
 
+    const ChainstateManager& chainman = EnsureChainman(node);
+
     UniValue mnObj(UniValue::VOBJ);
     // keep compatibility with legacy status for now (TODO: get deprecated/removed later)
     mnObj.pushKV("outpoint", node.mn_activeman->GetOutPoint().ToStringShort());
     mnObj.pushKV("service", node.mn_activeman->GetService().ToStringAddrPort());
-    auto dmn = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip().GetMN(node.mn_activeman->GetProTxHash());
+    // The list first, then the daemon's state, then the active tip: what is derived from the list is said of the tip
+    // only when the list is the tip's (DeriveMasternodeStatus).
+    const CDeterministicMNList tip_list{CHECK_NONFATAL(node.dmnman)->GetListAtChainTip()};
+    auto dmn = tip_list.GetMN(node.mn_activeman->GetProTxHash());
     if (dmn) {
         mnObj.pushKV("proTxHash", dmn->proTxHash.ToString());
         mnObj.pushKV("type", std::string(GetMnType(dmn->nType).description));
@@ -224,8 +229,15 @@ static RPCHelpMan masternode_status()
         mnObj.pushKV("collateralIndex", (int)dmn->collateralOutpoint.n);
         mnObj.pushKV("dmnState", dmn->pdmnState->ToJson(dmn->nType));
     }
-    mnObj.pushKV("state", node.mn_activeman->GetStateString());
-    mnObj.pushKV("status", node.mn_activeman->GetStatus());
+    const MasternodeStatusText shown{MasternodeStatusAtTip(
+        tip_list, [&] { return node.mn_activeman->GetStatusSnapshot(); },
+        [&] {
+            LOCK(cs_main);
+            const CBlockIndex* tip{chainman.ActiveChain().Tip()};
+            return tip ? tip->GetBlockHash() : uint256{};
+        })};
+    mnObj.pushKV("state", shown.state);
+    mnObj.pushKV("status", shown.status);
 
     return mnObj;
 },
