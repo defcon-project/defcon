@@ -56,7 +56,7 @@ static RPCHelpMan getstakinginfo()
                             {RPCResult::Type::STR_AMOUNT, "stake_target", "Base size used by the staking layout policy. With consolidation enabled see stake_compact_target and stake_split_threshold. Derived from netstakeweight unless -staketarget is set"},
                             {RPCResult::Type::BOOL, "stake_target_configured", "Whether stake_target comes from -staketarget rather than from the network"},
                             {RPCResult::Type::BOOL, "stake_combine", "Whether continuous stake consolidation is enabled (-stakecombine)"},
-                            {RPCResult::Type::STR, "stake_combine_scope", "wallet links own addresses on chain; key stays within the winning key"},
+                            {RPCResult::Type::STR, "stake_combine_scope", "key (the default) stays within the winning key; wallet links own addresses on chain"},
                             {RPCResult::Type::STR_AMOUNT, "stake_compact_target", "Target piece size when consolidation is enabled"},
                             {RPCResult::Type::STR_AMOUNT, "stake_split_threshold", "Splitting boundary when consolidation is enabled; collateral avoidance and stake limits take precedence"},
                             {RPCResult::Type::NUM, "stake_combine_rest_budget_bps", "Optional consolidation pauses when the wallet resting-value budget is exhausted; 100 basis points is one percent"},

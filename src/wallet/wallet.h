@@ -98,9 +98,13 @@ static const unsigned int DEFAULT_TX_CONFIRM_TARGET = 6;
 static const bool DEFAULT_WALLETBROADCAST = true;
 static const bool DEFAULT_DISABLE_WALLET = false;
 //! -stakecombine default: a winning coinstake also spends small outputs of the
-//! wallet, from any of its keys (only the winning key's with
-//! -stakecombinescope=key), never a CoinJoin denomination or collateral amount
+//! wallet, the winning key's (any of its keys' with -stakecombinescope=wallet),
+//! never a CoinJoin denomination or collateral amount
 static const bool DEFAULT_STAKE_COMBINE = true;
+//! -stakecombinescope default. wallet, the default up to v23.1.1, also takes the
+//! other keys' outputs: it links their addresses on chain, and it can spend a
+//! coin kept at its own address to pay a masternode transaction's fee.
+static const char* const DEFAULT_STAKE_COMBINE_SCOPE = "key";
 
 //! combineoutputs lays a batch out in `pieces` equal outputs with the fee taken
 //! out of them, then looks at the result. What it tries next:
@@ -1332,10 +1336,10 @@ public:
     //! The size a coinstake lays its credit out in (-staketarget). Zero lets
     //! the wallet derive it from the network's stake weight: StakeTargetSize.
     CAmount m_stake_target{0};
-    //! -stakecombinescope: true (wallet, the default) combines outputs of any of
-    //! this wallet's keys, which links their addresses; false (key) only the
-    //! winning key's.
-    bool m_stake_combine_wallet{true};
+    //! -stakecombinescope: true (wallet) combines outputs of any of this
+    //! wallet's keys, which links their addresses; false (key, the default)
+    //! only the winning key's.
+    bool m_stake_combine_wallet{false};
     //! Whether a winning coinstake also spends small outputs of this wallet
     //! (-stakecombine); never a CoinJoin denomination or collateral amount.
     bool m_stake_combine{DEFAULT_STAKE_COMBINE};

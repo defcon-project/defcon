@@ -584,9 +584,9 @@ const SigningProvider* GetStakingSigningProvider(const CWallet& wallet, const CS
  * outputs take: pay-to-pubkey, which every coinstake writes, or the
  * pay-to-pubkey-hash address it was funded at.
  *
- * Only -stakecombinescope=key uses this, to keep combining within the winning
- * key: outputs of one key are already tied together by the key itself. The
- * default scope, wallet, combines outputs of all the wallet's keys and so ties
+ * Only -stakecombinescope=key, the default, uses this, to keep combining within
+ * the winning key: outputs of one key are already tied together by the key
+ * itself. The wallet scope combines outputs of all the wallet's keys and so ties
  * their addresses together on the chain. Neither scope combines a CoinJoin
  * denomination or collateral amount (PlanCombine).
  */
