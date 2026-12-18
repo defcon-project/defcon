@@ -15,6 +15,13 @@ coin of exactly a CoinJoin denomination amount does not stake at all) takes no
 additional input. Additional inputs are selected after the kernel is found and
 do not increase its winning weight.
 
+`setstakingexclusion "address" true` keeps an address of the wallet out of
+staking in both scopes: its outputs, pay-to-pubkey-hash and pay-to-pubkey alike,
+are never a kernel and never combined, and they stay spendable, for example for
+a masternode transaction's fee. It applies from the next selection after the call
+returns; a stake already built by then is not undone. `liststakingexclusions`
+lists such addresses.
+
 The wallet evaluates inputs and new outputs together, including the reward.
 Optional inputs must reduce the UTXO count and improve on the kernel-only layout.
 There is no wallet UTXO-count activation threshold or guaranteed maximum count.
@@ -79,8 +86,8 @@ output amounts must also satisfy the staking limits.
 Each send request with at least two candidates creates one new address labelled
 `combined`; all its batches use that address. Previews create no address. Combining different
 addresses links them on-chain. Locked outputs, masternode collateral amounts,
-CoinJoin denominations and collateral amounts, and unsupported scripts are
-excluded. Each batch pays its own fee, and a lone last input is left untouched.
+CoinJoin denominations and collateral amounts, outputs at an address excluded
+with `setstakingexclusion`, and unsupported scripts are excluded. Each batch pays its own fee, and a lone last input is left untouched.
 A requested batch may be too large even when its input count is within the
 accepted range.
 

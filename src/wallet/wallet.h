@@ -105,6 +105,9 @@ static const bool DEFAULT_STAKE_COMBINE = true;
 //! other keys' outputs: it links their addresses on chain, and it can spend a
 //! coin kept at its own address to pay a masternode transaction's fee.
 static const char* const DEFAULT_STAKE_COMBINE_SCOPE = "key";
+//! The destdata key that keeps an address out of staking (setstakingexclusion).
+//! Versions without it load the record and ignore it.
+static const char* const DESTDATA_STAKING_EXCLUDED = "stakingexcluded";
 
 //! combineoutputs lays a batch out in `pieces` equal outputs with the fee taken
 //! out of them, then looks at the result. What it tries next:
@@ -998,6 +1001,9 @@ private:
     // ScriptPubKeyMan::GetID. In many cases it will be the hash of an internal structure
     std::map<uint256, std::unique_ptr<ScriptPubKeyMan>> m_spk_managers;
 
+    //! Addresses whose outputs never stake (setstakingexclusion), read from destdata with the wallet.
+    std::set<CTxDestination> m_staking_excluded GUARDED_BY(cs_wallet);
+
     bool CreateTransactionInternal(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out,  bool sign, int nExtraPayloadSize);
 
     /**
@@ -1474,6 +1480,13 @@ public:
 
     bool IsAddressUsed(const CTxDestination& dest) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool SetAddressUsed(WalletBatch& batch, const CTxDestination& dest, bool used) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+
+    //! Whether `script` pays an address kept out of staking. A pay-to-pubkey output and the
+    //! pay-to-pubkey-hash address of its key are one address here (ExtractDestination).
+    bool IsStakingExcluded(const CScript& script) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    //! Keeps `dest` out of staking, or lets it stake again, and stores that in the wallet.
+    bool SetStakingExcluded(const CTxDestination& dest, bool excluded) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    std::set<CTxDestination> GetStakingExclusions() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     std::vector<std::string> GetAddressReceiveRequests() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool SetAddressReceiveRequest(WalletBatch& batch, const CTxDestination& dest, const std::string& id, const std::string& value) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);

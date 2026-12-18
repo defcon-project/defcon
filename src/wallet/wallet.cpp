@@ -4814,19 +4814,25 @@ bool CWallet::DelAddressBook(const CTxDestination& address)
     {
         LOCK(cs_wallet);
         // If we want to delete receiving addresses, we need to take care that DestData "used" (and possibly newer DestData) gets preserved (and the "deleted" address transformed into a change entry instead of actually being deleted)
-        // NOTE: This isn't a problem for sending addresses because they never have any DestData yet!
+        // NOTE: Besides a staking exclusion, which is kept below, a sending address has no DestData yet.
         // When adding new DestData, it should be considered here whether to retain or delete it (or move it?).
         if (IsMine(address)) {
             WalletLogPrintf("%s called with IsMine address, NOT SUPPORTED. Please report this bug! %s\n", __func__, PACKAGE_BUGREPORT);
             return false;
         }
-        // Delete destdata tuples associated with address
+        // Delete destdata tuples associated with address, except a staking exclusion: it is not the label's
+        // (setstakingexclusion), and an address with a pay-to-pubkey output that only a pk() descriptor holds is not
+        // IsMine, so its entry can be deleted here. Its record stays on disk, as the exclusion stays in memory.
         std::string strAddress = EncodeDestination(address);
+        std::optional<std::string> exclusion;
         for (const std::pair<const std::string, std::string> &item : m_address_book[address].destdata)
         {
+            if (item.first == DESTDATA_STAKING_EXCLUDED) { exclusion = item.second; continue; }
             batch.EraseDestData(strAddress, item.first);
         }
         m_address_book.erase(address);
+        // The entry that holds the exclusion stays too, without a name, as the next load makes it from the record.
+        if (exclusion) m_address_book[address].destdata[DESTDATA_STAKING_EXCLUDED] = *exclusion;
         is_mine = IsMine(address) != ISMINE_NO;
     }
 
@@ -5349,6 +5355,40 @@ bool CWallet::SetAddressUsed(WalletBatch& batch, const CTxDestination& dest, boo
 void CWallet::LoadDestData(const CTxDestination &dest, const std::string &key, const std::string &value)
 {
     m_address_book[dest].destdata.insert(std::make_pair(key, value));
+    if (key == DESTDATA_STAKING_EXCLUDED && IsValidDestination(dest)) m_staking_excluded.insert(dest);
+}
+
+bool CWallet::IsStakingExcluded(const CScript& script) const
+{
+    AssertLockHeld(cs_wallet);
+    if (m_staking_excluded.empty()) return false;
+    CTxDestination dest;
+    return ExtractDestination(script, dest) && m_staking_excluded.count(dest) > 0;
+}
+
+bool CWallet::SetStakingExcluded(const CTxDestination& dest, bool excluded)
+{
+    AssertLockHeld(cs_wallet);
+    if (!IsValidDestination(dest)) return false;
+    if ((m_staking_excluded.count(dest) > 0) == excluded) return true;
+    const std::string key{DESTDATA_STAKING_EXCLUDED};
+    WalletBatch batch(GetDatabase());
+    if (excluded) {
+        if (!batch.WriteDestData(EncodeDestination(dest), key, "1")) return false;
+        m_address_book[dest].destdata[key] = "1";
+        m_staking_excluded.insert(dest);
+    } else {
+        if (!batch.EraseDestData(EncodeDestination(dest), key)) return false;
+        if (auto* data = util::FindKey(m_address_book, dest)) data->destdata.erase(key);
+        m_staking_excluded.erase(dest);
+    }
+    return true;
+}
+
+std::set<CTxDestination> CWallet::GetStakingExclusions() const
+{
+    AssertLockHeld(cs_wallet);
+    return m_staking_excluded;
 }
 
 bool CWallet::IsAddressUsed(const CTxDestination& dest) const
