@@ -3184,8 +3184,10 @@ static RPCHelpMan upgradetohd()
 {
     return RPCHelpMan{"upgradetohd",
         "\nUpgrades non-HD wallets to HD.\n"
-        "\nIf your wallet is encrypted, the wallet passphrase must be supplied. Supplying an incorrect"
-        "\npassphrase may result in your wallet getting locked.\n"
+        "\nIf your wallet is encrypted, the wallet passphrase must be supplied. The wallet keeps the unlock"
+        "\nmode it had (locked, unlocked for mixing and staking only, or fully unlocked), also after an"
+        "\nincorrect passphrase. If restoring the previous mode fails, the wallet stays locked. If your wallet is not"
+        "\nencrypted, supplying a passphrase encrypts it, and it is then locked.\n"
         "\nWarning: You will need to make a new backup of your wallet after setting the HD wallet mnemonic.\n",
         {
             {"mnemonic", RPCArg::Type::STR, RPCArg::Default{""}, "Mnemonic as defined in BIP39 to use for the new HD wallet. Use an empty string \"\" to generate a new random mnemonic."},
