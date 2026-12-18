@@ -1,4 +1,5 @@
 QT_TS = \
+  qt/locale/dash_ar.ts \
   qt/locale/dash_bg.ts \
   qt/locale/dash_de.ts \
   qt/locale/dash_en.ts \
@@ -16,6 +17,7 @@ QT_TS = \
   qt/locale/dash_ro.ts \
   qt/locale/dash_ru.ts \
   qt/locale/dash_sk.ts \
+  qt/locale/dash_th.ts \
   qt/locale/dash_tr.ts \
   qt/locale/dash_uk.ts \
   qt/locale/dash_vi.ts \
