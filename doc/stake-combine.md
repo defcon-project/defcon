@@ -20,7 +20,9 @@ staking in both scopes: its outputs, pay-to-pubkey-hash and pay-to-pubkey alike,
 are never a kernel and never combined, and they stay spendable, for example for
 a masternode transaction's fee. It applies from the next selection after the call
 returns; a stake already built by then is not undone. `liststakingexclusions`
-lists such addresses.
+lists such addresses, and `getstakinginfo` reports, as `excluded.staking_exclusion`,
+the value of their outputs that the wallet can spend now (not an output locked
+with `lockunspent`, nor immature value, which stays under `immature`).
 
 The wallet evaluates inputs and new outputs together, including the reward.
 Optional inputs must reduce the UTXO count and improve on the kernel-only layout.

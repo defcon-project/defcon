@@ -128,6 +128,9 @@ struct StakeSkipReport
     CAmount coinjoin{0};
     CAmount too_young{0};
     CAmount too_old{0};
+    //! Held at an address the user keeps out of staking (setstakingexclusion).
+    //! Counted before the rules above and never as a permanent exclusion.
+    CAmount staking_exclusion{0};
 
     void Add(StakeEligibility why, CAmount value);
     CAmount Total() const;

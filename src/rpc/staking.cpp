@@ -62,7 +62,7 @@ static RPCHelpMan getstakinginfo()
                             {RPCResult::Type::NUM, "stake_combine_rest_budget_bps", "Optional consolidation pauses when the wallet resting-value budget is exhausted; 100 basis points is one percent"},
                             {RPCResult::Type::STR_AMOUNT, "stake_combine_rest_allowance", "What is left of that budget now: the stakeable value optional consolidation may still set resting, after the value already resting (immature and too_young). A win first takes its own coin off this and rests at most stake_target more; 0 means only outputs under the minimum stakeable amount are still combined"},
                             {RPCResult::Type::NUM, "stake_outputs", "Spendable outputs, including outputs that are not eligible to stake; this is not a count of combined outputs"},
-                            {RPCResult::Type::OBJ, "excluded", /*optional=*/true, "Coins the staking rules keep out, by reason. Absent when none are.",
+                            {RPCResult::Type::OBJ, "excluded", /*optional=*/true, "Coins kept out of staking, by reason: a staking rule, or an exclusion the user set. Absent when none are.",
                             {
                                 {RPCResult::Type::STR_AMOUNT, "immature", /*optional=*/true, "Rewards not yet deep enough to spend"},
                                 {RPCResult::Type::STR_AMOUNT, "bls", /*optional=*/true, "Held at a BLS address, which cannot stake"},
@@ -72,6 +72,7 @@ static RPCHelpMan getstakinginfo()
                                 {RPCResult::Type::STR_AMOUNT, "coinjoin", /*optional=*/true, "Exactly a CoinJoin denomination amount (one of the eight), which does not stake"},
                                 {RPCResult::Type::STR_AMOUNT, "too_young", /*optional=*/true, "Not yet old enough to stake"},
                                 {RPCResult::Type::STR_AMOUNT, "too_old", /*optional=*/true, "Older than the stake age limit"},
+                                {RPCResult::Type::STR_AMOUNT, "staking_exclusion", /*optional=*/true, "Available to spend at an address excluded with setstakingexclusion, counted here instead of under any reason above. Never part of the warning about value the staking rules will not release"},
                             }},
                         }},
                     }
@@ -216,8 +217,8 @@ static RPCHelpMan getstakinginfo()
         obj2.pushKV("stake_outputs", info.spendable_outputs);
 
         // A full balance next to a weight of zero used to have no explanation
-        // anywhere. Report what the rules held back, and only what they held
-        // back, so an empty field means there is nothing to explain.
+        // anywhere. Report what the rules or the user's exclusion held back,
+        // and only that, so an empty field means there is nothing to explain.
         // The tip's time and the height after it, matching the weight above:
         // age is measured against a candidate block, and the tip's timestamp is
         // the closest one the node can state rather than guess.
@@ -232,6 +233,7 @@ static RPCHelpMan getstakinginfo()
             if (skipped.coinjoin > 0)   excluded.pushKV("coinjoin", ValueFromAmount(skipped.coinjoin));
             if (skipped.too_young > 0)  excluded.pushKV("too_young", ValueFromAmount(skipped.too_young));
             if (skipped.too_old > 0)    excluded.pushKV("too_old", ValueFromAmount(skipped.too_old));
+            if (skipped.staking_exclusion > 0) excluded.pushKV("staking_exclusion", ValueFromAmount(skipped.staking_exclusion));
             obj2.pushKV("excluded", excluded);
         }
 
