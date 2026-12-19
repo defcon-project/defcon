@@ -378,7 +378,10 @@ IndexSummary BaseIndex::GetSummary() const
     IndexSummary summary{};
     summary.name = GetName();
     summary.synced = m_synced;
-    summary.best_block_height = m_best_block_index ? m_best_block_index.load()->nHeight : 0;
+    if (const CBlockIndex* best{m_best_block_index.load()}; best != nullptr) {
+        summary.best_block_height = best->nHeight;
+        summary.best_block_hash = best->GetBlockHash();
+    }
     return summary;
 }
 

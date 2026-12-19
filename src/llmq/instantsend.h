@@ -270,13 +270,39 @@ private:
     std::thread workThread;
     CThreadInterrupt workInterrupt;
 
+    /** When a signing record (the request id of an input, a lock being created) was written last, and when its
+     *  transaction was last seen leaving the mempool after that (zero: not seen). A record lives while its transaction
+     *  is in the mempool, and for SIGNING_RECORD_GRACE after it was seen to leave (ExpireSigningRecords). The record of
+     *  a lock being created also lives while the quorum the node asked to sign it is active: the signing manager takes
+     *  the shares and the signatures of an active quorum only, so the signature of that lock finds its record whenever
+     *  it comes, as it always did. Beyond that the records are a shortcut to the lock, not a condition of it: a lock
+     *  whose signature comes where no record of it is left (a restart, another quorum's signature) is built once the
+     *  node has the transaction (HandleLateLockRecoveredSig, TrySignInstantSendLock). */
+    struct SigningTimes {
+        std::chrono::seconds written{0};
+        std::chrono::seconds left{0};
+        bool operator==(const SigningTimes& other) const { return written == other.written && left == other.left; }
+    };
+    struct InputRequest {
+        uint256 txid; //!< the transaction that wrote the record last: transactions that spend the same output share it
+        SigningTimes times;
+        bool operator==(const InputRequest& other) const { return txid == other.txid && times == other.times; }
+    };
+    struct CreatingLock {
+        CInstantSendLock islock;
+        SigningTimes times;
+        //! The quorum the node asked to sign the lock, and its profile (TrySignInstantSendLock)
+        Consensus::LLMQType llmq_type{Consensus::LLMQType::LLMQ_NONE};
+        uint256 quorum_hash;
+    };
+
     mutable Mutex cs_inputReqests;
 
     /**
      * Request ids of inputs that we signed. Used to determine if a recovered signature belongs to an
      * in-progress input lock.
      */
-    std::unordered_set<uint256, StaticSaltedHasher> inputRequestIds GUARDED_BY(cs_inputReqests);
+    std::unordered_map<uint256, InputRequest, StaticSaltedHasher> inputRequestIds GUARDED_BY(cs_inputReqests);
 
     mutable Mutex cs_creating;
 
@@ -285,9 +311,21 @@ private:
      * recovered signatures for all inputs of a TX. At the same time, we initiate signing of our sigshare for the islock.
      * When the recovered sig for the islock later arrives, we can finish the islock and propagate it.
      */
-    std::unordered_map<uint256, CInstantSendLock, StaticSaltedHasher> creatingInstantSendLocks GUARDED_BY(cs_creating);
-    // maps from txid to the in-progress islock
-    std::unordered_map<uint256, CInstantSendLock*, StaticSaltedHasher> txToCreatingInstantSendLocks GUARDED_BY(cs_creating);
+    using CreatingLocks = std::unordered_map<uint256, CreatingLock, StaticSaltedHasher>;
+    CreatingLocks creatingInstantSendLocks GUARDED_BY(cs_creating);
+    // maps from txid to the request id of the in-progress islock of that transaction. A record leaves both maps
+    // together (TakeCreatingLock): a transaction is named here exactly while its own lock is being created.
+    std::unordered_map<uint256, uint256, StaticSaltedHasher> txToCreatingInstantSendLocks GUARDED_BY(cs_creating);
+
+    //! How long a signing record stays after its transaction was seen leaving the mempool: ten times what a signing
+    //! session takes to end without new shares. A session that new shares keep alive can take longer: the record of a
+    //! lock being created does not go by this time alone, but once its quorum is no longer active either (see
+    //! SigningTimes).
+    static constexpr std::chrono::seconds SIGNING_RECORD_GRACE{10 * 60};
+    //! How often the worker sweeps the signing records at most (ExpireSigningRecords)
+    static constexpr std::chrono::seconds SIGNING_RECORD_SWEEP{60};
+    //! When it last did. Only the worker thread uses it.
+    std::chrono::seconds m_last_signing_sweep{0};
 
     // Bound both unverified locks and verified locks whose transaction has not arrived.
     static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS{1024};
@@ -353,6 +391,10 @@ private:
     std::function<void(const uint256&)> m_left_out_hook_for_test;
     /** For tests: called with each transaction the worker offers again, before ProcessTx */
     std::function<void(const uint256&)> m_reoffer_hook_for_test;
+    /** For tests: called once the sweep of the signing records has asked the mempool, before it acts on the answer */
+    std::function<void()> m_sweep_hook_for_test;
+    /** For tests, which have no quorums: answers in place of IsQuorumActive whether a quorum is active (SigningQuorumActive) */
+    std::function<bool(Consensus::LLMQType, const uint256&)> m_quorum_active_hook_for_test;
 
 public:
     /** What ProcessInstantSendLock did with a lock */
@@ -397,7 +439,7 @@ private:
     Consensus::LLMQType GetLLMQType() const;
 
     void ProcessTx(const CTransaction& tx, bool fRetroactive, const Consensus::Params& params)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_pendingLocks);
     /** Whether ProcessTx leaves the transaction out for what the transactions the mempool pins for locks take up there
      *  (instantsendusage): once the rules are in force, this node starts no signing of a lock for an ordinary
      *  transaction in its mempool while signing is paused, nor while it pays less than the feerate asked (with its fee
@@ -410,7 +452,7 @@ private:
     /** Offer again the transactions LeavesOutForMempool left out that pay the feerate asked now and are still in the
      *  mempool, at most MAX_REOFFER_BATCH of them. Whether there are any is read from the mempool as it is: no signal
      *  is kept. The worker runs this once a round; it returns how many it offered. */
-    size_t ReofferLeftOutTxs() EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests);
+    size_t ReofferLeftOutTxs() EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_pendingLocks);
 
     /** The feerate an ordinary transaction in the mempool has to pay for this node to sign a lock for it, or nullopt
      *  while signing is paused (IsLockSigningPaused) */
@@ -420,13 +462,42 @@ private:
                       const Consensus::Params& params) const;
 
     void HandleNewInputLockRecoveredSig(const CRecoveredSig& recoveredSig, const uint256& txid)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_pendingLocks);
     void HandleNewInstantSendLockRecoveredSig(const CRecoveredSig& recoveredSig)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_pendingLocks);
+    /** A recovered signature that no signing record names, on a masternode: the signature of the lock of a transaction
+     *  without a lock that the node has (in the mempool, in a block, or still tracked) builds that lock, queued. As
+     *  where the node signs, a transaction outside a block gets it only while mempool signing is on. */
+    void HandleLateLockRecoveredSig(const CRecoveredSig& recoveredSig) EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingLocks);
+    /** If the recovered signature is that of the transaction's lock (of the request id of its inputs, for its txid):
+     *  build the lock, with the cycle of the quorum that signed, and queue it (QueueOwnLock). */
+    void QueueLockOfRecoveredSig(const CTransaction& tx, const CRecoveredSig& recoveredSig) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
+    /** Queue a lock the node put together from a recovered signature its signing manager has verified, to be processed
+     *  and announced; nothing is done for one that is queued or stored already. */
+    void QueueOwnLock(const CInstantSendLockPtr& islock) EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
 
     bool TrySignInputLocks(const CTransaction& tx, bool allowResigning, Consensus::LLMQType llmqType)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_inputReqests);
-    void TrySignInstantSendLock(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
+    void TrySignInstantSendLock(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_pendingLocks);
+    /** Record a lock this node gives its share for (creatingInstantSendLocks), written now, with the quorum it asks to
+     *  sign it; returns false, and writes the record's time anew if it is of the same transaction, where one with this
+     *  request id is there already (that record keeps the quorum its lock names). */
+    bool RecordCreatingLock(const uint256& id, CInstantSendLock&& islock, Consensus::LLMQType llmq_type, const uint256& quorum_hash)
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating);
+    /** Whether the signing manager still takes shares and signatures of this quorum (IsQuorumActive) */
+    [[nodiscard]] bool SigningQuorumActive(Consensus::LLMQType llmq_type, const uint256& quorum_hash) const;
+    /** Take a lock being created out of both maps. The index entry that goes with it is that of the record's own
+     *  transaction: a lock of another transaction that spends the same outputs has the same request id. */
+    CInstantSendLock TakeCreatingLock(CreatingLocks::iterator it) EXCLUSIVE_LOCKS_REQUIRED(cs_creating);
+    /** A transaction without a lock left the mempool: its signing records (the request ids of its inputs that it wrote
+     *  last, the lock being created for it) count their grace from now. Nothing is erased here. */
+    void SigningRecordsLeft(const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests);
+    /** The worker's sweep of the signing records, at most every SIGNING_RECORD_SWEEP, on a masternode: a record whose
+     *  transaction is in the mempool is written anew, and so is the record of a lock whose quorum is active; any other
+     *  starts its grace, if it has not; one whose grace has passed goes. A record is looked at once its grace could
+     *  have passed: SIGNING_RECORD_GRACE after it was seen to leave, or after it was written. Returns whether it looked
+     *  at the records. */
+    bool ExpireSigningRecords() EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests);
 
     PeerMsgRet ProcessMessageInstantSendLock(const CNode& pfrom, PeerManager& peerman, const CInstantSendLockPtr& islock);
     bool ProcessPendingInstantSendLocks(PeerManager& peerman)
@@ -456,6 +527,10 @@ private:
     /** The block of the active chain an unspent output of the transaction was created in, or nullptr: none of its
      *  outputs is unspent there. */
     [[nodiscard]] const CBlockIndex* FindUnspentInChain(const CTransaction& tx) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    /** The block of the active chain the transaction index has the transaction in, for one the coins no longer show
+     *  (every output spent). With nullptr, whether that answer is final: the index had read every block up to the tip.
+     *  A node without the index has nothing more to ask (a masternode has one). */
+    [[nodiscard]] std::pair<const CBlockIndex*, bool> FindIndexedInChain(const uint256& txid) const LOCKS_EXCLUDED(::cs_main);
     /** Whether the mempool holds a transaction that a stored lock builds on this one, directly or further down: such a
      *  transaction can only be there while this one is in the mempool or in the active chain. */
     [[nodiscard]] bool HasLockedDescendantInMempool(const uint256& txid) const;
@@ -470,6 +545,8 @@ private:
     void ForgetRequeuedLocked(const uint256& txid, const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(cs_pendingLocks);
     /** The tracked transaction with this txid (NonLockedTxInfo::tx), if the tracking has it */
     [[nodiscard]] CTransactionRef TrackedTx(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
+    /** Whether the tracking has the transaction as one seen in a block of the active chain */
+    [[nodiscard]] bool TrackedInChain(const uint256& txid) const EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked);
     void AskPeersForTx(PeerManager& peerman, const uint256& txid);
     /** An ordinary transaction with a lock: stored, waiting for it, or on its way between the two */
     [[nodiscard]] bool HoldsLock(const CTransaction& tx) const EXCLUSIVE_LOCKS_REQUIRED(!cs_pendingLocks);
@@ -496,8 +573,12 @@ private:
     /** Returns whether the lock is refused for good: a transaction it conflicts with is in a ChainLocked block. */
     [[nodiscard]] bool ResolveBlockConflicts(const uint256& islockHash, const CInstantSendLock& islock)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_inputReqests, !cs_nonLocked, !cs_pendingLocks, !cs_pendingRetry);
+    /** The worker's retry of the transactions that waited for the lock of a parent. Only one the node has is offered
+     *  again: one in its mempool, or in a block of the active chain (the tracking learns that block, if it did not
+     *  know it: from the coins, or from the transaction index where blocks have spent every output). The retry of one
+     *  that is in neither ends; while the index has not read up to the tip, it waits for the next round. */
     void ProcessPendingRetryLockTxs()
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_nonLocked, !cs_pendingRetry);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_nonLocked, !cs_pendingLocks, !cs_pendingRetry);
 
     void WorkThreadMain(PeerManager& peerman)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_nonLocked, !cs_pendingLocks, !cs_pendingRetry);
@@ -525,7 +606,7 @@ public:
     CInstantSendLockPtr GetConflictingLock(const CTransaction& tx) const;
 
     [[nodiscard]] MessageProcessingResult HandleNewRecoveredSig(const CRecoveredSig& recoveredSig) override
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_pendingLocks);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_nonLocked, !cs_pendingLocks);
 
     PeerMsgRet ProcessMessage(const CNode& pfrom, PeerManager& peerman, std::string_view msg_type, CDataStream& vRecv);
 
@@ -534,7 +615,7 @@ public:
     /** A transaction left the mempool other than in a block (reason says why), or one a peer sent was not accepted
      *  (no reason). */
     void TransactionRemovedFromMempool(const CTransactionRef& tx, std::optional<MemPoolRemovalReason> reason = std::nullopt)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_nonLocked, !cs_pendingRetry);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_nonLocked, !cs_pendingRetry);
     void BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_creating, !cs_inputReqests, !cs_nonLocked, !cs_pendingLocks, !cs_pendingRetry);
     void BlockDisconnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindexDisconnected);

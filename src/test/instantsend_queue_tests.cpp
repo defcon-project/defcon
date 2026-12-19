@@ -8,6 +8,7 @@
 #include <coins.h>
 #include <dbwrapper.h>
 #include <evo/cbtx.h>
+#include <index/txindex.h>
 #include <key_io.h>
 #include <llmq/chainlocks.h>
 #include <llmq/context.h>
@@ -24,6 +25,7 @@
 #include <script/standard.h>
 #include <shutdown.h>
 #include <spork.h>
+#include <test/util/index.h>
 #include <test/util/llmq_chainlocks.h>
 #include <test/util/setup_common.h>
 #include <txmempool.h>
@@ -34,7 +36,9 @@
 #include <validationinterface.h>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
+#include <future>
 #include <limits>
 #include <map>
 #include <optional>
@@ -101,12 +105,7 @@ struct InstantSendQueueTest {
     static uint256 RecoverOwn(CInstantSendManager& manager, const CInstantSendLockPtr& lock)
     {
         const auto id = lock->GetRequestId();
-        {
-            LOCK(manager.cs_creating);
-            const auto [it, inserted] = manager.creatingInstantSendLocks.emplace(id, *lock);
-            BOOST_REQUIRE(inserted);
-            manager.txToCreatingInstantSendLocks.emplace(lock->txid, &it->second);
-        }
+        BOOST_REQUIRE(manager.RecordCreatingLock(id, CInstantSendLock{*lock}, manager.GetLLMQType(), lock->cycleHash));
         const CRecoveredSig recovered{manager.GetLLMQType(), lock->cycleHash, id, lock->txid, lock->sig};
         manager.HandleNewInstantSendLockRecoveredSig(recovered);
         {
@@ -333,6 +332,111 @@ struct InstantSendQueueTest {
         const uint256 id{::SerializeHash(std::make_pair(std::string_view{"inlock"}, outpoint))};
         (void)manager.HandleNewRecoveredSig(CRecoveredSig{manager.GetLLMQType(), Params().GenesisBlock().GetHash(), id, txid, CBLSLazySignature{}});
     }
+    //! The signing record of an input's request id: when it was written last, and when its transaction was seen leaving
+    //! the mempool (0: not seen), in seconds; nullopt if there is none. With the transaction that wrote it last.
+    static std::optional<std::pair<int64_t, int64_t>> InputRecord(const CInstantSendManager& manager, const COutPoint& outpoint,
+                                                                  uint256* txid = nullptr)
+    {
+        LOCK(manager.cs_inputReqests);
+        const auto it{manager.inputRequestIds.find(::SerializeHash(std::make_pair(std::string_view{"inlock"}, outpoint)))};
+        if (it == manager.inputRequestIds.end()) return std::nullopt;
+        if (txid != nullptr) *txid = it->second.txid;
+        return std::make_pair(it->second.times.written.count(), it->second.times.left.count());
+    }
+    //! A lock being created for the transaction, written as TrySignInstantSendLock writes it once every input is
+    //! signed (there is no quorum to sign with in these tests: the quorum asked is the one the lock names, which is
+    //! not active unless SetQuorumActiveHook says so); whether it was new
+    static bool RecordCreating(CInstantSendManager& manager, const CInstantSendLockPtr& lock)
+    {
+        return manager.RecordCreatingLock(lock->GetRequestId(), CInstantSendLock{*lock}, manager.GetLLMQType(), lock->cycleHash);
+    }
+    //! The quorum RecordCreating names for the lock, with its profile
+    static std::pair<Consensus::LLMQType, uint256> QuorumOf(const CInstantSendManager& manager, const CInstantSendLockPtr& lock)
+    {
+        return {manager.GetLLMQType(), lock->cycleHash};
+    }
+    //! Which quorums count as active for the sweep of the signing records, in place of the quorum manager's answer
+    static void SetQuorumActiveHook(CInstantSendManager& manager, std::function<bool(Consensus::LLMQType, const uint256&)> hook)
+    {
+        manager.m_quorum_active_hook_for_test = std::move(hook);
+    }
+    //! The block of the active chain an unspent output of the transaction is in, as the coins show it
+    static const CBlockIndex* UnspentInChain(const CInstantSendManager& manager, const CTransaction& tx)
+    {
+        return WITH_LOCK(::cs_main, return manager.FindUnspentInChain(tx));
+    }
+    //! The record of the lock being created for the transaction, as for InputRecord; it is in both maps or in neither
+    static std::optional<std::pair<int64_t, int64_t>> CreatingRecord(const CInstantSendManager& manager, const uint256& txid)
+    {
+        LOCK(manager.cs_creating);
+        const auto by_txid{manager.txToCreatingInstantSendLocks.find(txid)};
+        const auto it{by_txid == manager.txToCreatingInstantSendLocks.end() ? manager.creatingInstantSendLocks.end() :
+                                                                              manager.creatingInstantSendLocks.find(by_txid->second)};
+        const bool any_of_it{std::any_of(manager.creatingInstantSendLocks.begin(), manager.creatingInstantSendLocks.end(),
+                                         [&](const auto& entry) { return entry.second.islock.txid == txid; })};
+        BOOST_CHECK_EQUAL(any_of_it, it != manager.creatingInstantSendLocks.end());
+        BOOST_CHECK_EQUAL(by_txid != manager.txToCreatingInstantSendLocks.end(), it != manager.creatingInstantSendLocks.end());
+        if (it == manager.creatingInstantSendLocks.end()) return std::nullopt;
+        BOOST_CHECK(it->second.islock.txid == txid);
+        return std::make_pair(it->second.times.written.count(), it->second.times.left.count());
+    }
+    //! Whether the index of the locks being created names the transaction
+    static bool CreatingIndexed(const CInstantSendManager& manager, const uint256& txid)
+    {
+        return WITH_LOCK(manager.cs_creating, return manager.txToCreatingInstantSendLocks.count(txid) != 0);
+    }
+    //! Signing records written at `written`, of transactions that are not in the mempool: `inputs` request ids of
+    //! inputs and `locks` locks being created; how many of each there are after
+    static std::pair<size_t, size_t> FillRecords(CInstantSendManager& manager, size_t inputs, size_t locks, int64_t written)
+    {
+        const CInstantSendManager::SigningTimes times{std::chrono::seconds{written}, std::chrono::seconds{0}};
+        {
+            LOCK(manager.cs_inputReqests);
+            for (size_t i{0}; i < inputs; ++i) {
+                const uint256 n{ArithToUint256(arith_uint256{i + 1})};
+                manager.inputRequestIds.emplace(n, CInstantSendManager::InputRequest{n, times});
+            }
+        }
+        {
+            LOCK(manager.cs_creating);
+            for (size_t i{0}; i < locks; ++i) {
+                const auto lock{MakeLock(inputs + i + 1)};
+                const auto id{lock->GetRequestId()};
+                if (manager.creatingInstantSendLocks.try_emplace(id, CInstantSendManager::CreatingLock{*lock, times}).second) {
+                    manager.txToCreatingInstantSendLocks.emplace(lock->txid, id);
+                }
+            }
+        }
+        return RecordCounts(manager);
+    }
+    static std::pair<size_t, size_t> RecordCounts(const CInstantSendManager& manager)
+    {
+        const size_t inputs{WITH_LOCK(manager.cs_inputReqests, return manager.inputRequestIds.size())};
+        LOCK(manager.cs_creating);
+        BOOST_CHECK_EQUAL(manager.creatingInstantSendLocks.size(), manager.txToCreatingInstantSendLocks.size());
+        return {inputs, manager.creatingInstantSendLocks.size()};
+    }
+    //! The recovered signature of a lock reaches the lock manager, as the signing manager hands it on
+    static void HearLockSig(CInstantSendManager& manager, const CInstantSendLockPtr& lock)
+    {
+        (void)manager.HandleNewRecoveredSig(CRecoveredSig{manager.GetLLMQType(), lock->cycleHash, lock->GetRequestId(), lock->txid, lock->sig});
+    }
+    //! The signing manager keeps this node's vote for an input, as it does once the node gave its share for it
+    static void Vote(const CInstantSendManager& manager, CSigningManager& sigman, const COutPoint& outpoint, const uint256& txid)
+    {
+        const uint256 id{::SerializeHash(std::make_pair(std::string_view{"inlock"}, outpoint))};
+        sigman.db.WriteVoteForId(manager.GetLLMQType(), id, txid);
+        uint256 voted;
+        BOOST_REQUIRE(sigman.GetVoteForId(manager.GetLLMQType(), id, voted));
+        BOOST_REQUIRE(voted == txid);
+    }
+    //! One sweep of the signing records, as the worker makes it each round; whether it looked at them
+    static bool Sweep(CInstantSendManager& manager) { return manager.ExpireSigningRecords(); }
+    static constexpr int64_t Grace() { return CInstantSendManager::SIGNING_RECORD_GRACE.count(); }
+    static constexpr int64_t SweepInterval() { return CInstantSendManager::SIGNING_RECORD_SWEEP.count(); }
+    static void SetSweepHook(CInstantSendManager& manager, std::function<void()> hook) { manager.m_sweep_hook_for_test = std::move(hook); }
+    //! A transaction that conflicts with a lock leaves the lock manager's records (RemoveConflictedTx)
+    static void RemoveConflicted(CInstantSendManager& manager, const CTransaction& tx) { manager.RemoveConflictedTx(tx); }
     //! The index record that names the lock of a transaction, written so that it cannot be decoded. The txid cache has
     //! no entry for a transaction that was never looked up.
     static void CorruptTxidIndex(CInstantSendManager& manager, const uint256& txid)
@@ -834,6 +938,8 @@ struct LockedMempoolSetup : TestChain100Setup {
         Fixture::SetRemovalHook(manager, {});
         Fixture::SetLeftOutHook(manager, {});
         Fixture::SetReofferHook(manager, {});
+        Fixture::SetSweepHook(manager, {});
+        Fixture::SetQuorumActiveHook(manager, {});
         SetMockTime(0);
     }
 
@@ -901,6 +1007,13 @@ struct LockedMempoolSetup : TestChain100Setup {
     {
         mock_time += seconds;
         SetMockTime(mock_time);
+    }
+
+    //! The clock moves on, then the worker sweeps the signing records: it has to look at them (a sweep was due)
+    void SweepAfter(int64_t seconds)
+    {
+        Advance(seconds);
+        BOOST_CHECK(Fixture::Sweep(manager));
     }
 
     //! The node counts as synced from here on: it acts on the notices of transactions and blocks, and with block
@@ -1805,10 +1918,15 @@ BOOST_FIXTURE_TEST_CASE(left_out_transaction_keeps_its_retry, LockedMempoolSetup
     Fixture::SetMasternode(manager, true);
     manager.BlockConnected(std::make_shared<const CBlock>(block), index);
     BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Fixture::IsMined(manager, tx->GetHash()));
     SetInstantSend(true);
     Fixture::RetryPending(manager);
     Fixture::SetMasternode(manager, false);
     BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    // The retry found it in a block the tracking did not know: it knows the block now, and lets the transaction go
+    // with it once the block is confirmed
+    BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
+    BOOST_CHECK(Fixture::IsMined(manager, tx->GetHash()));
 }
 
 // During the pause the node does not leave out the transaction of a block, which is not in its mempool. The
@@ -2768,6 +2886,487 @@ BOOST_FIXTURE_TEST_CASE(reoffer_keeps_the_retry, LockedMempoolSetup)
     Fixture::SetMasternode(manager, false);
 }
 
+// The signing records of a masternode (the request ids of the inputs it signed, the locks it gives its share for) live
+// while their transaction is in the mempool, and for a grace after it was seen leaving; then the worker's sweep takes
+// them. Here: a record lives on, however long its transaction stays, and the recovered signature of the input still
+// reaches the lock (the gate is asked for the transaction: the test's hook on what is left out shows it).
+BOOST_FIXTURE_TEST_CASE(signing_record_lives_while_its_transaction_is_in_the_mempool, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, BareLockFor(tx)));
+    for (int64_t passed{0}; passed < 3 * Fixture::Grace(); passed += Fixture::SweepInterval()) {
+        SweepAfter(Fixture::SweepInterval());
+    }
+    // Written anew by the sweep, each time its grace could have passed
+    const auto input{Fixture::InputRecord(manager, tx->vin[0].prevout)};
+    BOOST_REQUIRE(input);
+    BOOST_CHECK_GE(input->first, mock_time - Fixture::Grace());
+    BOOST_CHECK_EQUAL(input->second, 0);
+    const auto creating{Fixture::CreatingRecord(manager, tx->GetHash())};
+    BOOST_REQUIRE(creating);
+    BOOST_CHECK_GE(creating->first, mock_time - Fixture::Grace());
+    Fixture::CoverInput(manager, *m_node.llmq_ctx->sigman, peerman, tx->vin[0].prevout, tx->GetHash());
+    {
+        const FeeHigh high{pool};
+        Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+    }
+    BOOST_CHECK(LeftOut() == std::vector<uint256>{tx->GetHash()});
+    Fixture::SetMasternode(manager, false);
+}
+
+// The grace runs from the removal: a transaction in the mempool for longer than a grace leaves, and its records stay for
+// a whole grace after that, then the sweep takes them. The notice of a transaction a peer sent that was not accepted
+// says nothing of the mempool: it starts no grace.
+BOOST_FIXTURE_TEST_CASE(signing_record_counts_its_grace_from_the_removal, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, BareLockFor(tx)));
+    // In the mempool for longer than a grace: the sweep wrote the records anew at the grace, and they are almost a
+    // grace old again
+    SweepAfter(Fixture::Grace());
+    Advance(Fixture::Grace() - 1);
+    const auto before{Fixture::InputRecord(manager, tx->vin[0].prevout)};
+    BOOST_REQUIRE(before);
+    BOOST_CHECK_EQUAL(before->first, mock_time - (Fixture::Grace() - 1));
+    manager.TransactionRemovedFromMempool(tx);
+    BOOST_CHECK_EQUAL(Fixture::InputRecord(manager, tx->vin[0].prevout).value().second, 0);
+    Remove(tx, MemPoolRemovalReason::EXPIRY);
+    const int64_t removed{mock_time};
+    const auto input{Fixture::InputRecord(manager, tx->vin[0].prevout)};
+    const auto creating{Fixture::CreatingRecord(manager, tx->GetHash())};
+    BOOST_REQUIRE(input && creating);
+    BOOST_CHECK_EQUAL(input->second, removed);
+    BOOST_CHECK_EQUAL(creating->second, removed);
+    SweepAfter(Fixture::SweepInterval());
+    SweepAfter(Fixture::Grace() - 2 * Fixture::SweepInterval());
+    BOOST_CHECK(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    BOOST_CHECK(Fixture::CreatingRecord(manager, tx->GetHash()));
+    SweepAfter(Fixture::SweepInterval());
+    BOOST_CHECK_EQUAL(mock_time, removed + Fixture::Grace());
+    BOOST_CHECK(!Fixture::InputRecord(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Fixture::CreatingRecord(manager, tx->GetHash()));
+    Fixture::SetMasternode(manager, false);
+}
+
+// A transaction mined without a lock leaves no record behind: a block takes it from the mempool with no notice of a
+// removal, so the sweep finds it gone once the record's grace could have passed, and takes the record a grace later.
+BOOST_FIXTURE_TEST_CASE(signing_record_of_a_transaction_mined_without_a_lock_goes, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    CreateAndProcessBlock({CMutableTransaction{*tx}}, pay_to);
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    DeliverRemovals();
+    BOOST_CHECK_EQUAL(Fixture::InputRecord(manager, tx->vin[0].prevout).value().second, 0);
+    // The fixture's clock does not run behind the one the block left
+    mock_time = std::max(mock_time, GetTime<std::chrono::seconds>().count());
+    SweepAfter(Fixture::Grace());
+    const int64_t found{mock_time};
+    BOOST_CHECK_EQUAL(Fixture::InputRecord(manager, tx->vin[0].prevout).value().second, found);
+    SweepAfter(Fixture::Grace() - Fixture::SweepInterval());
+    BOOST_CHECK(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    SweepAfter(Fixture::SweepInterval());
+    BOOST_CHECK(!Fixture::InputRecord(manager, tx->vin[0].prevout));
+    Fixture::SetMasternode(manager, false);
+}
+
+// The node gave its share for the lock, then the transaction left the mempool: the lock's recovered signature, made of
+// the shares given before, comes within the grace. The record is there, so the node builds the lock and queues it, to
+// be processed and announced as every lock of its own.
+BOOST_FIXTURE_TEST_CASE(lock_recovered_within_the_grace_is_built, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    const auto lock{BareLockFor(tx)};
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, lock));
+    Remove(tx, MemPoolRemovalReason::EXPIRY);
+    SweepAfter(Fixture::SweepInterval());
+    SweepAfter(Fixture::Grace() - 2 * Fixture::SweepInterval());
+    BOOST_REQUIRE(Fixture::CreatingRecord(manager, tx->GetHash()));
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK(!Fixture::CreatingRecord(manager, tx->GetHash()));
+    BOOST_CHECK(Fixture::HasPending(manager, ::SerializeHash(*lock)));
+    Fixture::SetMasternode(manager, false);
+}
+
+// The node voted on every input of a transaction that then left the mempool, and its record expired. Back, the
+// transaction is offered again: the votes stay, so the node does not vote again, but it writes the record anew, and the
+// recovered signature of the input reaches the lock.
+BOOST_FIXTURE_TEST_CASE(transaction_back_after_its_records_expired_reaches_the_lock, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    // The vote its share brought (there is no quorum to sign with in these tests)
+    Fixture::Vote(manager, *m_node.llmq_ctx->sigman, tx->vin[0].prevout, tx->GetHash());
+    Remove(tx, MemPoolRemovalReason::EXPIRY);
+    SweepAfter(Fixture::Grace());
+    BOOST_REQUIRE(!Fixture::InputRecord(manager, tx->vin[0].prevout));
+    BOOST_REQUIRE(Accepts(tx));
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_CHECK(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    Fixture::CoverInput(manager, *m_node.llmq_ctx->sigman, peerman, tx->vin[0].prevout, tx->GetHash());
+    {
+        const FeeHigh high{pool};
+        Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+    }
+    BOOST_CHECK(LeftOut() == std::vector<uint256>{tx->GetHash()});
+    Fixture::SetMasternode(manager, false);
+}
+
+// The sweep acts only on a record that has not changed since it picked it: one written anew between its question to
+// the mempool and its act (here a block's retroactive signing writes the input's record, and the lock is recorded
+// again) stays as written.
+BOOST_FIXTURE_TEST_CASE(sweep_leaves_a_record_written_meanwhile, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    const auto lock{BareLockFor(tx)};
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, lock));
+    Remove(tx, MemPoolRemovalReason::EXPIRY);
+    Advance(Fixture::Grace());
+    bool asked{false};
+    Fixture::SetSweepHook(manager, [&] {
+        asked = true;
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/true);
+        BOOST_CHECK(!Fixture::RecordCreating(manager, lock));
+    });
+    BOOST_CHECK(Fixture::Sweep(manager));
+    Fixture::SetSweepHook(manager, {});
+    BOOST_REQUIRE(asked);
+    const auto input{Fixture::InputRecord(manager, tx->vin[0].prevout)};
+    const auto creating{Fixture::CreatingRecord(manager, tx->GetHash())};
+    BOOST_REQUIRE(input && creating);
+    BOOST_CHECK_EQUAL(input->first, mock_time);
+    BOOST_CHECK_EQUAL(input->second, 0);
+    BOOST_CHECK_EQUAL(creating->first, mock_time);
+    BOOST_CHECK_EQUAL(creating->second, 0);
+    Fixture::SetMasternode(manager, false);
+}
+
+// The sweep runs on a masternode with records to look at, at most once every SIGNING_RECORD_SWEEP.
+BOOST_FIXTURE_TEST_CASE(sweep_runs_at_most_once_a_minute, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    BOOST_CHECK(!Fixture::Sweep(manager));
+    Fixture::SetMasternode(manager, true);
+    BOOST_CHECK(!Fixture::Sweep(manager));
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    BOOST_CHECK(Fixture::Sweep(manager));
+    Advance(Fixture::SweepInterval() - 1);
+    BOOST_CHECK(!Fixture::Sweep(manager));
+    Advance(1);
+    BOOST_CHECK(Fixture::Sweep(manager));
+    Advance(Fixture::SweepInterval());
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(!Fixture::Sweep(manager));
+}
+
+// A record written after its transaction left (the retry that waits for a parent's lock runs on the worker, after the
+// removal): nobody sees its transaction leave. The sweep finds it gone once the record's grace could have passed, and
+// takes it a grace later: not before two graces after it was written.
+BOOST_FIXTURE_TEST_CASE(record_written_after_the_removal_waits_two_graces, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Remove(tx, MemPoolRemovalReason::EXPIRY);
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    const auto written{Fixture::InputRecord(manager, tx->vin[0].prevout)};
+    BOOST_REQUIRE(written);
+    BOOST_CHECK_EQUAL(written->second, 0);
+    SweepAfter(Fixture::Grace() - Fixture::SweepInterval());
+    BOOST_CHECK_EQUAL(Fixture::InputRecord(manager, tx->vin[0].prevout).value().second, 0);
+    SweepAfter(Fixture::SweepInterval());
+    const auto found{Fixture::InputRecord(manager, tx->vin[0].prevout)};
+    BOOST_REQUIRE(found);
+    BOOST_CHECK_EQUAL(found->second, written->first + Fixture::Grace());
+    SweepAfter(Fixture::Grace() - Fixture::SweepInterval());
+    BOOST_CHECK(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    SweepAfter(Fixture::SweepInterval());
+    BOOST_CHECK_EQUAL(mock_time, written->first + 2 * Fixture::Grace());
+    BOOST_CHECK(!Fixture::InputRecord(manager, tx->vin[0].prevout));
+    Fixture::SetMasternode(manager, false);
+}
+
+// The records of a transaction that conflicts with a lock go with it (RemoveConflictedTx): the request id of an input is
+// made from the output it spends, as where it is written.
+BOOST_FIXTURE_TEST_CASE(conflict_takes_the_input_records, LockedMempoolSetup)
+{
+    const auto pair{MakeConflictingPair()};
+    const auto& tx{pair.first};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    Fixture::RemoveConflicted(manager, *tx);
+    BOOST_CHECK(!Fixture::InputRecord(manager, tx->vin[0].prevout));
+    Fixture::SetMasternode(manager, false);
+}
+
+// The request id of a lock is made of the outputs spent: transactions that spend the same outputs share it. The lock of
+// another such transaction takes the lock this node was creating, with the index entry of that record's own
+// transaction: the transaction is named no longer as one whose lock is being created, and its removal from the mempool
+// finds no record to act on.
+BOOST_FIXTURE_TEST_CASE(lock_of_another_spender_takes_the_creating_record_whole, LockedMempoolSetup)
+{
+    const auto pair{MakeConflictingPair()};
+    const auto& mine{pair.first};
+    const auto& other{pair.second};
+    BOOST_REQUIRE(Accepts(mine));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    const auto creating{BareLockFor(mine)};
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, creating));
+    BOOST_REQUIRE(Fixture::CreatingIndexed(manager, mine->GetHash()));
+    const auto lock{LockFor(other)};
+    BOOST_REQUIRE(lock->GetRequestId() == creating->GetRequestId());
+    Fixture::Verified(manager, peerman, lock);
+    BOOST_CHECK(!Fixture::CreatingIndexed(manager, mine->GetHash()));
+    BOOST_CHECK(!Fixture::CreatingIndexed(manager, other->GetHash()));
+    BOOST_CHECK(!Fixture::CreatingRecord(manager, mine->GetHash()));
+    BOOST_CHECK(Fixture::RecordCounts(manager).second == 0U);
+    manager.TransactionRemovedFromMempool(mine, MemPoolRemovalReason::CONFLICT);
+    BOOST_CHECK(!Fixture::CreatingRecord(manager, mine->GetHash()));
+    Fixture::SetMasternode(manager, false);
+}
+
+// The record of a lock being created lives while the quorum asked to sign it is active, however long ago its
+// transaction left the mempool (the record of its input goes by its grace, as before). The signing manager takes the
+// signature of an active quorum whenever it comes: the record builds the lock from it as it always did, with no
+// transaction at hand. The lock waits for its transaction, and the peers are asked for it.
+BOOST_FIXTURE_TEST_CASE(lock_record_lives_while_its_quorum_is_active, LockedMempoolSetup)
+{
+    auto& sigman{*m_node.llmq_ctx->sigman};
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_REQUIRE(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    const auto lock{BareLockFor(tx)};
+    const uint256 hash{::SerializeHash(*lock)};
+    const auto named{Fixture::QuorumOf(manager, lock)};
+    std::vector<std::pair<Consensus::LLMQType, uint256>> asked;
+    Fixture::SetQuorumActiveHook(manager, [&](Consensus::LLMQType type, const uint256& quorum) {
+        asked.emplace_back(type, quorum);
+        return true;
+    });
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, lock));
+    Remove(tx, MemPoolRemovalReason::SIZELIMIT);
+    BOOST_REQUIRE(Fixture::Tracked(manager, tx->GetHash()) == nullptr);
+    for (int i{0}; i < 6; ++i) {
+        SweepAfter(Fixture::Grace());
+        BOOST_REQUIRE(Fixture::CreatingRecord(manager, tx->GetHash()));
+    }
+    // What the sweeps asked about: the quorum of the record, once in each
+    BOOST_CHECK_EQUAL(asked.size(), 6U);
+    BOOST_CHECK(std::all_of(asked.begin(), asked.end(), [&](const auto& quorum) { return quorum == named; }));
+    BOOST_CHECK(!Fixture::InputRecord(manager, tx->vin[0].prevout));
+
+    Fixture::CoverWithRecoveredSig(manager, sigman, peerman, lock);
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK(Fixture::HasPending(manager, hash));
+    BOOST_CHECK(!Fixture::CreatingRecord(manager, tx->GetHash()));
+    uint256 asked_for;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked_for = txid; });
+    Fixture::WorkerStep(manager, peerman);
+    Fixture::SetAskPeersHook(manager, {});
+    BOOST_CHECK(Fixture::HasNoTx(manager, hash));
+    BOOST_CHECK(asked_for == tx->GetHash());
+    Fixture::SetMasternode(manager, false);
+}
+
+// Once its quorum is no longer active, no signature of the record's lock can come. The record, written anew while the
+// quorum was active, starts its grace at the next sweep it is due in, and goes when that has passed: not before.
+BOOST_FIXTURE_TEST_CASE(lock_record_goes_once_its_quorum_is_not_active, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    const auto lock{BareLockFor(tx)};
+    bool active{true};
+    Fixture::SetQuorumActiveHook(manager, [&](Consensus::LLMQType, const uint256& quorum) { return active && quorum == lock->cycleHash; });
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, lock));
+    Remove(tx, MemPoolRemovalReason::SIZELIMIT);
+    SweepAfter(Fixture::Grace());
+    BOOST_REQUIRE(Fixture::CreatingRecord(manager, tx->GetHash()));
+    BOOST_CHECK_EQUAL(Fixture::CreatingRecord(manager, tx->GetHash()).value().first, mock_time);
+    BOOST_CHECK_EQUAL(Fixture::CreatingRecord(manager, tx->GetHash()).value().second, 0);
+
+    active = false;
+    SweepAfter(Fixture::Grace());
+    BOOST_REQUIRE(Fixture::CreatingRecord(manager, tx->GetHash()));
+    BOOST_CHECK_EQUAL(Fixture::CreatingRecord(manager, tx->GetHash()).value().second, mock_time);
+    SweepAfter(Fixture::Grace() - Fixture::SweepInterval());
+    BOOST_CHECK(Fixture::CreatingRecord(manager, tx->GetHash()));
+    SweepAfter(Fixture::SweepInterval());
+    BOOST_CHECK(!Fixture::CreatingRecord(manager, tx->GetHash()));
+    BOOST_CHECK(Fixture::RecordCounts(manager).second == 0U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// Beyond that a signing record is a shortcut to the lock, not a condition of it. Here the record of a lock went after
+// its transaction left the mempool and the quorum it named was no longer active, and a signature for the same outputs
+// comes all the same (a later quorum's): the node has neither the record nor the transaction, so it has nothing to
+// build the lock of. Once the transaction is back and offered again, the lock is built from the stored signature,
+// queued as every lock of the node's own, and taken in.
+BOOST_FIXTURE_TEST_CASE(lock_signed_after_its_record_expired_is_built_once_the_transaction_is_back, LockedMempoolSetup)
+{
+    auto& sigman{*m_node.llmq_ctx->sigman};
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    const auto lock{BareLockFor(tx)};
+    const uint256 hash{::SerializeHash(*lock)};
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, lock));
+    Remove(tx, MemPoolRemovalReason::SIZELIMIT);
+    SweepAfter(Fixture::Grace());
+    BOOST_REQUIRE(!Fixture::CreatingRecord(manager, tx->GetHash()));
+    BOOST_REQUIRE(!Fixture::InputRecord(manager, tx->vin[0].prevout));
+
+    Fixture::CoverInput(manager, sigman, peerman, tx->vin[0].prevout, tx->GetHash());
+    Fixture::CoverWithRecoveredSig(manager, sigman, peerman, lock);
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK(!Fixture::HasPending(manager, hash));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 0U);
+
+    BOOST_REQUIRE(Accepts(tx));
+    Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+    BOOST_CHECK(Fixture::HasPending(manager, hash));
+    // No record is written for a lock that is signed already
+    BOOST_CHECK(!Fixture::CreatingRecord(manager, tx->GetHash()));
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(Fixture::StoredLock(manager, hash) != nullptr);
+    Fixture::SetMasternode(manager, false);
+}
+
+// The signature of a lock that no record names builds the lock of a transaction the node has, on a masternode: here of
+// one in its mempool whose lock it never recorded (a restart leaves no record either). The signature of an input builds
+// nothing, a signature heard again finds the lock stored, and a node that is no masternode acts on neither, as before.
+BOOST_FIXTURE_TEST_CASE(lock_signature_without_a_record_builds_the_lock_of_a_transaction_at_hand, LockedMempoolSetup)
+{
+    auto& sigman{*m_node.llmq_ctx->sigman};
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    const auto lock{LockFor(tx)};
+    const uint256 hash{::SerializeHash(*lock)};
+    BOOST_REQUIRE(!Fixture::CreatingRecord(manager, tx->GetHash()));
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 0U);
+
+    Fixture::SetMasternode(manager, true);
+    Fixture::CoverInput(manager, sigman, peerman, tx->vin[0].prevout, tx->GetHash());
+    Fixture::HearInputSig(manager, tx->vin[0].prevout, tx->GetHash());
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 0U);
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK(Fixture::HasPending(manager, hash));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 1U);
+    Fixture::WorkerStep(manager, peerman);
+    BOOST_CHECK(manager.IsLocked(tx->GetHash()));
+    BOOST_CHECK(Fixture::StoredLock(manager, hash) != nullptr);
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 0U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// Without a record the node builds a lock only where it would sign by itself (ProcessTx). While the signing of mempool
+// transactions is off, the signature of a lock builds no lock of a transaction that is in the mempool only, and builds
+// that of a transaction the tracking has in a block of the chain. With the signing on again, the same signature builds
+// the lock of the mempool transaction too.
+BOOST_FIXTURE_TEST_CASE(lock_signature_without_a_record_follows_the_mempool_signing_switch, LockedMempoolSetup)
+{
+    const auto mined{MakeTx()};
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*mined}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    // The fixture's clock does not run behind the one the block left
+    mock_time = std::max(mock_time, GetTime<std::chrono::seconds>().count());
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    // Tracked as a synced node tracks them: one as the unlocked transaction of a block, one as that of the mempool
+    Fixture::Track(manager, mined, index);
+    Fixture::Track(manager, tx, nullptr);
+    const auto lock{LockFor(tx)};
+    const auto mined_lock{LockFor(mined)};
+    Fixture::SetMasternode(manager, true);
+
+    SetMempoolSigning(false);
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK(!Fixture::HasPending(manager, ::SerializeHash(*lock)));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 0U);
+    Fixture::HearLockSig(manager, mined_lock);
+    BOOST_CHECK(Fixture::HasPending(manager, ::SerializeHash(*mined_lock)));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 1U);
+
+    SetMempoolSigning(true);
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK(Fixture::HasPending(manager, ::SerializeHash(*lock)));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 2U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// What a sweep costs with many records. None of their transactions is in the mempool, so the first sweep looks at every
+// record, asks the mempool for each and starts its grace, and the second erases each; the third finds a new set with
+// nothing due, and only walks it. The times are printed for the round's log, not judged.
+BOOST_FIXTURE_TEST_CASE(sweep_of_many_records_is_timed, LockedMempoolSetup)
+{
+    constexpr size_t INPUTS{300000};
+    constexpr size_t LOCKS{50000};
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    const auto filled{Fixture::FillRecords(manager, INPUTS, LOCKS, mock_time)};
+    BOOST_REQUIRE(filled == std::make_pair(INPUTS, LOCKS));
+    const auto timed_sweep = [&](int64_t after) {
+        Advance(after);
+        const auto start{std::chrono::steady_clock::now()};
+        BOOST_REQUIRE(Fixture::Sweep(manager));
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    };
+    const auto grace_started{timed_sweep(Fixture::Grace())};
+    BOOST_CHECK(Fixture::RecordCounts(manager) == filled);
+    const auto erased{timed_sweep(Fixture::Grace())};
+    BOOST_CHECK(Fixture::RecordCounts(manager) == std::make_pair(size_t{0}, size_t{0}));
+    BOOST_REQUIRE(Fixture::FillRecords(manager, INPUTS, LOCKS, mock_time) == filled);
+    const auto walked{timed_sweep(Fixture::SweepInterval())};
+    BOOST_CHECK(Fixture::RecordCounts(manager) == filled);
+    BOOST_TEST_MESSAGE(strprintf("SWEEP_COST inputs=%u locks=%u grace_started_ms=%d erased_ms=%d walked_ms=%d", INPUTS, LOCKS,
+                                 grace_started, erased, walked));
+    Fixture::SetMasternode(manager, false);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 // The same chain, with the height from which locked transactions are kept still ahead. The suite above runs with
@@ -3247,6 +3846,234 @@ BOOST_FIXTURE_TEST_CASE(unreadable_lock_as_the_rules_start_stops_the_node_in_ord
     BOOST_CHECK_GT(PinnedUsage(), 0U);
     BOOST_CHECK(ShutdownRequested());
     AbortShutdown();
+}
+
+// Before the height a transaction that left the mempool without a lock stays tracked, and the lock of a parent puts it
+// on retry. Offered again in every round of the worker, it would write its signing records anew each time, and they
+// would never expire: its retry ends instead, nothing is written, and its records go with their grace. One that is in
+// the mempool is retried as before.
+BOOST_FIXTURE_TEST_CASE(retry_ends_for_a_transaction_that_left_the_mempool, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto gone{MakeTx()};
+    const auto here{MakeTx()};
+    BOOST_REQUIRE(Accepts(gone));
+    BOOST_REQUIRE(Accepts(here));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    for (const auto& tx : {gone, here}) {
+        Fixture::Track(manager, tx, nullptr);
+        Fixture::ProcessTx(manager, *tx, /*retroactive=*/false);
+        BOOST_REQUIRE(Fixture::InputRecord(manager, tx->vin[0].prevout));
+    }
+    Remove(gone, MemPoolRemovalReason::SIZELIMIT);
+    BOOST_REQUIRE(Fixture::Tracked(manager, gone->GetHash()) != nullptr);
+    const auto left{Fixture::InputRecord(manager, gone->vin[0].prevout)};
+    BOOST_REQUIRE(left);
+    BOOST_REQUIRE_EQUAL(left->second, mock_time);
+    Fixture::AddPendingRetry(manager, gone->GetHash());
+    Fixture::AddPendingRetry(manager, here->GetHash());
+
+    Advance(1);
+    Fixture::RetryPending(manager);
+    BOOST_CHECK(!Fixture::PendingRetry(manager, gone->GetHash()));
+    BOOST_CHECK(Fixture::PendingRetry(manager, here->GetHash()));
+    BOOST_CHECK(Fixture::InputRecord(manager, gone->vin[0].prevout) == left);
+    BOOST_CHECK_EQUAL(Fixture::InputRecord(manager, here->vin[0].prevout).value().first, mock_time);
+
+    SweepAfter(Fixture::Grace() - 1);
+    Fixture::RetryPending(manager);
+    BOOST_CHECK(!Fixture::InputRecord(manager, gone->vin[0].prevout));
+    BOOST_CHECK(Fixture::InputRecord(manager, here->vin[0].prevout));
+    Fixture::SetMasternode(manager, false);
+}
+
+// A child that waits for the lock of its parent is mined while InstantSend is off: its block is not looked at, so the
+// tracking does not know the block. Every output of it is spent by a block (its own block, here), so the coins no
+// longer show it either: the transaction index does. When the parent's lock comes, it puts the child on retry, and the
+// retry reaches it as it always did: the node takes part in the child's lock, and the tracking learns the block.
+BOOST_FIXTURE_TEST_CASE(retry_reaches_a_mined_transaction_whose_outputs_are_spent, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto parent{MakeTx()};
+    const auto child{MakeChild(parent)};
+    const auto spender{MakeChild(child)};
+    BOOST_REQUIRE(Accepts(parent));
+    BOOST_REQUIRE(Accepts(child));
+    SyncNode();
+    Fixture::Track(manager, parent, nullptr);
+    Fixture::Track(manager, child, nullptr);
+    BOOST_REQUIRE_EQUAL(Fixture::Children(manager, parent->GetHash()), 1U);
+
+    SetInstantSend(false);
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*parent}, CMutableTransaction{*child}, CMutableTransaction{*spender}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 4U);
+    BOOST_REQUIRE(!pool.exists(child->GetHash()));
+    BOOST_REQUIRE(Fixture::UnspentInChain(manager, *child) == nullptr);
+    // The node hears of the removals and of the block, as it does: neither tells the tracking where the child is
+    DeliverRemovals();
+    manager.BlockConnected(std::make_shared<const CBlock>(block), index);
+    BOOST_REQUIRE(Fixture::Tracked(manager, child->GetHash()) != nullptr);
+    BOOST_REQUIRE(!Fixture::IsMined(manager, child->GetHash()));
+
+    SetInstantSend(true);
+    Fixture::SetMasternode(manager, true);
+    IndexWaitSynced(*g_txindex);
+    BOOST_REQUIRE(Fixture::Process(manager, peerman, LockFor(parent)).step == LockStep::STORED);
+    BOOST_REQUIRE(Fixture::PendingRetry(manager, child->GetHash()));
+    BOOST_REQUIRE(!Fixture::InputRequested(manager, child->vin[0].prevout));
+    Fixture::RetryPending(manager);
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(Fixture::InputRequested(manager, child->vin[0].prevout));
+    BOOST_CHECK(Fixture::PendingRetry(manager, child->GetHash()));
+    BOOST_CHECK(Fixture::IsMined(manager, child->GetHash()));
+}
+
+// The transaction index hears of a block after the block is connected. Until it has read up to the tip, that it does
+// not have a transaction is no answer: the retry of one the coins do not show is neither given up nor offered, and
+// goes on once the index has the block. One with an unspent output does not wait for the index: the coins show it.
+BOOST_FIXTURE_TEST_CASE(retry_waits_until_the_transaction_index_has_the_tip, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto tx{MakeTx()};
+    const auto spender{MakeChild(tx)};
+    const auto seen{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    BOOST_REQUIRE(Accepts(seen));
+    SyncNode();
+    for (const auto& waiting : {tx, seen}) {
+        Fixture::Track(manager, waiting, nullptr);
+        Fixture::AddPendingRetry(manager, waiting->GetHash());
+    }
+    IndexWaitSynced(*g_txindex);
+
+    // The notices of the block wait behind this one: the index does not hear of the block until it is let go (it is,
+    // however the case ends)
+    std::promise<void> holding;
+    std::promise<void> let_go;
+    struct LetGo {
+        std::promise<void>& promise;
+        bool done{false};
+        void Now()
+        {
+            if (!done) promise.set_value();
+            done = true;
+        }
+        ~LetGo() { Now(); }
+    } release{let_go};
+    CallFunctionInValidationInterfaceQueue([&holding, wait = let_go.get_future().share()] {
+        holding.set_value();
+        wait.wait();
+    });
+    holding.get_future().wait();
+    SetInstantSend(false);
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*tx}, CMutableTransaction{*spender}, CMutableTransaction{*seen}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 4U);
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    BOOST_REQUIRE(Fixture::UnspentInChain(manager, *tx) == nullptr);
+    BOOST_REQUIRE(Fixture::UnspentInChain(manager, *seen) == index);
+    manager.BlockConnected(std::make_shared<const CBlock>(block), index);
+    SetInstantSend(true);
+    Fixture::SetMasternode(manager, true);
+    Fixture::RetryPending(manager);
+    BOOST_CHECK(Fixture::InputRequested(manager, seen->vin[0].prevout));
+    BOOST_CHECK(Fixture::IsMined(manager, seen->GetHash()));
+    BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Fixture::IsMined(manager, tx->GetHash()));
+
+    release.Now();
+    IndexWaitSynced(*g_txindex);
+    Fixture::RetryPending(manager);
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(Fixture::IsMined(manager, tx->GetHash()));
+}
+
+// The transaction index keeps the entry of a block that left the chain. A transaction it still shows in such a block,
+// which is in neither the mempool nor the chain, is not offered: with the index at the tip its retry ends, and the
+// tracking learns no block.
+BOOST_FIXTURE_TEST_CASE(retry_ends_for_a_transaction_the_index_shows_in_a_block_off_the_chain, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto tx{MakeTx()};
+    const auto spender{MakeChild(tx)};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::Track(manager, tx, nullptr);
+
+    SetInstantSend(false);
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*tx}, CMutableTransaction{*spender}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    BOOST_REQUIRE_EQUAL(block.vtx.size(), 3U);
+    // The block leaves the chain; its transactions, back in the mempool, leave that too; another block comes
+    BlockValidationState state;
+    BOOST_REQUIRE(m_node.chainman->ActiveChainstate().InvalidateBlock(state, index));
+    BOOST_REQUIRE(WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip()) == index->pprev);
+    BOOST_REQUIRE(pool.exists(tx->GetHash()));
+    Remove(tx, MemPoolRemovalReason::SIZELIMIT);
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    BOOST_REQUIRE(!pool.exists(spender->GetHash()));
+    const CBlock next{CreateAndProcessBlock({}, pay_to)};
+    BOOST_REQUIRE(WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockHash()) == next.GetHash());
+    BOOST_REQUIRE(next.GetHash() != block.GetHash());
+    IndexWaitSynced(*g_txindex);
+    uint256 indexed_in;
+    CTransactionRef indexed;
+    BOOST_REQUIRE(g_txindex->FindTx(tx->GetHash(), indexed_in, indexed));
+    BOOST_REQUIRE(indexed_in == block.GetHash());
+    BOOST_REQUIRE(Fixture::Tracked(manager, tx->GetHash()) != nullptr);
+    BOOST_REQUIRE(Fixture::UnspentInChain(manager, *tx) == nullptr);
+
+    Fixture::AddPendingRetry(manager, tx->GetHash());
+    SetInstantSend(true);
+    Fixture::SetMasternode(manager, true);
+    Fixture::RetryPending(manager);
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(!Fixture::PendingRetry(manager, tx->GetHash()));
+    BOOST_CHECK(!Fixture::InputRequested(manager, tx->vin[0].prevout));
+    BOOST_CHECK(!Fixture::IsMined(manager, tx->GetHash()));
+}
+
+// Before the height the tracking still holds a transaction that left the mempool without a lock: the signature of its
+// lock that comes after the record expired builds the lock from it, as the record did before. The lock waits for its
+// transaction, and the peers are asked for it.
+BOOST_FIXTURE_TEST_CASE(lock_signed_after_its_record_expired_is_built_of_the_tracked_transaction, LateLockedMempoolSetup)
+{
+    NameTip();
+    BOOST_REQUIRE(!manager.KeepsLockedTxs());
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::SetMasternode(manager, true);
+    Fixture::Track(manager, tx, nullptr);
+    const auto lock{LockFor(tx)};
+    const uint256 hash{::SerializeHash(*lock)};
+    BOOST_REQUIRE(Fixture::RecordCreating(manager, lock));
+    Remove(tx, MemPoolRemovalReason::SIZELIMIT);
+    BOOST_REQUIRE(Fixture::Tracked(manager, tx->GetHash()) != nullptr);
+    SweepAfter(Fixture::Grace());
+    BOOST_REQUIRE(!Fixture::CreatingRecord(manager, tx->GetHash()));
+
+    Fixture::HearLockSig(manager, lock);
+    BOOST_CHECK(Fixture::HasPending(manager, hash));
+    uint256 asked;
+    Fixture::SetAskPeersHook(manager, [&](const uint256& txid) { asked = txid; });
+    Fixture::WorkerStep(manager, peerman);
+    Fixture::SetAskPeersHook(manager, {});
+    BOOST_CHECK(Fixture::HasNoTx(manager, hash));
+    BOOST_CHECK(asked == tx->GetHash());
+    Fixture::SetMasternode(manager, false);
 }
 
 struct KeepHeightDevNetSetup : BasicTestingSetup {
