@@ -98,8 +98,11 @@ The fee-paying transaction was found in 139707, whose coinbase pays exactly
 ## How to repeat it
 
 1. The historical run started with a v22.1.4 copy at height 139554, before the v23 rules took effect. Reproducing that run requires a pre-v23 copy at the same point. Work on the copy, never on the original, and remove `wallets/` and
-   `backups/` from it. If the data directory itself holds wallets, remove those too
-   (`wallet.dat`, named wallet directories and older wallet files). Do not start
+   `backups/` from it, and the automatic wallet backups from a directory set with
+   `-walletbackupsdir` if it is inside the copy. If the data directory itself holds wallets, remove those too
+   (`wallet.dat`, named wallet directories and older wallet files), with what a
+   wallet there keeps beside it: the Berkeley DB log directory `database/` and
+   the SQLite journal `wallet.dat-journal`, which can hold wallet data. Do not start
    a test node with the original configuration or settings files: give each one
    its own minimal configuration and a fresh settings file inside its copy, and
    keep every wallet a test node uses inside that copy, so that no test node can

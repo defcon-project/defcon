@@ -51,7 +51,7 @@ rpcport=4000
 
 ## Configuration File Path
 
-The configuration file is not automatically created; you can create it using your favorite text editor. By default, the configuration file name is `defcon.conf` and it is located in the DeFCoN data directory, but both the data directory and the configuration file path may be changed using the `-datadir` and `-conf` command-line options.
+If no `-conf` option is given and the configuration file does not exist at its default path, the software creates an empty one there at startup, and stops with an error if it cannot; it writes no settings into it, you add them using your favorite text editor. A file named with `-conf` is never created: it has to exist. By default, the configuration file name is `defcon.conf` and it is located in the DeFCoN data directory, but both the data directory and the configuration file path may be changed using the `-datadir` and `-conf` command-line options.
 
 The `includeconf=<file>` option in the `defcon.conf` file can be used to include additional configuration files.
 

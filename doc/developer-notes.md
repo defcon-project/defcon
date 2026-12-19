@@ -1177,8 +1177,12 @@ you must be aware of.
 
 In most configurations, we use the default LevelDB value for `max_open_files`,
 which is 1000 at the time of this writing. If LevelDB actually uses this many
-file descriptors, it will cause problems with the node's `select()` loop, because
-it may cause new sockets to be created where the fd value is >= 1024. For this
+file descriptors, it will cause problems where the node is bound to the limit of
+`select()`, because
+it may cause new sockets to be created where the fd value is >= 1024. On Unix
+systems that is the case with `-socketevents=select` (the default is `epoll` on
+Linux and `kqueue` on FreeBSD and macOS), and in every mode where the node is
+built without `poll()`, as on macOS: there it refuses such a socket. For this
 reason, on 64-bit Unix systems, we rely on an internal LevelDB optimization that
 uses `mmap()` + `close()` to open table files without actually retaining
 references to the table file descriptors. If you are upgrading LevelDB, you must
