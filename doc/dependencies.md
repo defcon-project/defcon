@@ -9,7 +9,7 @@ Pinned versions are taken from the [depends recipes](../depends/packages/). GMP 
 | Boost | [1.81.0](https://www.boost.org/users/download/) | [1.73.0](https://github.com/bitcoin/bitcoin/pull/29066) |  |  |
 | Clang<sup>[ \* ](#note1)</sup> |  | [5.0+](https://releases.llvm.org/download.html) (C++17 support, with a standard library that provides `std::filesystem`) |  |  |
 | fontconfig | [2.12.1](https://www.freedesktop.org/software/fontconfig/release/) |  | Yes |  |
-| FreeType | [2.11.0](https://download.savannah.gnu.org/releases/freetype) |  |  | [Yes](../depends/packages/qt.mk) (Android only) |
+| FreeType | [2.11.0](https://download.savannah.gnu.org/releases/freetype) |  | Yes (Linux only) | [Yes](../depends/packages/qt.mk) (Android only) |
 | GCC |  | [8+](https://gcc.gnu.org/) (C++17 and `std::filesystem`) |  |  |
 | glibc | | [2.31](https://www.gnu.org/software/libc/) |  |  |
 | GMP | [6.3.0](../depends/packages/gmp.mk) |  |  |  |

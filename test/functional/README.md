@@ -176,6 +176,10 @@ with node.profile_with_perf("inspect-chain"):
     node.getblockchaininfo()
 ```
 
+A test that passes removes its directory on exit, and the profile data with
+it. Run a test that uses `profile_with_perf` with `--nocleanup` to keep the
+data; a run with `--perf` keeps it too.
+
 To see useful textual output, run
 
 ```sh
