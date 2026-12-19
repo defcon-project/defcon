@@ -167,6 +167,7 @@ static constexpr size_t MAX_PENDING_RECSIGS_TOTAL{10000};
 
 class CSigningManager
 {
+    friend struct InstantSendQueueTest;
 private:
 
     CRecoveredSigsDb db;

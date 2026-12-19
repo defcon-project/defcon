@@ -7,6 +7,7 @@
 
 #include <dbwrapper.h>
 #include <threadinterrupt.h>
+#include <uint256.h>
 #include <validationinterface.h>
 
 #include <atomic>
@@ -19,6 +20,7 @@ struct IndexSummary {
     std::string name;
     bool synced{false};
     int best_block_height{0};
+    uint256 best_block_hash; //!< null while the index has read no block
 };
 
 /**

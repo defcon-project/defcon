@@ -31,6 +31,9 @@
 #include <validation.h>
 
 #include <algorithm>
+#include <map>
+#include <tuple>
+#include <utility>
 
 #include <cxxtimer.hpp>
 
@@ -663,9 +666,14 @@ bool CInstantSendManager::TrySignInputLocks(const CTransaction& tx, bool fRetroa
             return false;
         }
     }
+    const InputRequest written{tx.GetHash(), {GetTime<std::chrono::seconds>(), std::chrono::seconds{0}}};
     if (!fRetroactive && alreadyVotedCount == ids.size()) {
         LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: already voted on all inputs, bailing out\n", __func__,
                  tx.GetHash().ToString());
+        // The votes stay, a record may have expired since (the transaction came back): the recovered signature of an
+        // input still has to reach the lock (HandleNewRecoveredSig)
+        LOCK(cs_inputReqests);
+        for (const auto& id : ids) inputRequestIds.insert_or_assign(id, written);
         return true;
     }
 
@@ -675,7 +683,7 @@ bool CInstantSendManager::TrySignInputLocks(const CTransaction& tx, bool fRetroa
     for (const auto i : irange::range(tx.vin.size())) {
         const auto& in = tx.vin[i];
         auto& id = ids[i];
-        WITH_LOCK(cs_inputReqests, inputRequestIds.emplace(id));
+        WITH_LOCK(cs_inputReqests, inputRequestIds.insert_or_assign(id, written));
         LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: trying to vote on input %s with id %s. fRetroactive=%d\n", __func__,
                  tx.GetHash().ToString(), in.prevout.ToStringShort(), id.ToString(), fRetroactive);
         if (sigman.AsyncSignIfMember(llmqType, shareman, id, tx.GetHash(), {}, fRetroactive)) {
@@ -773,8 +781,61 @@ MessageProcessingResult CInstantSendManager::HandleNewRecoveredSig(const CRecove
         HandleNewInputLockRecoveredSig(recoveredSig, txid);
     } else if (/*isInstantSendLock=*/ WITH_LOCK(cs_creating, return creatingInstantSendLocks.count(recoveredSig.getId()))) {
         HandleNewInstantSendLockRecoveredSig(recoveredSig);
+    } else if (m_is_masternode && recoveredSig.getLlmqType() == GetLLMQType()) {
+        // No record names this signature. The records are a shortcut and do not last (ExpireSigningRecords, a
+        // restart): the signature of a lock still builds the lock of a transaction the node has.
+        HandleLateLockRecoveredSig(recoveredSig);
     }
     return {};
+}
+
+void CInstantSendManager::HandleLateLockRecoveredSig(const CRecoveredSig& recoveredSig)
+{
+    // The usual case first: the lock came from a peer before its signature did (the signing manager then hears the
+    // signature of the lock itself, ProcessPendingInstantSendLocks), and is stored
+    if (IsLocked(recoveredSig.getMsgHash())) return;
+    // The transaction the signature is for, if it is for one: in the mempool or in a block, or one the tracking still
+    // holds (before the rules of nInstantSendLockedMempoolHeight a transaction that left the mempool without a lock
+    // stays tracked)
+    uint256 hashBlock;
+    CTransactionRef tx = GetTransaction(/* block_index */ nullptr, &mempool, recoveredSig.getMsgHash(), Params().GetConsensus(), hashBlock);
+    if (!tx) tx = TrackedTx(recoveredSig.getMsgHash());
+    if (!tx || tx->vin.empty()) {
+        return;
+    }
+    // As where the node signs (ProcessTx): while the signing of mempool transactions is off, only the lock of a
+    // transaction it finds in a block is built
+    if (!IsInstantSendMempoolSigningEnabled() && hashBlock.IsNull() && !TrackedInChain(tx->GetHash())) {
+        return;
+    }
+    QueueLockOfRecoveredSig(*tx, recoveredSig);
+}
+
+void CInstantSendManager::QueueLockOfRecoveredSig(const CTransaction& tx, const CRecoveredSig& recoveredSig)
+{
+    auto islock = std::make_shared<CInstantSendLock>();
+    islock->txid = tx.GetHash();
+    for (const auto& in : tx.vin) {
+        islock->inputs.emplace_back(in.prevout);
+    }
+    // Only the signature of this very lock: of the request id of the outputs the transaction spends, for its txid
+    if (recoveredSig.getId() != islock->GetRequestId() || recoveredSig.getMsgHash() != islock->txid) {
+        return;
+    }
+
+    // The cycle is that of the quorum that signed, as where the node names the quorum it asks (TrySignInstantSendLock)
+    const auto& llmq_params_opt = Params().GetLLMQ(recoveredSig.getLlmqType());
+    const CBlockIndex* quorum_base = WITH_LOCK(::cs_main, return m_chainstate.m_blockman.LookupBlockIndex(recoveredSig.getQuorumHash()));
+    if (!llmq_params_opt || quorum_base == nullptr) {
+        return;
+    }
+    const int cycle_height = quorum_base->nHeight - quorum_base->nHeight % llmq_params_opt->dkgInterval;
+    islock->cycleHash = quorum_base->GetAncestor(cycle_height)->GetBlockHash();
+    islock->sig = recoveredSig.sig;
+
+    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s: building the lock from its recovered signature, no record of it is left\n", __func__,
+             islock->txid.ToString());
+    QueueOwnLock(islock);
 }
 
 void CInstantSendManager::HandleNewInputLockRecoveredSig(const CRecoveredSig& recoveredSig, const uint256& txid)
@@ -832,6 +893,14 @@ try
     auto id = islock.GetRequestId();
 
     if (sigman.HasRecoveredSigForId(llmqType, id)) {
+        // The lock is signed already. Its signature may have come when no record of the lock was left
+        // (ExpireSigningRecords, a restart) and the node did not have the transaction: then nobody here has built the
+        // lock from it. It is built now; nothing is done for a transaction that has its lock, for a lock that is queued
+        // already, nor with the signature of the lock of another transaction that spends these outputs.
+        CRecoveredSig recovered;
+        if (!IsLocked(tx.GetHash()) && sigman.GetRecoveredSigForId(llmqType, id, recovered)) {
+            QueueLockOfRecoveredSig(tx, recovered);
+        }
         return;
     }
 
@@ -849,19 +918,51 @@ try
                              quorum->m_quorum_base_block_index->nHeight % llmq_params_opt->dkgInterval;
     islock.cycleHash = quorum->m_quorum_base_block_index->GetAncestor(cycle_height)->GetBlockHash();
 
-    {
-        LOCK(cs_creating);
-        auto e = creatingInstantSendLocks.emplace(id, std::move(islock));
-        if (!e.second) {
-            return;
-        }
-        txToCreatingInstantSendLocks.emplace(tx.GetHash(), &e.first->second);
+    const uint256 quorum_hash{quorum->m_quorum_base_block_index->GetBlockHash()};
+    if (!RecordCreatingLock(id, std::move(islock), llmqType, quorum_hash)) {
+        return;
     }
 
-    sigman.AsyncSignIfMember(llmqType, shareman, id, tx.GetHash(), quorum->m_quorum_base_block_index->GetBlockHash());
+    sigman.AsyncSignIfMember(llmqType, shareman, id, tx.GetHash(), quorum_hash);
 } catch (const CoinbaseChainlockReadError& e) {
     LogPrintf("%s: local ChainLock history unavailable: %s\n", __func__, e.what());
     return;
+}
+
+bool CInstantSendManager::RecordCreatingLock(const uint256& id, CInstantSendLock&& islock, Consensus::LLMQType llmq_type, const uint256& quorum_hash)
+{
+    const SigningTimes now{GetTime<std::chrono::seconds>(), std::chrono::seconds{0}};
+    const uint256 txid{islock.txid};
+    LOCK(cs_creating);
+    const auto [it, inserted] = creatingInstantSendLocks.try_emplace(id, CreatingLock{std::move(islock), now, llmq_type, quorum_hash});
+    if (!inserted) {
+        // The lock of a transaction that comes back: its record lives on from now. The node gave its share to the
+        // quorum the record names, and gives none again: the record stays with that quorum.
+        if (it->second.islock.txid == txid) it->second.times = now;
+        return false;
+    }
+    txToCreatingInstantSendLocks.insert_or_assign(txid, id);
+    return true;
+}
+
+bool CInstantSendManager::SigningQuorumActive(Consensus::LLMQType llmq_type, const uint256& quorum_hash) const
+{
+    if (m_quorum_active_hook_for_test) return m_quorum_active_hook_for_test(llmq_type, quorum_hash);
+    return IsQuorumActive(llmq_type, qman, quorum_hash);
+}
+
+CInstantSendLock CInstantSendManager::TakeCreatingLock(CreatingLocks::iterator it)
+{
+    AssertLockHeld(cs_creating);
+    // The request id is made of the outputs spent, so the caller's transaction (the one a lock or a recovered
+    // signature names) need not be the record's: the index entry that goes is the record's own
+    const auto by_txid = txToCreatingInstantSendLocks.find(it->second.islock.txid);
+    if (by_txid != txToCreatingInstantSendLocks.end() && by_txid->second == it->first) {
+        txToCreatingInstantSendLocks.erase(by_txid);
+    }
+    CInstantSendLock islock{std::move(it->second.islock)};
+    creatingInstantSendLocks.erase(it);
+    return islock;
 }
 
 void CInstantSendManager::HandleNewInstantSendLockRecoveredSig(const llmq::CRecoveredSig& recoveredSig)
@@ -875,9 +976,7 @@ void CInstantSendManager::HandleNewInstantSendLockRecoveredSig(const llmq::CReco
             return;
         }
 
-        islock = std::make_shared<CInstantSendLock>(std::move(it->second));
-        creatingInstantSendLocks.erase(it);
-        txToCreatingInstantSendLocks.erase(islock->txid);
+        islock = std::make_shared<CInstantSendLock>(TakeCreatingLock(it));
     }
 
     if (islock->txid != recoveredSig.getMsgHash()) {
@@ -887,6 +986,11 @@ void CInstantSendManager::HandleNewInstantSendLockRecoveredSig(const llmq::CReco
     }
 
     islock->sig = recoveredSig.sig;
+    QueueOwnLock(islock);
+}
+
+void CInstantSendManager::QueueOwnLock(const CInstantSendLockPtr& islock)
+{
     auto hash = ::SerializeHash(*islock);
 
     {
@@ -907,8 +1011,9 @@ void CInstantSendManager::HandleNewInstantSendLockRecoveredSig(const llmq::CReco
     // A locally recovered lock is already verified: it is queued even at the limit, which bounds the unverified
     // locks peers send (ProcessMessageInstantSendLock). Making room by dropping an entry could drop another verified
     // lock -- one leaving the no-tx queue, or another of the node's own -- that is then kept nowhere. Verified locks
-    // come only from the no-tx queue (itself bounded) and the node's own signing, so the queue stays bounded. Its
-    // transaction is kept from here until the lock is processed.
+    // come only from the no-tx queue (itself bounded) and from the recovered signatures of locks that the signing
+    // manager has verified (one lock for a signature: with its record, or built without one), so the queue stays
+    // bounded. Its transaction is kept from here until the lock is processed.
     pendingInstantSendLocks.emplace(hash, std::make_pair(-1, islock));
     MarkOnItsWay(islock->txid, hash);
 }
@@ -1348,9 +1453,12 @@ CInstantSendManager::LockOutcome CInstantSendManager::ProcessInstantSendLock(Nod
     LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s: processing islock, peer=%d\n", __func__,
              islock->txid.ToString(), hash.ToString(), from);
     {
+        // A lock for these outputs is here: the one this node was creating for them goes, of whichever transaction it
+        // was (with the index entry of that transaction, not of the one this lock names)
         LOCK(cs_creating);
-        creatingInstantSendLocks.erase(islock->GetRequestId());
-        txToCreatingInstantSendLocks.erase(islock->txid);
+        if (const auto it = creatingInstantSendLocks.find(islock->GetRequestId()); it != creatingInstantSendLocks.end()) {
+            TakeCreatingLock(it);
+        }
     }
     const LockOutcome dropped{LockStep::DROPPED, std::nullopt};
     if (db.KnownInstantSendLock(hash)) {
@@ -1520,6 +1628,25 @@ const CBlockIndex* CInstantSendManager::FindUnspentInChain(const CTransaction& t
     return nullptr;
 }
 
+std::pair<const CBlockIndex*, bool> CInstantSendManager::FindIndexedInChain(const uint256& txid) const
+{
+    if (!g_txindex) return {nullptr, true};
+    // The index's best block first: the index has written every block up to it and takes no entry out, so what it does
+    // not have after this, no block up to that one has
+    const IndexSummary summary{g_txindex->GetSummary()};
+    uint256 block_hash;
+    CTransactionRef found;
+    const bool indexed{g_txindex->FindTx(txid, block_hash, found)};
+    LOCK(::cs_main);
+    if (indexed) {
+        // (The index keeps the entry of a block that was disconnected until another block has the transaction)
+        const CBlockIndex* pindex{m_chainstate.m_blockman.LookupBlockIndex(block_hash)};
+        if (pindex != nullptr && m_chainstate.m_chain.Contains(pindex)) return {pindex, true};
+    }
+    const CBlockIndex* tip{m_chainstate.m_chain.Tip()};
+    return {nullptr, summary.synced && tip != nullptr && summary.best_block_hash == tip->GetBlockHash()};
+}
+
 std::optional<std::pair<uint256, NoTxLockQueue::Entry>> CInstantSendManager::RequeueWaitingLock(const uint256& txid)
 {
     AssertLockHeld(cs_pendingLocks);
@@ -1568,6 +1695,16 @@ CTransactionRef CInstantSendManager::TrackedTx(const uint256& txid) const
     return it == nonLockedTxs.end() ? nullptr : it->second.tx;
 }
 
+bool CInstantSendManager::TrackedInChain(const uint256& txid) const
+{
+    const CBlockIndex* mined{nullptr};
+    {
+        LOCK(cs_nonLocked);
+        if (const auto it{nonLockedTxs.find(txid)}; it != nonLockedTxs.end()) mined = it->second.pindexMined;
+    }
+    return mined != nullptr && WITH_LOCK(::cs_main, return m_chainstate.m_chain.Contains(mined));
+}
+
 void CInstantSendManager::AskPeersForTx(PeerManager& peerman, const uint256& txid)
 {
     if (m_ask_peers_hook_for_test) m_ask_peers_hook_for_test(txid);
@@ -1605,6 +1742,9 @@ void CInstantSendManager::TransactionRemovedFromMempool(const CTransactionRef& t
         // is also called for a transaction a peer sent that was not accepted. (Before them it stays tracked, as it
         // always did.)
         if (KeepsLockedTxs()) RemoveNonLockedTx(tx->GetHash(), false, /*keepMined=*/true);
+        // A removal from the mempool starts the grace of the signing records; a transaction that was not accepted says
+        // nothing of the mempool
+        if (reason) SigningRecordsLeft(*tx);
         return;
     }
 
@@ -1765,9 +1905,137 @@ void CInstantSendManager::RemoveConflictedTx(const CTransaction& tx)
 
     LOCK(cs_inputReqests);
     for (const auto& in : tx.vin) {
-        auto inputRequestId = ::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, in));
+        // The request id of an input is made from the output it spends, as everywhere else (TrySignInputLocks)
+        auto inputRequestId = ::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, in.prevout));
         inputRequestIds.erase(inputRequestId);
     }
+}
+
+void CInstantSendManager::SigningRecordsLeft(const CTransaction& tx)
+{
+    const auto now{GetTime<std::chrono::seconds>()};
+    const uint256& txid{tx.GetHash()};
+    {
+        LOCK(cs_inputReqests);
+        for (const auto& in : tx.vin) {
+            const auto it{inputRequestIds.find(::SerializeHash(std::make_pair(INPUTLOCK_REQUESTID_PREFIX, in.prevout)))};
+            // Of the transactions that spend an output, the record is of the one that wrote it last
+            if (it != inputRequestIds.end() && it->second.txid == txid) it->second.times.left = now;
+        }
+    }
+    LOCK(cs_creating);
+    const auto by_txid{txToCreatingInstantSendLocks.find(txid)};
+    if (by_txid == txToCreatingInstantSendLocks.end()) return;
+    const auto it{creatingInstantSendLocks.find(by_txid->second)};
+    if (it != creatingInstantSendLocks.end() && it->second.islock.txid == txid) it->second.times.left = now;
+}
+
+bool CInstantSendManager::ExpireSigningRecords()
+{
+    if (!m_is_masternode) return false;
+    const auto now{GetTime<std::chrono::seconds>()};
+    // At most every SIGNING_RECORD_SWEEP; a clock set back does not hold the sweep up
+    if (now >= m_last_signing_sweep && now - m_last_signing_sweep < SIGNING_RECORD_SWEEP) return false;
+    // The time a record's grace runs from: when its transaction was seen leaving the mempool, else when it was written.
+    // One whose grace may have passed is looked at (one written ahead of a clock set back too).
+    const auto grace_start = [](const SigningTimes& times) { return times.left.count() != 0 ? times.left : times.written; };
+    const auto due = [&](const SigningTimes& times) {
+        const auto start{grace_start(times)};
+        return now < start || now - start >= SIGNING_RECORD_GRACE;
+    };
+
+    // 1. The records due, each store under its own lock, one after the other
+    struct DueLock {
+        uint256 id;
+        uint256 txid;
+        SigningTimes times;
+        std::pair<Consensus::LLMQType, uint256> quorum;
+    };
+    std::vector<std::pair<uint256, InputRequest>> inputs;
+    std::vector<DueLock> creating;
+    bool any{false};
+    {
+        LOCK(cs_inputReqests);
+        any = !inputRequestIds.empty();
+        for (const auto& [id, request] : inputRequestIds) {
+            if (due(request.times)) inputs.emplace_back(id, request);
+        }
+    }
+    {
+        LOCK(cs_creating);
+        any = any || !creatingInstantSendLocks.empty();
+        for (const auto& [id, record] : creatingInstantSendLocks) {
+            if (due(record.times)) creating.push_back({id, record.islock.txid, record.times, {record.llmq_type, record.quorum_hash}});
+        }
+    }
+    if (!any) return false;
+    m_last_signing_sweep = now;
+    if (inputs.empty() && creating.empty()) return true;
+
+    // 2. Which of their transactions are in the mempool, under one hold of its lock and none of the two above
+    std::unordered_set<uint256, StaticSaltedHasher> in_mempool;
+    {
+        LOCK(mempool.cs);
+        for (const auto& input : inputs) {
+            if (mempool.exists(input.second.txid)) in_mempool.insert(input.second.txid);
+        }
+        for (const auto& record : creating) {
+            if (mempool.exists(record.txid)) in_mempool.insert(record.txid);
+        }
+    }
+    // And which of the quorums asked to sign the other locks are still active: each quorum is asked once, with none of
+    // the locks above held. (If the question cannot be answered, a local read error, the sweep ends here and has erased
+    // nothing: the worker takes the error.)
+    std::map<std::pair<Consensus::LLMQType, uint256>, bool> quorum_active;
+    for (const auto& record : creating) {
+        if (in_mempool.count(record.txid) != 0) continue;
+        const auto [it, inserted] = quorum_active.try_emplace(record.quorum, false);
+        if (inserted) it->second = SigningQuorumActive(record.quorum.first, record.quorum.second);
+    }
+    if (m_sweep_hook_for_test) m_sweep_hook_for_test();
+
+    // 3. Each record that has not changed since the first step: written anew while it is alive (its transaction is in
+    // the mempool; for a lock being created also while its quorum is active, whose signature can still come); else its
+    // grace starts now, if it had not started (or started ahead of a clock set back); else it goes
+    enum class Fate { KEEP, ERASE };
+    const auto settle = [&](SigningTimes& times, bool alive) {
+        if (alive) {
+            times = {now, std::chrono::seconds{0}};
+            return Fate::KEEP;
+        }
+        if (times.left.count() == 0 || times.left > now) {
+            times.left = now;
+            return Fate::KEEP;
+        }
+        return Fate::ERASE;
+    };
+    size_t erased{0};
+    {
+        LOCK(cs_inputReqests);
+        for (const auto& [id, seen] : inputs) {
+            const auto it{inputRequestIds.find(id)};
+            if (it == inputRequestIds.end() || !(it->second == seen)) continue;
+            if (settle(it->second.times, in_mempool.count(seen.txid) != 0) == Fate::ERASE) {
+                inputRequestIds.erase(it);
+                ++erased;
+            }
+        }
+    }
+    {
+        LOCK(cs_creating);
+        for (const auto& seen : creating) {
+            const auto it{creatingInstantSendLocks.find(seen.id)};
+            if (it == creatingInstantSendLocks.end() || it->second.islock.txid != seen.txid || !(it->second.times == seen.times)) continue;
+            const bool alive{in_mempool.count(seen.txid) != 0 || quorum_active.at(seen.quorum)};
+            if (settle(it->second.times, alive) == Fate::ERASE) {
+                TakeCreatingLock(it);
+                ++erased;
+            }
+        }
+    }
+    LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- looked at %d input and %d lock signing records, %d expired\n",
+             __func__, inputs.size(), creating.size(), erased);
+    return true;
 }
 
 void CInstantSendManager::TruncateRecoveredSigsForInputs(const llmq::CInstantSendLock& islock)
@@ -1995,6 +2263,7 @@ void CInstantSendManager::ProcessPendingRetryLockTxs()
     int retryCount = 0;
     for (const auto& txid : retryTxs) {
         CTransactionRef tx;
+        const CBlockIndex* pindexMined{nullptr};
         {
             {
                 LOCK(cs_nonLocked);
@@ -2003,9 +2272,41 @@ void CInstantSendManager::ProcessPendingRetryLockTxs()
                     continue;
                 }
                 tx = it->second.tx;
+                pindexMined = it->second.pindexMined;
             }
             if (!tx) {
                 continue;
+            }
+            // Offered again only while the node has it: in its mempool, or in a block of the active chain. Before the
+            // rules of nInstantSendLockedMempoolHeight a transaction that left the mempool without a lock stays tracked,
+            // and the lock of a parent puts it here: offered again in every round of the worker, it would write its
+            // signing records anew each time, and they would never expire (ExpireSigningRecords). Its retry ends
+            // instead; back in the mempool or in a block, it comes to ProcessTx on its own.
+            if (!mempool.exists(txid)) {
+                const CBlockIndex* in_chain{nullptr};
+                bool final{true};
+                {
+                    LOCK(::cs_main);
+                    in_chain = pindexMined != nullptr && m_chainstate.m_chain.Contains(pindexMined) ? pindexMined : FindUnspentInChain(*tx);
+                }
+                // Mined and every output spent by blocks since (or by its own block): the coins no longer show it, the
+                // transaction index does
+                if (in_chain == nullptr) std::tie(in_chain, final) = FindIndexedInChain(txid);
+                if (in_chain == nullptr) {
+                    // In neither. While the index has not read up to the tip the answer is not final: the next round
+                    // asks again, and nothing is offered meanwhile.
+                    if (final) WITH_LOCK(cs_pendingRetry, pendingRetryTxs.erase(txid));
+                    continue;
+                }
+                if (in_chain != pindexMined) {
+                    // Mined while the node did not look at blocks (InstantSend was off: BlockConnected), or in another
+                    // block since. The tracking learns the block, as from that block's notice: it lets the transaction
+                    // go, and its retry with it, once the block is confirmed (HandleFullyConfirmedBlock).
+                    LOCK(cs_nonLocked);
+                    if (auto it = nonLockedTxs.find(txid); it != nonLockedTxs.end()) {
+                        it->second.pindexMined = in_chain;
+                    }
+                }
             }
 
             if (LOCK(cs_creating); txToCreatingInstantSendLocks.count(tx->GetHash())) {
@@ -2309,6 +2610,8 @@ void CInstantSendManager::WorkThreadMain(PeerManager& peerman)
             // One batch a round: a round with nothing else to do sleeps as before, and the steps above do not run
             // again for each batch of a long list
             ReofferLeftOutTxs();
+            // At most every SIGNING_RECORD_SWEEP
+            ExpireSigningRecords();
         } catch (const CoinbaseChainlockReadError& e) {
             LogPrintf("%s: local ChainLock history unavailable: %s\n", __func__, e.what());
             // The batch is back in the queue (RequeueOnHistoryReadError). Retry after a pause rather than at the
