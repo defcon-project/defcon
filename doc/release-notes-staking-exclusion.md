@@ -8,5 +8,8 @@ Wallet changes
   stays where it is. The setting applies from the next selection after the call returns: a stake
   already built by then is not undone. It is stored in the wallet, holds across restarts and needs no
   unlock; a wallet with private keys disabled is refused, and so is an address of another kind (a
-  script hash or a BLS address), which never stakes. An older version does not apply the setting, and
-  loses it if that version deletes the address from the address book.
+  script hash or a BLS address), which never stakes. `getstakinginfo` reports, as
+  `excluded.staking_exclusion`, the value of the excluded addresses' outputs that the wallet can spend
+  now (an output locked with `lockunspent` is not counted, and immature value stays under `immature`);
+  it is not part of the warning about value the staking rules will not release. An older version does
+  not apply the setting, and loses it if that version deletes the address from the address book.

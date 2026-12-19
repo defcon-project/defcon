@@ -341,6 +341,25 @@ BOOST_AUTO_TEST_CASE(the_excluded_value_warning_triggers_on_a_recoverable_stake)
 }
 
 /**
+ * Value the user keeps out of staking (setstakingexclusion) is reported, but it
+ * is kept there on purpose, not stuck: it is never a reason to warn.
+ */
+BOOST_AUTO_TEST_CASE(a_staking_exclusion_is_never_a_permanent_exclusion)
+{
+    const CAmount floor_value = 10000 * COIN;
+    StakeSkipReport report;
+    report.staking_exclusion = 50000000 * COIN;
+    BOOST_CHECK_EQUAL(report.Total(), 50000000 * COIN);
+    BOOST_CHECK_EQUAL(PermanentlyExcluded(report), 0);
+    BOOST_CHECK(!ShouldWarnAboutExcludedValue(report, floor_value));
+    BOOST_CHECK(DescribePermanentExclusions(report).empty());
+
+    report.below_min = floor_value;
+    BOOST_CHECK_EQUAL(PermanentlyExcluded(report), floor_value);
+    BOOST_CHECK(DescribePermanentExclusions(report).find("staking_exclusion") == std::string::npos);
+}
+
+/**
  * The wallet has to measure a coin's age the way the kernel does.
  *
  * CheckProofOfStake takes the time of the block being mined and subtracts the
@@ -1263,8 +1282,9 @@ BOOST_FIXTURE_TEST_CASE(staking_info_preserves_selection_and_exclusions, TestCha
 
 /**
  * An address kept out of staking (setstakingexclusion): its outputs are never
- * offered as a kernel, carry no weight and are never combined into a stake. A
- * pay-to-pubkey output of the address's key is the same address. Clearing the exclusion brings the outputs back, and the
+ * offered as a kernel, carry no weight, are never combined into a stake and are
+ * reported under their own name. A pay-to-pubkey output of the address's key is
+ * the same address. Clearing the exclusion brings the outputs back, and the
  * stored record brings it back when the wallet loads.
  */
 BOOST_FIXTURE_TEST_CASE(an_excluded_address_neither_stakes_nor_combines, TestChain100Setup)
@@ -1293,7 +1313,7 @@ BOOST_FIXTURE_TEST_CASE(an_excluded_address_neither_stakes_nor_combines, TestCha
     tx.vout.emplace_back(2 * COIN, fee_pkh);
     tx.vout.emplace_back(1 * COIN, fee_pk);
     const CTransactionRef ref = MakeTransactionRef(tx);
-    // And one more at the fee address in the tip's block, too shallow to stake.
+    // And one more at the fee address in the tip's block, too shallow to stake: immature unless excluded.
     CMutableTransaction shallow;
     shallow.vin.emplace_back(COutPoint(uint256S("02"), 0));
     shallow.vout.emplace_back(4 * COIN, fee_pkh);
@@ -1345,10 +1365,13 @@ BOOST_FIXTURE_TEST_CASE(an_excluded_address_neither_stakes_nor_combines, TestCha
         return outputs;
     };
 
-    // Without an exclusion every deep output stakes and every other one can be combined.
+    // Without an exclusion every deep output stakes and every other one can be combined; the shallow one is immature.
     BOOST_CHECK(selected() == (std::set<COutPoint>{out(0), out(1), out(2), out(3)}));
     BOOST_CHECK_EQUAL(staker.GetStakeWeight(time, height), uint64_t(26 * COIN));
     BOOST_CHECK(combined() == (std::set<COutPoint>{out(1), out(2), out(3)}));
+    StakeSkipReport report = staker.ExplainExcludedCoins(time, height);
+    BOOST_CHECK_EQUAL(report.staking_exclusion, 0);
+    BOOST_CHECK_EQUAL(report.immature, 4 * COIN);
 
     {
         LOCK(wallet->cs_wallet);
@@ -1359,12 +1382,19 @@ BOOST_FIXTURE_TEST_CASE(an_excluded_address_neither_stakes_nor_combines, TestCha
         BOOST_CHECK(!wallet->IsStakingExcluded(stake_pkh));
         BOOST_CHECK(wallet->GetStakingExclusions() == std::set<CTxDestination>{fee_address});
     }
-    // Both forms of the address are out of selection, weight and combining.
+    // Both forms of the address are out of selection, weight and combining. All three of its outputs are reported
+    // as excluded and under no other reason, the shallow one included.
     BOOST_CHECK(selected() == (std::set<COutPoint>{out(0), out(1)}));
     BOOST_CHECK_EQUAL(staker.GetStakeWeight(time, height), uint64_t(23 * COIN));
     BOOST_CHECK(combined() == std::set<COutPoint>{out(1)});
+    report = staker.ExplainExcludedCoins(time, height);
+    BOOST_CHECK_EQUAL(report.staking_exclusion, 7 * COIN);
+    BOOST_CHECK_EQUAL(report.immature, 0);
+    BOOST_CHECK_EQUAL(report.Total(), 7 * COIN);
+    BOOST_CHECK_EQUAL(PermanentlyExcluded(report), 0);
     const StakeWalletInfo info = staker.GetStakingInfo(time, height);
     BOOST_CHECK_EQUAL(info.weight, uint64_t(23 * COIN));
+    BOOST_CHECK_EQUAL(info.excluded.staking_exclusion, 7 * COIN);
     // Still the wallet's to spend.
     BOOST_CHECK_EQUAL(wallet->GetAvailableBalance(), 30 * COIN);
 
@@ -1376,6 +1406,7 @@ BOOST_FIXTURE_TEST_CASE(an_excluded_address_neither_stakes_nor_combines, TestCha
     }
     BOOST_CHECK(selected() == (std::set<COutPoint>{out(0), out(1), out(2), out(3)}));
     BOOST_CHECK_EQUAL(staker.GetStakeWeight(time, height), uint64_t(26 * COIN));
+    BOOST_CHECK_EQUAL(staker.ExplainExcludedCoins(time, height).staking_exclusion, 0);
 
     // The record a wallet loads from its database is the exclusion itself.
     {

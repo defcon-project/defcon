@@ -20,8 +20,8 @@ What is checked:
 - X's fee coin pays a transaction while X is excluded, its change going back to X (T2);
 - across several staked blocks, one of them combining Y's outputs, no output of X is a kernel or a combined input (T1);
 - the exclusion survives a restart (T3);
-- getstakinginfo leaves X's value, the pay-to-pubkey output included, out of the weight: clearing the exclusion adds
-  exactly X's mature value to the weight (T8);
+- getstakinginfo reports X's value, the pay-to-pubkey output included, as excluded.staking_exclusion and leaves it out
+  of the weight: clearing the exclusion adds exactly X's mature value to the weight (T5, T8);
 - cleared, X stakes again: with every other output locked, X's coins win the next blocks (T4).
 """
 
@@ -376,17 +376,20 @@ class PosStakingExclusionTest(BitcoinTestFramework):
         # Combining was at work, and reached Y's outputs, which are larger than X's small two.
         assert combined & y_coins, "no win combined an output of the other address"
 
-        # ---- T8: the weight -------------------------------------------------------------
-        self.log.info("getstakinginfo gives the excluded address's value, pay-to-pubkey included, no weight")
+        # ---- T5, T8: getstakinginfo ----------------------------------------------------
+        self.log.info("getstakinginfo reports the excluded value, pay-to-pubkey included, and gives it no weight")
         x_coins = w.listunspent(0, 9999999, [x_address])
         assert_equal({(u["txid"], u["vout"]) for u in x_coins}, {x_small, x_p2pk, x_big, change})
         assert all(u["spendable"] for u in x_coins)
+        x_total = sum(u["amount"] for u in x_coins)
         mature = [u for u in x_coins if u["confirmations"] >= KERNEL_DEPTH]
         assert_equal({(u["txid"], u["vout"]) for u in mature}, {x_small, x_p2pk, x_big})
         x_weight = int(sum(u["amount"] for u in mature) * SATS)
         excluded = self.staking_info(node, "mn")
+        assert_equal(Decimal(str(excluded["excluded"]["staking_exclusion"])), x_total)
         assert_equal(w.setstakingexclusion(x_address, False), False)
         included = self.staking_info(node, "mn")
+        assert "staking_exclusion" not in included.get("excluded", {})
         assert_equal(included["weight"] - excluded["weight"], x_weight)
         assert_equal(w.setstakingexclusion(x_address, True), True)
         assert_equal(self.staking_info(node, "mn")["weight"], excluded["weight"])

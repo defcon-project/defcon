@@ -45,7 +45,7 @@ void StakeSkipReport::Add(StakeEligibility why, CAmount value)
 
 CAmount StakeSkipReport::Total() const
 {
-    return immature + bls + below_min + above_max + collateral + coinjoin + too_young + too_old;
+    return immature + bls + below_min + above_max + collateral + coinjoin + too_young + too_old + staking_exclusion;
 }
 
 CAmount PermanentlyExcluded(const StakeSkipReport& report)
@@ -202,6 +202,13 @@ StakeSkipReport CStakeWallet::ExplainExcludedCoins(int64_t nTime, int nHeight, c
         const CAmount value = pcoin->tx->vout[i].nValue;
         // The shared list can be wider than AvailableCoins' default range.
         if (value < 1 || value > MAX_MONEY) continue;
+
+        // The user's choice comes before the rules, so these coins never count
+        // towards the permanent-exclusion warning.
+        if (wallet->IsStakingExcluded(pcoin->tx->vout[i].scriptPubKey)) {
+            report.staking_exclusion += value;
+            continue;
+        }
 
         const int nDepth = pcoin->GetDepthInMainChain();
 
