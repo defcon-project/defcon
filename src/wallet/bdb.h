@@ -110,11 +110,11 @@ public:
     void Open() override;
 
     /** Rewrite the entire database on disk, with the exception of key pszSkip if non-zero.
-     *  False if the file could not be copied: it is left as it was. Also false, as before this change, if the removal
-     *  of the file or the rename of the copy to its name fails: the log names the paths of the step that failed.
-     *  A copy that an earlier rewrite left under the copy's name keeps every record it has, as before this change: a
-     *  successful rewrite gives the same file as one without it if each of those records, key and value, is one that
-     *  the rewrite writes.
+     *  The copy is made under a free name of its own, drawn at random, whose database "main" is created exclusively;
+     *  then, as before this change, the file is removed and the copy is renamed to its name. False if no free name is
+     *  drawn, if the environment sets data directories, or if the file could not be copied: it is left as it was, and a
+     *  copy that is not complete stays under its name. Also false, as before this change, if the removal of the file or
+     *  the rename of the copy to its name fails: the log names the paths of the step that failed.
      */
     bool Rewrite(const char* pszSkip=nullptr) override;
 
@@ -184,13 +184,15 @@ protected:
     virtual int RemoveFile(const std::string& filename);
     /** Writes one record into the copy, unless the copy has its key (DB_KEYEXIST then). */
     virtual int PutRecord(Db& copy, Dbt& key, Dbt& value);
+    /** The random number that the copy's name is made of, drawn again for each try. */
+    virtual uint32_t RewriteNonce();
 
 private:
     /** Copies the records of source to copy, without those whose key starts with skip, and with this client's version;
-     *  false if the copy is not complete. A key that the copy already has keeps the copy's record. */
+     *  false if the copy is not complete, also when the copy has a key already. */
     bool CopyRecords(BerkeleyBatch& source, Db& copy, std::string_view skip);
-    /** Copies the file without the records whose key starts with skip, and puts the copy in its place: the file is
-     *  removed, then the copy is renamed, as before this change. */
+    /** Copies the file without the records whose key starts with skip under a free name, and puts the copy in its
+     *  place: the file is removed, then the copy is renamed, as before this change. */
     bool RewriteFile(std::string_view skip);
     /** Closes the handle of the file, if it is open; the code of the close. */
     int CloseHandle();
