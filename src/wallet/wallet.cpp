@@ -34,6 +34,7 @@
 #include <util/error.h>
 #include <util/fees.h>
 #include <util/moneystr.h>
+#include <util/strencodings.h>
 #include <util/string.h>
 #include <util/translation.h>
 #ifdef USE_BDB
@@ -53,6 +54,7 @@
 
 #include <algorithm>
 #include <assert.h>
+#include <string_view>
 
 using interfaces::FoundBlock;
 
@@ -5977,6 +5979,20 @@ bool CWallet::BackupWallet(const std::string& strDest) const
 // This should be called carefully:
 // either supply the actual wallet_path to make a raw copy of wallet.dat or "" to backup current instance via BackupWallet()
 #ifdef USE_BDB
+//! Whether a file in the backups folder is an automatic backup of the wallet: the wallet's name and the time of the
+//! backup, as AutoBackupWallet names it. Other files there are not counted, whatever their age: when the folder is the
+//! wallet's own, a rewrite's files are among them, also those of a wallet whose name is a number.
+static bool IsAutoBackupOf(const std::string& filename, const std::string& wallet_name)
+{
+    static constexpr std::string_view TIME{".0000-00-00-00-00"};
+    if (filename.size() != wallet_name.size() + TIME.size() || filename.compare(0, wallet_name.size(), wallet_name) != 0) return false;
+    for (size_t i{0}; i < TIME.size(); ++i) {
+        const char c{filename[wallet_name.size() + i]};
+        if (TIME[i] == '0' ? !IsDigit(c) : c != TIME[i]) return false;
+    }
+    return true;
+}
+
 bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings)
 {
     std::string strWalletName = GetName();
@@ -6097,8 +6113,8 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
         if ( fs::is_regular_file(dir_iter->status()))
         {
             currentFile = dir_iter->path().filename();
-            // Only add the backups for the current wallet, e.g. wallet.dat.*
-            if (fs::PathToString(dir_iter->path().stem()) == strWalletName) {
+            // Only add the backups of the current wallet, e.g. wallet.dat.2026-12-17-09-30
+            if (IsAutoBackupOf(fs::PathToString(dir_iter->path().filename()), strWalletName)) {
                 folder_set.insert(folder_set_t::value_type(
                     // TODO: C++17 compliant time conversion code is abominable, switch to C++20
                     //       compliant code when C++17 support is dropped

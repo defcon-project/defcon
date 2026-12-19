@@ -5,6 +5,7 @@
 
 #include <compat/compat.h>
 #include <fs.h>
+#include <random.h>
 #include <wallet/bdb.h>
 #include <wallet/db.h>
 
@@ -13,7 +14,9 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <string_view>
+#include <system_error>
 
 #include <sys/stat.h>
 
@@ -483,7 +486,7 @@ int BerkeleyDatabase::OpenRewriteCopy(Db& copy, const std::string& filename)
                      filename.c_str(), // Filename
                      "main",           // Logical db name
                      DB_BTREE,         // Database type
-                     DB_CREATE,        // Flags
+                     DB_CREATE | DB_EXCL, // Flags
                      0);
 }
 
@@ -526,23 +529,77 @@ bool BerkeleyDatabase::CopyRecords(BerkeleyBatch& source, Db& copy, const std::s
         }
         Dbt dat_key(key.data(), key.size());
         Dbt dat_value(value.data(), value.size());
-        // A key that the copy already has keeps the copy's record, as before the change (DB_KEYEXIST): a rewrite that
-        // stopped earlier leaves the records that it copied. Any other code stops the copy, also one of Berkeley DB's
-        // own, which are negative: the record would be missing from the copy.
-        if (const int ret{PutRecord(copy, dat_key, dat_value)}; ret != 0 && ret != DB_KEYEXIST) break;
+        // The copy's database "main" is new (DB_EXCL): a key that it has already (DB_KEYEXIST) is an error, as is any
+        // other code, also one of Berkeley DB's own, which are negative. The copy stops: it can then not be told to hold
+        // the original's records.
+        if (const int ret{PutRecord(copy, dat_key, dat_value)}; ret != 0) break;
     }
     source.CloseCursor();
     return complete;
 }
 
+uint32_t BerkeleyDatabase::RewriteNonce()
+{
+    return static_cast<uint32_t>(GetRand(uint64_t{1} << 32));
+}
+
 bool BerkeleyDatabase::RewriteFile(const std::string_view skip)
 {
+    const auto full_path = [&](const std::string& filename) { return fs::PathToString(env->Directory() / fs::PathFromString(filename)); };
+    // A name is free when nothing is there, not even a link, and no database of the environment has a name that starts
+    // with it once the name keeps only its ASCII letters, digits and dots, in lowercase: a file system can take two
+    // names that differ in case only for one, HFS+ leaves some characters out when it compares names, Berkeley DB takes
+    // a name up to a NUL byte, and Win32 drops dots and spaces at the end of a name and takes what follows a colon for a
+    // stream of the file. A name taken that need not be costs a draw. A name that a file system folds into more letters
+    // than it has, or a link under a database's name that points at the name, is not looked at: it would have to name
+    // the draw before it is made. Any other type or error, ENAMETOOLONG among them, takes the name. (libstdc++ reports a
+    // missing file with ENOENT in ec; the name is in lowercase.)
+    const auto letters_of = [](const std::string& name) {
+        std::string letters;
+        for (const char c : name) {
+            const char lower{ToLower(c)};
+            if (IsDigit(lower) || (lower >= 'a' && lower <= 'z') || lower == '.') letters += lower;
+        }
+        return letters;
+    };
+    const auto is_free = [&](const std::string& name) {
+        std::error_code ec;
+        const fs::file_status status{fs::symlink_status(env->Directory() / fs::PathFromString(name), ec)};
+        const bool no_file{status.type() == fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory)};
+        const bool no_database{std::none_of(env->m_databases.begin(), env->m_databases.end(),
+                                            [&](const auto& database) { return letters_of(database.first).rfind(name, 0) == 0; })};
+        return no_file && no_database;
+    };
+    // The copy's name, from a random number and not from the file's name: no path that writes without cs_db can know
+    // it before, it takes no name that a file or database has, and its 12 bytes are fewer than Berkeley DB's own
+    // temporary names take.
+    std::string copy_file;
+    const auto draw_name = [&] {
+        for (int draw = 0; draw < 8; ++draw) {
+            copy_file = strprintf("%08x", RewriteNonce()) + ".rew";
+            if (is_free(copy_file)) return true;
+        }
+        return false;
+    };
+
     // The original is opened first, as it was before the change. One that does not open stops the rewrite with the
     // error of its batch.
     std::unique_ptr<BerkeleyBatch> source{MakeRewriteSource()};
-
-    const auto full_path = [&](const std::string& filename) { return fs::PathToString(env->Directory() / fs::PathFromString(filename)); };
-    const std::string copy_file{strFile + ".rewrite"};
+    // Berkeley DB looks a name up in the data directories that a DB_CONFIG file of the environment sets, and the name
+    // is looked at in the environment's own folder only: such an environment is not rewritten.
+    const char** dirs{nullptr};
+    if (const int ret{env->dbenv->get_data_dirs(&dirs)}; ret != 0) {
+        LogPrintf("BerkeleyBatch::Rewrite: %s in the environment %s is not rewritten: its data directories can't be read (error %d)\n", strFile, fs::PathToString(env->Directory()), ret);
+        return false;
+    }
+    if (dirs && *dirs) {
+        LogPrintf("BerkeleyBatch::Rewrite: %s in the environment %s is not rewritten: the environment sets data directories\n", strFile, fs::PathToString(env->Directory()));
+        return false;
+    }
+    if (!draw_name()) {
+        LogPrintf("BerkeleyBatch::Rewrite: No free name for the rewrite of %s\n", full_path(strFile));
+        return false;
+    }
 
     bool copied{false};
     { // surround usage of db with extra {}
@@ -552,6 +609,9 @@ bool BerkeleyDatabase::RewriteFile(const std::string_view skip)
         } else if (!CopyRecords(*source, copy, skip)) {
             LogPrintf("BerkeleyBatch::Rewrite: Can't copy database file %s into %s\n", full_path(strFile), full_path(copy_file));
         } else {
+            // The copy's name is drawn, so the log names it once the records are in it: the copy can be found when the
+            // original is not closed, or when the rewrite stops between the removal and the rename.
+            LogPrintf("BerkeleyBatch::Rewrite: Copied %s into %s\n", full_path(strFile), full_path(copy_file));
             source->Close();
             // The original is removed below, so its handle is closed now. One whose close fails is left in its place.
             if (const int closed{CloseHandle()}; closed != 0) {
@@ -568,8 +628,7 @@ bool BerkeleyDatabase::RewriteFile(const std::string_view skip)
     }
     // The original's batch is let go before its file is removed.
     source.reset();
-    // A copy that is not complete is left where it is, as it was before the change; a later rewrite keeps the records
-    // that it has (see CopyRecords).
+    // A copy that is not complete is left under its name, which no later rewrite takes again, and nothing is removed.
     if (!copied) return false;
 
     // As before the change, the original is removed and the copy takes its name, and a step that fails fails the
@@ -911,6 +970,15 @@ std::unique_ptr<BerkeleyDatabase> MakeBerkeleyDatabase(const fs::path& path, con
     std::unique_ptr<BerkeleyDatabase> db;
     {
         LOCK(cs_db); // Lock env.m_databases until insert in BerkeleyDatabase constructor
+        // Looked at again under cs_db: the file that MakeDatabase found may be gone since (a rewrite, which holds cs_db,
+        // removes the file before the copy takes its name, and can stop in between), and a database that has to exist
+        // is not made when it is found missing. An error of the look lets the load go on, as before.
+        std::error_code ec;
+        if (options.require_existing && !std::filesystem::exists(data_file, ec) && !ec) {
+            error = Untranslated(strprintf("Failed to load database path '%s'. Data file '%s' does not exist.", fs::PathToString(path), fs::PathToString(data_file)));
+            status = DatabaseStatus::FAILED_NOT_FOUND;
+            return nullptr;
+        }
         std::string data_filename = fs::PathToString(data_file.filename());
         std::shared_ptr<BerkeleyEnvironment> env = GetBerkeleyEnv(data_file.parent_path());
         if (env->m_databases.count(data_filename)) {

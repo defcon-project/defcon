@@ -6,23 +6,57 @@
 
 #include <clientversion.h>
 #include <fs.h>
+#include <logging.h>
 #include <streams.h>
 #include <test/util/logging.h>
 #include <test/util/setup_common.h>
+#include <threadsafety.h>
 #include <tinyformat.h>
+#include <univalue.h>
 #include <util/system.h>
+#include <util/translation.h>
 #include <wallet/bdb.h>
 #include <wallet/db.h>
+#include <wallet/wallet.h>
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <cstdint>
 #include <fstream>
+#include <functional>
+#include <iterator>
+#include <list>
 #include <memory>
+#include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#ifndef WIN32
+#include <unistd.h>
+#endif
+
+/* defined in logging.cpp */
+namespace BCLog {
+    std::string LogEscapeMessage(const std::string& str);
+}
+
 namespace {
+using Records = std::vector<std::pair<std::string, std::string>>;
+using Renames = std::vector<std::pair<std::string, std::string>>;
+using Lines = std::vector<std::string>;
+
+//! Lines as the log writes them: it escapes control characters (a tab, say), which the path of the test's folder may
+//! have, and leaves the line ends.
+Lines Logged(Lines lines)
+{
+    for (std::string& line : lines) line = BCLog::LogEscapeMessage(line);
+    return lines;
+}
+
 std::string Bytes(const CDataStream& stream) { return std::string{reinterpret_cast<const char*>(stream.data()), stream.size()}; }
 
 template <typename V>
@@ -32,6 +66,83 @@ std::string Stored(const V& value)
     stream << value;
     return Bytes(stream);
 }
+
+//! The name that a rewrite whose number is n gives its copy.
+std::string CopyName(uint32_t n) { return strprintf("%08x.rew", n); }
+
+//! Whether a name is one that a rewrite gives a copy: eight lowercase hexadecimal digits and ".rew", 12 bytes.
+bool IsCopyName(const std::string& name)
+{
+    if (name.size() != 12 || name.compare(8, 4, ".rew") != 0) return false;
+    return std::all_of(name.begin(), name.begin() + 8, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+//! The bytes of a file.
+std::string FileBytes(const fs::path& path)
+{
+    std::ifstream file{path, std::ios::binary};
+    BOOST_REQUIRE_MESSAGE(file.good(), fs::PathToString(path));
+    return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
+
+//! A database file that another program made, in a folder of its own: one database in it, under the name given, with
+//! the records given. Its log sequence numbers are reset, as those of a file that can be copied elsewhere, and it has a
+//! file id of its own.
+fs::path MakeForeignFile(const fs::path& dir, const std::string& database_name, Records records)
+{
+    {
+        std::shared_ptr<BerkeleyEnvironment> env{GetBerkeleyEnv(dir)};
+        bilingual_str error;
+        BOOST_REQUIRE(env->Open(error));
+        Db db(env->dbenv.get(), 0);
+        BOOST_REQUIRE_EQUAL(db.open(nullptr, "foreign.dat", database_name.c_str(), DB_BTREE, DB_CREATE, 0), 0);
+        for (auto& [key, value] : records) {
+            Dbt dat_key(key.data(), key.size());
+            Dbt dat_value(value.data(), value.size());
+            BOOST_REQUIRE_EQUAL(db.put(nullptr, &dat_key, &dat_value, 0), 0);
+        }
+        BOOST_REQUIRE_EQUAL(db.close(0), 0);
+        env->CheckpointLSN("foreign.dat");
+    }
+    return dir / "foreign.dat";
+}
+
+//! The lines that rewrites log about their steps while it lives, after the log's prefix, with their line end: not
+//! those of a rewrite's start and of its end.
+class RewriteLog
+{
+public:
+    RewriteLog() : m_callback{LogInstance().PushBackCallback([this](const std::string& line) { Add(line); })} {}
+    ~RewriteLog() { LogInstance().DeleteCallback(m_callback); }
+    RewriteLog(const RewriteLog&) = delete;
+    RewriteLog& operator=(const RewriteLog&) = delete;
+
+    Lines Steps() const
+    {
+        StdLockGuard lock(m_mutex);
+        return m_steps;
+    }
+
+private:
+    void Add(const std::string& line)
+    {
+        static const std::string MARKER{"BerkeleyBatch::Rewrite: "};
+        const size_t at{line.find(MARKER)};
+        if (at == std::string::npos) return;
+        const std::string step{line.substr(at + MARKER.size())};
+        if (step.rfind("Rewriting ", 0) == 0 || step.rfind("Failed to rewrite database file ", 0) == 0) return;
+        StdLockGuard lock(m_mutex);
+        m_steps.push_back(step);
+    }
+
+    // Not a Mutex: a lock that logs its contention would log again from within the log.
+    mutable StdMutex m_mutex;
+    Lines m_steps GUARDED_BY(m_mutex);
+    std::list<std::function<void(const std::string&)>>::iterator m_callback;
+};
+
+//! The full path of a name in a folder, as a rewrite gives it to the log (Logged() makes it what the log writes).
+std::string PathIn(const fs::path& dir, const std::string& name) { return fs::PathToString(dir / fs::PathFromString(name)); }
 
 //! A batch over a database file whose cursor does not open.
 class NoCursorBatch : public BerkeleyBatch
@@ -64,14 +175,24 @@ enum class Fault {
     NONE,
     CURSOR,           //!< the cursor over the original does not open
     READ,             //!< the third record cannot be read
+    KEY_TWICE,        //!< the copy is given the third record's key a second time (DB_KEYEXIST)
     PUT_LATE,         //!< the third record cannot be written into the copy: one of Berkeley DB's own codes, which are negative
     OPEN,             //!< the copy does not open, and no file is made
     OPEN_LATE,        //!< the copy's file is made, then opening it gives one of Berkeley DB's own codes, which are negative
+    COPY_TAKEN,       //!< another program makes a database file under the copy's name after it was found free
     CLOSE_ORIGINAL,   //!< the original's handle cannot be closed once the records are copied
     CLOSE,            //!< the copy cannot be saved
+    NO_ORIGINAL,      //!< the original does not open again: its file is no database file any more
     REMOVE_ORIGINAL,  //!< the original cannot be removed once the copy is saved
     ORIGINAL_GONE,    //!< the original is gone when it is to be removed, as when another process took it away
     MOVE_COPY,        //!< the copy cannot be renamed once the original is removed
+};
+
+//! How a FileDatabase draws the number of its copy's name.
+enum class Nonce {
+    SEQUENCE, //!< 1, 2, 3 ... over the database's life
+    ONE,      //!< always 1
+    REAL,     //!< at random, as outside the tests
 };
 
 //! A database file whose Rewrite meets one fault.
@@ -80,19 +201,41 @@ class FileDatabase : public BerkeleyDatabase
 public:
     using BerkeleyDatabase::BerkeleyDatabase;
     Fault fault{Fault::NONE};
+    Nonce nonce{Nonce::SEQUENCE};
+    //! How many numbers were drawn
+    int draws{0};
     //! The renames that Rewrite tried, from and to.
     std::vector<std::pair<std::string, std::string>> renames;
+    //! COPY_TAKEN: the database file that another program makes under the copy's name
+    fs::path another_file;
+    //! The code of the last opening of a copy
+    int open_code{0};
 
 protected:
+    fs::path PathOf(const std::string& name) const { return env->Directory() / fs::PathFromString(name); }
+
+    uint32_t RewriteNonce() override
+    {
+        ++draws;
+        if (nonce == Nonce::REAL) return BerkeleyDatabase::RewriteNonce();
+        return nonce == Nonce::ONE ? 1 : static_cast<uint32_t>(draws);
+    }
     std::unique_ptr<BerkeleyBatch> MakeRewriteSource() override
     {
+        m_puts = 0;
+        // The original's handle is closed when the rewrite opens it again.
+        if (fault == Fault::NO_ORIGINAL) std::ofstream{PathOf(strFile), std::ios::binary | std::ios::trunc} << std::string(4096, 'x');
         if (fault == Fault::CURSOR) return std::make_unique<NoCursorBatch>(*this, /*fReadOnly=*/true, /*fFlushOnCloseIn=*/true, /*add_version=*/false);
         if (fault == Fault::READ) return std::make_unique<ThirdReadBatch>(*this);
         return BerkeleyDatabase::MakeRewriteSource();
     }
     int PutRecord(Db& copy, Dbt& key, Dbt& value) override
     {
-        if (fault == Fault::PUT_LATE && ++m_puts == 3) return DB_LOCK_DEADLOCK;
+        const bool third{++m_puts == 3};
+        if (third && fault == Fault::PUT_LATE) return DB_LOCK_DEADLOCK;
+        if (third && fault == Fault::KEY_TWICE) {
+            if (const int ret{BerkeleyDatabase::PutRecord(copy, key, value)}; ret != 0) return ret;
+        }
         return BerkeleyDatabase::PutRecord(copy, key, value);
     }
     int CloseFile(Db& original) override
@@ -104,8 +247,9 @@ protected:
     int OpenRewriteCopy(Db& copy, const std::string& filename) override
     {
         if (fault == Fault::OPEN) return EACCES;
-        const int ret{BerkeleyDatabase::OpenRewriteCopy(copy, filename)};
-        return fault == Fault::OPEN_LATE ? DB_LOCK_NOTGRANTED : ret;
+        if (fault == Fault::COPY_TAKEN) fs::copy_file(another_file, PathOf(filename), fs::copy_options::none);
+        open_code = BerkeleyDatabase::OpenRewriteCopy(copy, filename);
+        return fault == Fault::OPEN_LATE ? DB_LOCK_NOTGRANTED : open_code;
     }
     int CloseRewriteCopy(Db& copy) override
     {
@@ -115,7 +259,7 @@ protected:
     int RenameFile(const std::string& from, const std::string& to) override
     {
         renames.emplace_back(from, to);
-        if (fault == Fault::MOVE_COPY && from == strFile + ".rewrite") return EACCES;
+        if (fault == Fault::MOVE_COPY && to == strFile) return EACCES;
         return BerkeleyDatabase::RenameFile(from, to);
     }
     int RemoveFile(const std::string& filename) override
@@ -147,12 +291,12 @@ void WriteFourRecords(WalletDatabase& database)
 }
 
 //! Every record of a database, key and value, as its cursor gives them. Read with a batch that writes nothing, not even
-//! a version record, and whose close checkpoints the environment, as the batch of the reading before this change did:
-//! an environment opened on the folder later does not redo the test's earlier rewrites from the log.
-std::vector<std::pair<std::string, std::string>> RecordsOf(BerkeleyDatabase& database)
+//! a version record. With checkpoint, its close checkpoints the environment, as the batch of the reading before this
+//! change did: an environment opened on the folder later does not redo the test's earlier rewrites from the log.
+std::vector<std::pair<std::string, std::string>> RecordsOf(BerkeleyDatabase& database, bool checkpoint = true)
 {
     std::vector<std::pair<std::string, std::string>> records;
-    auto batch{std::make_unique<BerkeleyBatch>(database, /*fReadOnly=*/false, /*fFlushOnCloseIn=*/true, /*add_version=*/false)};
+    auto batch{std::make_unique<BerkeleyBatch>(database, /*fReadOnly=*/!checkpoint, /*fFlushOnCloseIn=*/checkpoint, /*add_version=*/false)};
     BOOST_REQUIRE(batch->StartCursor());
     while (true) {
         CDataStream key(SER_DISK, CLIENT_VERSION);
@@ -195,6 +339,74 @@ std::set<std::string> NamesIn(const fs::path& dir)
     for (const auto& entry : fs::directory_iterator(dir)) names.insert(fs::PathToString(entry.path().filename()));
     return names;
 }
+
+//! The records of a named database in a database file of a folder, read with a handle of its own.
+Records RecordsOfDatabaseIn(const fs::path& dir, const std::string& file, const std::string& database_name)
+{
+    std::shared_ptr<BerkeleyEnvironment> env{GetBerkeleyEnv(dir)};
+    bilingual_str error;
+    BOOST_REQUIRE(env->Open(error));
+    Records records;
+    Db db(env->dbenv.get(), 0);
+    BOOST_REQUIRE_EQUAL(db.open(nullptr, file.c_str(), database_name.c_str(), DB_BTREE, DB_RDONLY, 0), 0);
+    Dbc* cursor{nullptr};
+    BOOST_REQUIRE_EQUAL(db.cursor(nullptr, &cursor, 0), 0);
+    int ret;
+    while (true) {
+        Dbt key, value;
+        key.set_flags(DB_DBT_MALLOC);
+        value.set_flags(DB_DBT_MALLOC);
+        if ((ret = cursor->get(&key, &value, DB_NEXT)) != 0) break;
+        records.emplace_back(std::string{static_cast<const char*>(key.get_data()), key.get_size()},
+                             std::string{static_cast<const char*>(value.get_data()), value.get_size()});
+        free(key.get_data());
+        free(value.get_data());
+    }
+    BOOST_CHECK_EQUAL(ret, DB_NOTFOUND);
+    BOOST_REQUIRE_EQUAL(cursor->close(), 0);
+    BOOST_REQUIRE_EQUAL(db.close(0), 0);
+    return records;
+}
+
+//! nWalletBackups for the time it lives.
+class KeepBackups
+{
+public:
+    explicit KeepBackups(int backups) { nWalletBackups = backups; }
+    ~KeepBackups() { nWalletBackups = m_before; }
+
+private:
+    const int m_before{nWalletBackups};
+};
+
+//! -walletbackupsdir forced to a folder for the time it lives, and given back after: one given on the test's command
+//! line could name a folder with real backups, which the cleanup would remove.
+class ForcedBackupsDir
+{
+public:
+    explicit ForcedBackupsDir(const fs::path& dir)
+    {
+        gArgs.LockSettings([&](util::Settings& settings) {
+            if (const auto it{settings.forced_settings.find("walletbackupsdir")}; it != settings.forced_settings.end()) m_before = it->second;
+        });
+        gArgs.ForceSetArg("-walletbackupsdir", fs::PathToString(dir));
+    }
+    ~ForcedBackupsDir()
+    {
+        gArgs.LockSettings([&](util::Settings& settings) {
+            if (m_before) {
+                settings.forced_settings["walletbackupsdir"] = *m_before;
+            } else {
+                settings.forced_settings.erase("walletbackupsdir");
+            }
+        });
+    }
+    ForcedBackupsDir(const ForcedBackupsDir&) = delete;
+    ForcedBackupsDir& operator=(const ForcedBackupsDir&) = delete;
+
+private:
+    std::optional<util::SettingsValue> m_before;
+};
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(db_tests, BasicTestingSetup)
@@ -306,30 +518,62 @@ BOOST_AUTO_TEST_CASE(a_rewrite_whose_cursor_does_not_open_leaves_the_file)
     }
     BOOST_CHECK(RecordsOfFileIn(dir) == written);
 
-    // With a cursor that opens the same file is rewritten. The copy that the rewrites above left under its name holds
-    // no record, so none of its records is in the way.
+    // With a cursor that opens the same file is rewritten. The two rewrites above left their empty copies under the
+    // names of numbers 1 and 2, which are not free, so this one takes number 3.
     {
         FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
         BOOST_CHECK(database.Rewrite());
+        BOOST_CHECK(database.renames == (Renames{{CopyName(3), FILE_NAME}}));
         BOOST_CHECK(RecordsOf(database) == Rewritten(written));
     }
     BOOST_CHECK(RecordsOfFileIn(dir) == Rewritten(written));
 }
 
-// A step of Rewrite that fails: the rewrite fails, and the original keeps its name and every record. A copy that the
-// rewrite made stays under its name, as it did before the change, and the next rewrite succeeds with it there: the
-// records that it has are the original's, and the copy keeps them (DB_KEYEXIST). A removal of the original that fails
-// is followed by the rename, as before the change, which Berkeley DB does not do over the original.
+// A step of Rewrite that fails: the rewrite fails, the log names the step, and the original keeps its name and every
+// record. A copy that the rewrite made stays under its name, which the next rewrite does not take again: it takes the
+// next number, and the copy that was left keeps its bytes. Before the change the next rewrite opened that copy and kept
+// the records that it had (DB_KEYEXIST). A removal of the original that fails is followed by the rename, as before the
+// change, which Berkeley DB does not do over the original (EEXIST).
 BOOST_AUTO_TEST_CASE(a_rewrite_that_fails_leaves_the_file_alone)
 {
     const std::vector<std::pair<Fault, std::string>> faults{
-        {Fault::READ, "read"}, {Fault::PUT_LATE, "putlate"}, {Fault::OPEN, "open"}, {Fault::OPEN_LATE, "openlate"},
-        {Fault::CLOSE_ORIGINAL, "closeoriginal"}, {Fault::CLOSE, "close"}, {Fault::REMOVE_ORIGINAL, "removeoriginal"}};
+        {Fault::READ, "read"}, {Fault::KEY_TWICE, "twice"}, {Fault::PUT_LATE, "putlate"}, {Fault::OPEN, "open"},
+        {Fault::OPEN_LATE, "openlate"}, {Fault::CLOSE_ORIGINAL, "closeoriginal"}, {Fault::CLOSE, "close"},
+        {Fault::REMOVE_ORIGINAL, "removeoriginal"}};
     for (const auto& [fault, name] : faults) {
         BOOST_TEST_CONTEXT(name)
         {
             const fs::path dir = gArgs.GetDataDirNet() / fs::PathFromString(name);
+            const std::string original{PathIn(dir, FILE_NAME)};
+            const std::string copy{PathIn(dir, CopyName(1))};
+            const std::string copied{strprintf("Copied %s into %s\n", original, copy)};
+            Lines steps;
+            switch (fault) {
+            case Fault::READ:
+            case Fault::KEY_TWICE:
+            case Fault::PUT_LATE:
+                steps = {strprintf("Can't copy database file %s into %s\n", original, copy)};
+                break;
+            case Fault::OPEN:
+                steps = {strprintf("Can't create database file %s (error %d)\n", copy, EACCES)};
+                break;
+            case Fault::OPEN_LATE:
+                steps = {strprintf("Can't create database file %s (error %d)\n", copy, DB_LOCK_NOTGRANTED)};
+                break;
+            case Fault::CLOSE_ORIGINAL:
+                steps = {copied, strprintf("Can't close %s (error %d)\n", original, EIO)};
+                break;
+            case Fault::CLOSE:
+                steps = {copied, strprintf("Can't save database file %s (error %d)\n", copy, EIO)};
+                break;
+            case Fault::REMOVE_ORIGINAL:
+                steps = {copied, strprintf("Can't remove %s (error %d)\n", original, EACCES), strprintf("Can't rename %s to %s (error %d)\n", copy, original, EEXIST)};
+                break;
+            default:
+                BOOST_FAIL("no fault of this test");
+            }
             std::vector<std::pair<std::string, std::string>> written;
+            std::string left;
             {
                 FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
                 WriteFourRecords(database);
@@ -337,23 +581,27 @@ BOOST_AUTO_TEST_CASE(a_rewrite_that_fails_leaves_the_file_alone)
                 BOOST_REQUIRE_EQUAL(written.size(), 4U);
                 std::set<std::string> names{NamesIn(dir)};
                 // the copy, unless its file is not made
-                if (fault != Fault::OPEN) names.insert(FILE_NAME + ".rewrite");
+                if (fault != Fault::OPEN) names.insert(CopyName(1));
 
                 database.fault = fault;
+                const RewriteLog log;
                 BOOST_CHECK(!database.Rewrite());
+                BOOST_CHECK(log.Steps() == Logged(steps));
                 BOOST_CHECK(NamesIn(dir) == names);
                 BOOST_CHECK(RecordsOf(database) == written);
-                const std::vector<std::pair<std::string, std::string>> renames{{FILE_NAME + ".rewrite", FILE_NAME}};
-                BOOST_CHECK(database.renames == (fault == Fault::REMOVE_ORIGINAL ? renames : decltype(renames){}));
+                const Renames renames{{CopyName(1), FILE_NAME}};
+                BOOST_CHECK(database.renames == (fault == Fault::REMOVE_ORIGINAL ? renames : Renames{}));
+                if (fault != Fault::OPEN) left = FileBytes(dir / fs::PathFromString(CopyName(1)));
             }
             BOOST_CHECK(RecordsOfFileIn(dir) == written);
             {
                 FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
                 BOOST_CHECK(database.Rewrite());
-                // Checked here: an environment opened anew can make an empty copy again from its log, as before.
-                BOOST_CHECK(!fs::exists(dir / "wallet.dat.rewrite"));
+                const uint32_t next{fault == Fault::OPEN ? 1U : 2U};
+                BOOST_CHECK(database.renames == (Renames{{CopyName(next), FILE_NAME}}));
             }
             BOOST_CHECK(RecordsOfFileIn(dir) == Rewritten(written));
+            if (fault != Fault::OPEN) BOOST_CHECK(FileBytes(dir / fs::PathFromString(CopyName(1))) == left);
         }
     }
 }
@@ -391,13 +639,174 @@ BOOST_AUTO_TEST_CASE(a_rewrite_whose_copy_cannot_take_the_name_fails)
         WriteFourRecords(database);
         written = RecordsOf(database);
         BOOST_REQUIRE_EQUAL(written.size(), 4U);
-        ASSERT_DEBUG_LOG(strprintf("Can't rename %s to %s (error %d)\n", fs::PathToString(dir / "wallet.dat.rewrite"),
-                                   fs::PathToString(dir / FILE_NAME), EACCES));
+        ASSERT_DEBUG_LOG(BCLog::LogEscapeMessage(strprintf("Can't rename %s to %s (error %d)\n", PathIn(dir, CopyName(1)),
+                                                           PathIn(dir, FILE_NAME), EACCES)));
         database.fault = Fault::MOVE_COPY;
         BOOST_CHECK(!database.Rewrite());
         BOOST_CHECK(!fs::exists(dir / FILE_NAME));
     }
-    BOOST_CHECK(RecordsOfFileIn(dir, FILE_NAME + ".rewrite") == Rewritten(written));
+    BOOST_CHECK(RecordsOfFileIn(dir, CopyName(1)) == Rewritten(written));
+}
+
+// Files under the names of a rewrite's numbers: a database file of another program that holds only a database other
+// than "main", an earlier copy with a "main" that has one of the wallet's keys, and an empty file. A rewrite does not
+// take their names, writes nothing into them and removes none: it takes the first number whose name is free. Before
+// the change a file under the copy's name was opened, and the records were written into it.
+BOOST_AUTO_TEST_CASE(a_rewrite_leaves_files_under_its_names_alone)
+{
+    const fs::path base = gArgs.GetDataDirNet();
+    const Records earlier{{Stored(std::string{"gone"}), Stored(std::string{"a record that the wallet no longer has"})},
+                          {Stored(std::string{"kept"}), Stored(std::string{"an earlier value"})}};
+    const Records other{{Stored(std::string{"another"}), Stored(std::string{"program's record"})}};
+    const fs::path other_only{MakeForeignFile(base / "otheronly", "other", other)};
+    const fs::path earlier_main{MakeForeignFile(base / "earliermain", "main", earlier)};
+    const fs::path dir = base / "taken";
+    std::vector<std::pair<std::string, std::string>> written;
+    {
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        WriteFourRecords(database);
+        written = RecordsOf(database);
+        fs::copy_file(other_only, dir / fs::PathFromString(CopyName(1)), fs::copy_options::none);
+        fs::copy_file(earlier_main, dir / fs::PathFromString(CopyName(2)), fs::copy_options::none);
+        std::ofstream{dir / fs::PathFromString(CopyName(3))};
+        const std::set<std::string> names{NamesIn(dir)};
+        BOOST_CHECK(database.Rewrite());
+        BOOST_CHECK(database.renames == (Renames{{CopyName(4), FILE_NAME}}));
+        BOOST_CHECK(NamesIn(dir) == names);
+        BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+    }
+    BOOST_CHECK(FileBytes(dir / fs::PathFromString(CopyName(1))) == FileBytes(other_only));
+    BOOST_CHECK(RecordsOfDatabaseIn(dir, CopyName(1), "other") == other);
+    BOOST_CHECK(FileBytes(dir / fs::PathFromString(CopyName(2))) == FileBytes(earlier_main));
+    BOOST_CHECK(FileBytes(dir / fs::PathFromString(CopyName(3))).empty());
+    BOOST_CHECK(RecordsOfFileIn(dir, CopyName(2)) == earlier);
+    BOOST_CHECK(RecordsOfFileIn(dir) == Rewritten(written));
+}
+
+// Another program makes a database file with a "main" under the copy's name after the rewrite found it free: the copy
+// is not opened (EEXIST), nothing is written into that file, and the rewrite fails. Were it opened, the three records
+// before the version, the one key that file has, would get into it. The next rewrite takes the next number.
+BOOST_AUTO_TEST_CASE(a_rewrite_opens_no_database_under_its_name)
+{
+    const fs::path base = gArgs.GetDataDirNet();
+    const fs::path another{MakeForeignFile(base / "another", "main", {{Stored(std::string{"foreign"}), Stored(std::string{"another program's record"})},
+                                                                      {Stored(std::string{"version"}), Stored(1)}})};
+    const std::string another_bytes{FileBytes(another)};
+    const fs::path dir = base / "takenlater";
+    std::vector<std::pair<std::string, std::string>> written;
+    {
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        WriteFourRecords(database);
+        written = RecordsOf(database);
+        database.another_file = another;
+        database.fault = Fault::COPY_TAKEN;
+        const RewriteLog log;
+        BOOST_CHECK(!database.Rewrite());
+        BOOST_CHECK_EQUAL(database.open_code, EEXIST);
+        BOOST_CHECK(log.Steps() == Logged({strprintf("Can't create database file %s (error %d)\n", PathIn(dir, CopyName(1)), EEXIST)}));
+        BOOST_CHECK(FileBytes(dir / fs::PathFromString(CopyName(1))) == another_bytes);
+        BOOST_CHECK(RecordsOf(database) == written);
+    }
+    {
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        BOOST_CHECK(database.Rewrite());
+        BOOST_CHECK(database.renames == (Renames{{CopyName(2), FILE_NAME}}));
+        BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+    }
+    BOOST_CHECK(FileBytes(dir / fs::PathFromString(CopyName(1))) == another_bytes);
+}
+
+// A name that another database of the environment has is not free, also when no file has it: a file made under it
+// would be that database's. Nor is a name that a file system may take for the same file: one that differs in case
+// only, one with a NUL byte after it, where Berkeley DB ends the name, one with a dot or a stream after it, which Win32
+// takes for the file itself, and one with a character in it that HFS+ leaves out when it compares names (U+200C). The
+// rewrite takes the next number.
+BOOST_AUTO_TEST_CASE(a_rewrite_takes_no_name_of_another_database)
+{
+    const std::vector<std::pair<std::string, std::string>> others{
+        {CopyName(1), "othername"}, {"00000001.REW", "othercase"}, {CopyName(1) + std::string(1, '\0'), "othernul"},
+        {CopyName(1) + ".", "otherdot"}, {CopyName(1) + ":stream", "otherstream"},
+        {"00000001.r\xE2\x80\x8C" "ew", "otherignored"}};
+    for (const auto& [other_name, folder] : others) {
+        BOOST_TEST_CONTEXT(folder)
+        {
+            const fs::path dir = gArgs.GetDataDirNet() / fs::PathFromString(folder);
+            FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+            WriteFourRecords(database);
+            const std::vector<std::pair<std::string, std::string>> written{RecordsOf(database)};
+            const BerkeleyDatabase other(GetBerkeleyEnv(dir), other_name);
+            BOOST_CHECK(database.Rewrite());
+            BOOST_CHECK(database.renames == (Renames{{CopyName(2), FILE_NAME}}));
+            BOOST_CHECK(!fs::exists(dir / fs::PathFromString(CopyName(1))));
+            BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+        }
+    }
+}
+
+// No number has a free name: the rewrite draws eight, then fails, and the file keeps its records. The original is
+// opened before the names are drawn, as it was before the change. When it does not open (its file is no database file
+// any more), the rewrite stops with the error of its batch, before any name is drawn, the database stays counted as in
+// use, and its log is kept when it is closed, as the wallet tool closes it. Were it opened after the names, it would
+// not be opened at all, and the log would be removed.
+BOOST_AUTO_TEST_CASE(a_rewrite_without_a_free_name_opens_the_original_first)
+{
+    for (const bool opens : {true, false}) {
+        const fs::path dir = gArgs.GetDataDirNet() / (opens ? "nonames" : "nonamesnofile");
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        WriteFourRecords(database);
+        const std::vector<std::pair<std::string, std::string>> written{RecordsOf(database)};
+        std::ofstream{dir / fs::PathFromString(CopyName(1))};
+        database.nonce = Nonce::ONE;
+        if (opens) {
+            const std::set<std::string> names{NamesIn(dir)};
+            const RewriteLog log;
+            BOOST_CHECK(!database.Rewrite());
+            BOOST_CHECK(log.Steps() == Logged({strprintf("No free name for the rewrite of %s\n", PathIn(dir, FILE_NAME))}));
+            BOOST_CHECK_EQUAL(database.draws, 8);
+            BOOST_CHECK(NamesIn(dir) == names);
+            BOOST_CHECK(RecordsOf(database) == written);
+            continue;
+        }
+        database.fault = Fault::NO_ORIGINAL;
+        BOOST_CHECK_THROW(database.Rewrite(), std::runtime_error);
+        BOOST_CHECK_EQUAL(database.draws, 0);
+        database.Close();
+        BOOST_CHECK_MESSAGE(fs::exists(dir / "database") && !fs::is_empty(dir / "database"), "the log of the environment is kept");
+    }
+}
+
+// (a) An empty file under the copy's name, as the recovery of an environment left one after an unclean stop: the
+// rewrite takes the next number and leaves that file. (b) The order of the round that stopped before the change: a
+// rewrite, a reading that does not checkpoint, the environment opened again, which recovers from its log, and a second
+// rewrite, which is done.
+BOOST_AUTO_TEST_CASE(a_rewrite_after_an_unclean_stop_takes_a_new_name)
+{
+    {
+        const fs::path dir = gArgs.GetDataDirNet() / "emptyname";
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        WriteFourRecords(database);
+        const std::vector<std::pair<std::string, std::string>> written{RecordsOf(database)};
+        std::ofstream{dir / fs::PathFromString(CopyName(1))};
+        BOOST_CHECK(database.Rewrite());
+        BOOST_CHECK(database.renames == (Renames{{CopyName(2), FILE_NAME}}));
+        BOOST_CHECK(fs::exists(dir / fs::PathFromString(CopyName(1))) && fs::file_size(dir / fs::PathFromString(CopyName(1))) == 0);
+        BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+    }
+    const fs::path dir = gArgs.GetDataDirNet() / "unclean";
+    std::vector<std::pair<std::string, std::string>> written;
+    {
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        WriteFourRecords(database);
+        written = RecordsOf(database);
+        BOOST_REQUIRE(database.Rewrite());
+        BOOST_CHECK(RecordsOf(database, /*checkpoint=*/false) == Rewritten(written));
+    }
+    {
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        BOOST_CHECK(database.Rewrite());
+        BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+    }
+    BOOST_CHECK(RecordsOfFileIn(dir) == Rewritten(written));
 }
 
 // The environment is not closed after a rewrite: opened again from its files as they are at that point, it recovers to
@@ -450,6 +859,189 @@ BOOST_AUTO_TEST_CASE(a_rewrite_that_fails_writes_nothing_into_the_file)
         BOOST_CHECK(RecordsOf(database) == written);
     }
     BOOST_CHECK(RecordsOfFileIn(dir) == written);
+}
+
+// A database that has to exist is not made when its file is not there as the lock that a rewrite holds is taken: a
+// rewrite removes the file before the copy takes its name, and a load that waited for it would make the file anew, as
+// a new wallet. The wallet's folder is gone, or it is there without its data file.
+BOOST_AUTO_TEST_CASE(a_database_that_has_to_exist_is_not_made)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "missing";
+    fs::create_directories(dir / "folder");
+    for (const std::string& name : {std::string{"gone.dat"}, std::string{"folder"}}) {
+        BOOST_TEST_CONTEXT(name)
+        {
+            DatabaseOptions options;
+            options.require_existing = true;
+            DatabaseStatus status{DatabaseStatus::SUCCESS};
+            bilingual_str error;
+            const fs::path path{dir / fs::PathFromString(name)};
+            BOOST_CHECK(!MakeBerkeleyDatabase(path, options, status, error));
+            BOOST_CHECK(status == DatabaseStatus::FAILED_NOT_FOUND);
+            // The message names the data file that was looked for: a wallet's folder can be there without it.
+            BOOST_CHECK_EQUAL(error.original, strprintf("Failed to load database path '%s'. Data file '%s' does not exist.",
+                                                        fs::PathToString(path), fs::PathToString(path / "wallet.dat")));
+        }
+    }
+    BOOST_CHECK(NamesIn(dir) == std::set<std::string>{"folder"});
+    BOOST_CHECK(NamesIn(dir / "folder").empty());
+}
+
+// The automatic backups that are kept: only files under the names that backups are given count, whatever their age.
+// Here the backups folder holds files named after the wallet with other endings: the name that a rewrite gave its copy
+// before the change, newer than the new backup, and another. Then a wallet whose name is a number, as the name of a
+// rewrite's copy is, beside such a copy. Before the change every file named after the wallet with an ending counted:
+// they took the place of backups, the backups were removed, and so could they be.
+BOOST_AUTO_TEST_CASE(the_files_of_a_rewrite_are_not_backups)
+{
+    const fs::path backups = gArgs.GetDataDirNet() / "ownbackups";
+    const ForcedBackupsDir forced{backups};
+    BOOST_REQUIRE(gArgs.GetBackupsDirPath() == backups);
+    fs::create_directories(backups);
+    const auto now{fs::file_time_type::clock::now()};
+    const auto make = [&](const std::string& name, std::chrono::hours age) {
+        {
+            std::ofstream file{backups / fs::PathFromString(name)};
+            file << name;
+        }
+        fs::last_write_time(backups / fs::PathFromString(name), now + age);
+    };
+    {
+        const KeepBackups keep{2};
+        // The wallet without a name is wallet.dat: its backups are wallet.dat.<the time>.
+        make("wallet.dat.2001-01-01-00-00", std::chrono::hours{-4});
+        make("wallet.dat.2001-01-01-01-00", std::chrono::hours{-3});
+        make("wallet.dat.old", std::chrono::hours{-2});
+        make("wallet.dat.rewrite", std::chrono::hours{1});
+        auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(gArgs.GetDataDirNet() / "backedup"), FILE_NAME)};
+        WriteFourRecords(*database);
+        CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "", std::move(database));
+        bilingual_str error;
+        std::vector<bilingual_str> warnings;
+        BOOST_CHECK(wallet.AutoBackupWallet("", error, warnings));
+        // The new backup and the newer of the two before it are kept, and the other files stay.
+        const std::set<std::string> names{NamesIn(backups)};
+        BOOST_CHECK_EQUAL(names.size(), 4U);
+        BOOST_CHECK_EQUAL(names.count("wallet.dat.2001-01-01-00-00"), 0U);
+        BOOST_CHECK_EQUAL(names.count("wallet.dat.2001-01-01-01-00"), 1U);
+        BOOST_CHECK_EQUAL(names.count("wallet.dat.old"), 1U);
+        BOOST_CHECK_EQUAL(names.count("wallet.dat.rewrite"), 1U);
+    }
+    {
+        const KeepBackups keep{1};
+        make(CopyName(1), std::chrono::hours{-1});
+        const std::string wallet_name{CopyName(1).substr(0, 8)};
+        auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(gArgs.GetDataDirNet() / "numbered"), FILE_NAME)};
+        WriteFourRecords(*database);
+        CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, wallet_name, std::move(database));
+        bilingual_str error;
+        std::vector<bilingual_str> warnings;
+        BOOST_CHECK(wallet.AutoBackupWallet("", error, warnings));
+        // The new backup is kept, and the copy stays.
+        size_t kept{0};
+        for (const std::string& name : NamesIn(backups)) kept += name.rfind(wallet_name + ".", 0) == 0;
+        BOOST_CHECK_EQUAL(kept, 2U);
+        BOOST_CHECK(fs::exists(backups / fs::PathFromString(CopyName(1))));
+    }
+}
+
+// An environment whose DB_CONFIG sets a data directory, where Berkeley DB keeps the database file. The rewrite's names
+// would be looked at in the environment's folder only, so it stops before it draws a name or makes a file, and the
+// file keeps its records.
+BOOST_AUTO_TEST_CASE(an_environment_with_data_directories_is_not_rewritten)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "datadirs";
+    fs::create_directories(dir / "data");
+    std::ofstream{dir / "DB_CONFIG"} << "set_data_dir data\n";
+    std::vector<std::pair<std::string, std::string>> written;
+    {
+        FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+        WriteFourRecords(database);
+        written = RecordsOf(database);
+        BOOST_REQUIRE(fs::exists(dir / "data" / FILE_NAME));
+        const std::set<std::string> names{NamesIn(dir)};
+        const std::set<std::string> data_names{NamesIn(dir / "data")};
+        const RewriteLog log;
+        BOOST_CHECK(!database.Rewrite());
+        BOOST_CHECK(log.Steps() == Logged({strprintf("%s in the environment %s is not rewritten: the environment sets data directories\n", FILE_NAME, fs::PathToString(dir))}));
+        BOOST_CHECK_EQUAL(database.draws, 0);
+        BOOST_CHECK(NamesIn(dir) == names);
+        BOOST_CHECK(NamesIn(dir / "data") == data_names);
+        BOOST_CHECK(RecordsOf(database) == written);
+    }
+}
+
+// The names of a rewrite come from a number drawn at random, eight lowercase hexadecimal digits: two rewrites that
+// fail leave their copies under two such names, and a third one is done.
+BOOST_AUTO_TEST_CASE(the_names_of_a_rewrite_are_not_fixed)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "random";
+    FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+    WriteFourRecords(database);
+    const std::vector<std::pair<std::string, std::string>> written{RecordsOf(database)};
+    const std::set<std::string> before{NamesIn(dir)};
+    database.nonce = Nonce::REAL;
+    database.fault = Fault::KEY_TWICE;
+    BOOST_CHECK(!database.Rewrite());
+    BOOST_CHECK(!database.Rewrite());
+    std::vector<std::string> left;
+    for (const std::string& name : NamesIn(dir)) {
+        if (before.count(name) == 0) left.push_back(name);
+    }
+    BOOST_CHECK_EQUAL(left.size(), 2U);
+    for (const std::string& name : left) BOOST_CHECK_MESSAGE(IsCopyName(name), name);
+    database.fault = Fault::NONE;
+    BOOST_CHECK(database.Rewrite());
+    BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+}
+
+// A legacy wallet file with a long name is rewritten: the copy's name does not grow with it. A name made from the
+// file's name and the number, as <file>.rewrite-<number> (17 bytes longer than the file's), would be longer than the
+// system takes, and every rewrite of that file would fail; the name before the change, <file>.rewrite, was 8 bytes
+// longer, and would still fit on POSIX. There the name has 15 bytes fewer than the folder's file system leaves for it,
+// by its longest name and its longest path (240 where it takes names of 255 bytes). On Windows, where a path without
+// long path support has at most 259 characters (MAX_PATH), counted in UTF-16 code units as Win32 counts them, the name
+// takes what the folder leaves, less four; there the name before the change would not fit either. A folder that leaves
+// room for a name of fewer than 64 (bytes on POSIX, UTF-16 code units on Windows) skips the case.
+BOOST_AUTO_TEST_CASE(a_rewrite_of_a_long_named_file_succeeds)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "longname";
+    // room is the longest name the folder takes; the file's name is shorter than that by `shorter`.
+#ifdef WIN32
+    // The native form is UTF-16: its size is the folder's length as Win32 counts it.
+    const long folder{static_cast<long>(dir.native().size()) + 1};
+    const long room{259 - folder};
+    const long shorter{4};
+#else
+    // The folder's file system says how long a name and a path it takes (the path with the NUL at its end); one that
+    // sets no limit is taken to take 255 and 4096 bytes.
+    fs::create_directories(dir);
+    const std::string folder{fs::PathToString(dir)};
+    const auto limit = [&](const int which, const long none) {
+        errno = 0;
+        const long value{pathconf(folder.c_str(), which)};
+        BOOST_REQUIRE_MESSAGE(value > 0 || errno == 0, "pathconf: " << errno);
+        return value > 0 ? value : none;
+    };
+    const long room{std::min(limit(_PC_NAME_MAX, 255), limit(_PC_PATH_MAX, 4096) - static_cast<long>(folder.size()) - 2)};
+    const long shorter{15};
+#endif
+    if (room < 64) {
+        BOOST_TEST_MESSAGE("the folder leaves room for a name of " << room << " only: the case is skipped");
+        return;
+    }
+    const std::string name{std::string(room - shorter - 4, 'w') + ".dat"};
+    std::vector<std::pair<std::string, std::string>> written;
+    {
+        FileDatabase database(GetBerkeleyEnv(dir), name);
+        WriteFourRecords(database);
+        written = RecordsOf(database);
+        const std::set<std::string> names{NamesIn(dir)};
+        BOOST_CHECK(database.Rewrite());
+        BOOST_CHECK(NamesIn(dir) == names);
+        BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+    }
+    BOOST_CHECK(RecordsOfFileIn(dir, name) == Rewritten(written));
 }
 
 // A database in memory has no file to rewrite, and no file is made for it in the working directory.
