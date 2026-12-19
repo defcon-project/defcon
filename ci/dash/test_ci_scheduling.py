@@ -108,6 +108,43 @@ REQUIRED = 'Build (linux64, x86_64-pc-linux-gnu, linux64)'
 COMMIT = 'c' * 40
 START = 1000000
 
+# The tools of the fuzz job's installation step, faked. `sudo` runs its command. `timeout` hands its limit and its
+# options to the command. `apt-get` and `dpkg` record their call; the apt-get calls end, in order, as FAKE_ANSWERS
+# says: with an exit status (the last one repeats), "hang" for a call that does not come back, which only a time limit
+# ends (with 124, as timeout does when the command gives way to its signal), or "sleep" for one that sleeps for half a
+# minute (for the real timeout).
+INSTALL_STEP = 'Install the fuzz build tools'
+FAKE_SUDO = '#!/bin/sh\nFAKE_SUDO=1 exec "$@"\n'
+FAKE_APT_TIMEOUT = ('#!/bin/sh\noptions=\nwhile [ "${1#--}" != "$1" ]; do options="$options $1"; shift; done\n'
+                    'cap=$1\nshift\nFAKE_CAP="$cap$options" exec "$@"\n')
+FAKE_APT_TOOL = r'''#!/usr/bin/env python3
+import json
+import os
+import sys
+import time
+
+home = os.environ['FAKE_DIR']
+tool = os.path.basename(sys.argv[0])
+limit = os.environ.get('FAKE_CAP')
+with open(os.path.join(home, 'calls'), 'a', encoding='utf8') as calls:
+    calls.write(json.dumps({'tool': tool, 'args': sys.argv[1:], 'sudo': os.environ.get('FAKE_SUDO') == '1',
+                            'limit': limit}) + '\n')
+if tool == 'dpkg':
+    sys.exit(int(os.environ.get('FAKE_DPKG', '0')))
+counter = os.path.join(home, 'count')
+number = int(open(counter, encoding='utf8').read()) if os.path.exists(counter) else 0
+with open(counter, 'w', encoding='utf8') as out:
+    out.write(str(number + 1))
+answers = json.loads(os.environ['FAKE_ANSWERS'])
+answer = answers[min(number, len(answers) - 1)]
+if answer == 'sleep':
+    time.sleep(30)
+    sys.exit(0)
+if answer == 'hang':
+    sys.exit(124 if limit else 98)
+sys.exit(answer)
+'''
+
 
 def workflow_jobs(workflow):
     """Each job's condition (None without one) and needs, in the order the jobs appear."""
@@ -1113,6 +1150,106 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
                               ('Run every fuzz target once', 'ci/dash/fuzz_regression.sh run "$RUNNER_TEMP/fuzz-corpus"\n')):
             with self.subTest(step=step):
                 self.assertIn('        run: ' + command, step_text(fuzz, step))
+
+    def run_install(self, *answers, real_timeout=False, **overrides):
+        """Runs the fuzz job's installation step against the fake tools; the apt-get calls end as `answers` say."""
+        step = step_text(job_text(self.workflow, 'fuzz'), INSTALL_STEP)
+        script = run_script(step)
+        self.assertIn('        shell: bash\n', step)
+        block = re.search(r'^        env:\n((?:          [^\n]*\n)+)', step, re.MULTILINE).group(1)
+        settings = dict(re.findall(r'^          ([A-Z_]+): (.+)$', block, re.MULTILINE))
+        self.assertEqual({'APT_SECONDS'}, set(settings))
+        with tempfile.TemporaryDirectory() as tmp:
+            tools = Path(tmp) / 'bin'
+            tools.mkdir()
+            fakes = [('sudo', FAKE_SUDO), ('apt-get', FAKE_APT_TOOL), ('dpkg', FAKE_APT_TOOL)]
+            if not real_timeout:
+                fakes.append(('timeout', FAKE_APT_TIMEOUT))
+            for name, text in fakes:
+                (tools / name).write_text(text)
+                (tools / name).chmod(0o755)
+            env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', FAKE_DIR=tmp, FAKE_ANSWERS=json.dumps(answers),
+                       PATH=str(tools) + os.pathsep + os.environ['PATH'])
+            env.update(settings)
+            env.update({key: str(value) for key, value in overrides.items()})
+            # the options GitHub gives the shell of a `shell: bash` step
+            result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', script], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+            calls = Path(tmp) / 'calls'
+            return types.SimpleNamespace(
+                status=result.returncode, output=result.stdout,
+                calls=[json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else [])
+
+    @staticmethod
+    def tools_called(result):
+        return [call['tool'] + ' ' + call['args'][0] for call in result.calls]
+
+    def test_fuzz_tool_installation_limits_each_download_and_the_step(self):
+        fuzz = job_text(self.workflow, 'fuzz')
+        step = step_text(fuzz, INSTALL_STEP)
+        seconds = int(re.search(r'^          APT_SECONDS: (\d+)$', step, re.MULTILINE).group(1))
+        # five times the half minute the step usually takes; 0 would switch the limit off
+        self.assertEqual(150, seconds)
+        result = self.run_install(0)
+        self.assertEqual(0, result.status, result.output)
+        self.assertEqual(['apt-get update', 'apt-get install'], self.tools_called(result))
+        self.assertNotIn('::warning::', result.output)
+        # Each call as root, under its own time limit, and killed if it does not end when told to.
+        for call in result.calls:
+            with self.subTest(call=call['args'][0]):
+                self.assertEqual((True, '%d --kill-after=30' % seconds), (call['sudo'], call['limit']))
+        self.assertEqual(['update'], result.calls[0]['args'])
+        self.assertEqual(['install', '-y', '--no-install-recommends', 'clang-18', 'libclang-rt-18-dev', 'llvm-18',
+                          'autoconf', 'automake', 'libtool', 'pkg-config', 'bsdmainutils', 'libevent-dev', 'libgmp-dev',
+                          'libboost-dev', 'libboost-system-dev', 'libboost-filesystem-dev', 'libboost-thread-dev',
+                          'libboost-test-dev'], result.calls[1]['args'])
+        # The step's own limit holds the four apt-get calls of two whole attempts, each with its kill delay, and leaves
+        # three minutes for the rest (dpkg between the attempts has no limit of its own); it is a small part of the
+        # job's time.
+        step_minutes = int(re.search(r'^        timeout-minutes: (\d+)$', step, re.MULTILINE).group(1))
+        job_minutes = int(re.search(r'^    timeout-minutes: (\d+)$', fuzz, re.MULTILINE).group(1))
+        self.assertLessEqual(2 * 2 * (seconds + 30) + 180, step_minutes * 60)
+        self.assertLessEqual(4 * step_minutes, job_minutes)
+
+    def test_fuzz_tool_installation_tries_once_more_and_no_further(self):
+        update, install, dpkg = 'apt-get update', 'apt-get install', 'dpkg --configure'
+        again = [dpkg, update, install]
+        # A call that hangs ends with 124 here, the status of a time limit the command gives way to; 137 is the status
+        # when it had to be killed after that.
+        for answers, status, called in (
+                # the first attempt does not get through: the package lists do not come or fail, then a package
+                (('hang', 0), 0, [update] + again),
+                ((100, 0), 0, [update] + again),
+                ((137, 0), 0, [update] + again),
+                ((0, 'hang', 0), 0, [update, install] + again),
+                ((0, 100, 0), 0, [update, install] + again),
+                # neither does the second: the step fails with what ended that one, and there is no third
+                (('hang',), 124, [update, dpkg, update]),
+                ((100,), 100, [update, dpkg, update]),
+                ((100, 'hang'), 124, [update, dpkg, update]),
+                (('hang', 100), 100, [update, dpkg, update]),
+                ((0, 'hang', 0, 'hang'), 124, [update, install] + again),
+                ((0, 100, 0, 137), 137, [update, install] + again)):
+            with self.subTest(answers=answers):
+                result = self.run_install(*answers)
+                self.assertEqual((status, called), (result.status, self.tools_called(result)), result.output)
+                self.assertEqual(1, result.output.count('::warning::Installing the fuzz build tools failed or ran out '
+                                                        'of time; trying once more.'))
+                self.assertEqual(['--configure', '-a'], result.calls[called.index(dpkg)]['args'])
+                self.assertTrue(result.calls[called.index(dpkg)]['sudo'])
+        # The second attempt does not depend on what dpkg makes of the first one's leftovers.
+        result = self.run_install('hang', 0, FAKE_DPKG=1)
+        self.assertEqual((0, [update] + again), (result.status, self.tools_called(result)), result.output)
+
+    @unittest.skipUnless(sys.platform == 'linux', "runs the coreutils timeout of the CI's runners")
+    def test_fuzz_tool_installation_is_cut_off_by_the_real_timeout(self):
+        # An apt-get that does not come back, under the real `timeout` with a limit of three seconds: it is ended, and
+        # the installation is tried once more.
+        result = self.run_install('sleep', 0, real_timeout=True, APT_SECONDS=3)
+        self.assertEqual(0, result.status, result.output)
+        self.assertEqual(['apt-get update', 'dpkg --configure', 'apt-get update', 'apt-get install'],
+                         self.tools_called(result))
+        self.assertIn('::warning::', result.output)
 
     def test_fuzz_regression_script_is_valid_and_pins_its_corpus(self):
         script_path = ROOT / 'ci/dash/fuzz_regression.sh'
