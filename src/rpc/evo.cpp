@@ -129,8 +129,8 @@ static RPCArg GetRpcArg(const std::string& strParamName)
         },
         {"operatorReward",
             {"operatorReward", RPCArg::Type::STR, RPCArg::Optional::NO,
-                "The fraction in %% to share with the operator.\n"
-                "The value must be between 0 and 10000."}
+                "The fraction in % to share with the operator.\n"
+                "The value must be between 0 and 100, with at most two decimals."}
         },
         {"ownerAddress",
             {"ownerAddress", RPCArg::Type::STR, RPCArg::Optional::NO,
@@ -744,7 +744,7 @@ static UniValue protx_register_common_wrapper(const JSONRPCRequest& request,
         throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be a number");
     }
     if (operatorReward < 0 || operatorReward > 10000) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be between 0 and 10000");
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "operatorReward must be between 0 and 100");
     }
     ptx.nOperatorReward = operatorReward;
 
@@ -1737,8 +1737,9 @@ static UniValue evodb_verify_or_repair_impl(const JSONRPCRequest& request, bool 
         } else {
             uint256 start_block_hash = ParseBlock(request.params[0], chainman, "startBlock");
             start_index = chainman.m_blockman.LookupBlockIndex(start_block_hash);
-            if (!start_index) {
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "Start block not found");
+            // both ends on the active chain, so that the stretch the check and the repair walk between them is the active chain's
+            if (!start_index || !chainman.ActiveChain().Contains(start_index)) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Start block not found in active chain");
             }
         }
 
@@ -1751,8 +1752,8 @@ static UniValue evodb_verify_or_repair_impl(const JSONRPCRequest& request, bool 
         } else {
             uint256 stop_block_hash = ParseBlock(request.params[1], chainman, "stopBlock");
             stop_index = chainman.m_blockman.LookupBlockIndex(stop_block_hash);
-            if (!stop_index) {
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "Stop block not found");
+            if (!stop_index || !chainman.ActiveChain().Contains(stop_index)) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Stop block not found in active chain");
             }
         }
     }

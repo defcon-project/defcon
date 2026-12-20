@@ -159,6 +159,7 @@
 21   feature_llmq_is_nonrotation.py         # an InstantSend lock on a quorum that does not rotate
 20   p2p_blockfilters.py                    # BIP157 compact block filters over the peer protocol: getcfilters, getcfheaders and getcfcheckpt, across a reorg
 20   p2p_coinjoin_dfcn_attempt.py           # the mixing client: the old attempt on the tip U-2, the DFCN-scale one from U-1, its collateral, then a bit-5 queue at a masternode
+20   feature_stats.py                       # statsd: a stats period with no chain tip yet (fresh data directory, -loadblock still open), and a transaction's input value with a fee delta
 19   feature_v23_bundle_heights.py          # the v23 bundle's own regtest name on a running chain: three of its heights observed where the one number puts them
 19   rpc_verifychainlock.py                 # the lock-verifying RPCs
 19   p2p_epoll_eof.py                       # a short message and the peer's FIN queued together: the message is handled; both transports

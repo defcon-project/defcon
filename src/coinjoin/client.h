@@ -357,6 +357,11 @@ private:
     // Keep track of current block height
     int nCachedBlockHeight{0};
 
+    // This wallet's own maintenance ticks, and the tick of its next automatic denomination: each wallet keeps its
+    // own schedule (with a shared one each run went to whichever wallet's maintenance came to the tick)
+    int m_tick{0};
+    int m_do_auto_next_run{COINJOIN_AUTO_TIMEOUT_MIN};
+
     bool WaitForAnotherBlock() const;
 
     // Make sure we have enough keys since last backup

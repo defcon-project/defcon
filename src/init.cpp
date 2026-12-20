@@ -877,50 +877,64 @@ static void PeriodicStats(NodeContext& node)
     const ArgsManager& args = *Assert(node.args);
     ChainstateManager& chainman = *Assert(node.chainman);
     const CTxMemPool& mempool = *Assert(node.mempool);
-    CCoinsStats stats{CoinStatsHashType::NONE};
-    chainman.ActiveChainstate().ForceFlushStateToDisk();
-    if (WITH_LOCK(cs_main, return GetUTXOStats(&chainman.ActiveChainstate().CoinsDB(), chainman.m_blockman, stats, node.rpc_interruption_point, chainman.ActiveChain().Tip()))) {
-        ::g_stats_client->gauge("utxoset.tx", stats.nTransactions, 1.0f);
-        ::g_stats_client->gauge("utxoset.txOutputs", stats.nTransactionOutputs, 1.0f);
-        ::g_stats_client->gauge("utxoset.dbSizeBytes", stats.nDiskSize, 1.0f);
-        ::g_stats_client->gauge("utxoset.blockHeight", stats.nHeight, 1.0f);
-        if (stats.total_amount.has_value()) {
-            ::g_stats_client->gauge("utxoset.totalAmount", (double)stats.total_amount.value() / (double)COIN, 1.0f);
+    {
+        LOCK(::cs_main);
+        // No tip before the first block is connected: on a fresh data directory, or while a reindex runs
+        const CBlockIndex* tip = chainman.ActiveChain().Tip();
+        if (!tip) return;
+        CCoinsStats stats{CoinStatsHashType::NONE};
+        chainman.ActiveChainstate().ForceFlushStateToDisk();
+        // A shutdown stops the walk here. The RPC's interruption point would throw a JSON error out of the
+        // scheduler's thread once the RPC server stops, which ends the process.
+        struct StatsInterrupted {};
+        const auto interruption_point = [] { if (ShutdownRequested()) throw StatsInterrupted{}; };
+        bool got_stats{false};
+        try {
+            got_stats = GetUTXOStats(&chainman.ActiveChainstate().CoinsDB(), chainman.m_blockman, stats, interruption_point, tip);
+        } catch (const StatsInterrupted&) {
+            return;
         }
-    } else {
-        // something went wrong
-        LogPrintf("%s: GetUTXOStats failed\n", __func__);
-    }
-
-    CBlockIndex *tip = chainman.ActiveChain().Tip();
-    double nNetworkHashPS = [&]() {
-        // Short version of GetNetworkHashPS(120, -1);
-        CBlockIndex *pindex = tip;
-        int64_t minTime = pindex->GetBlockTime();
-        int64_t maxTime = minTime;
-        for (int i = 0; i < 120 && pindex->pprev != nullptr; i++) {
-            pindex = pindex->pprev;
-            int64_t time = pindex->GetBlockTime();
-            minTime = std::min(time, minTime);
-            maxTime = std::max(time, maxTime);
+        if (got_stats) {
+            ::g_stats_client->gauge("utxoset.tx", stats.nTransactions, 1.0f);
+            ::g_stats_client->gauge("utxoset.txOutputs", stats.nTransactionOutputs, 1.0f);
+            ::g_stats_client->gauge("utxoset.dbSizeBytes", stats.nDiskSize, 1.0f);
+            ::g_stats_client->gauge("utxoset.blockHeight", stats.nHeight, 1.0f);
+            if (stats.total_amount.has_value()) {
+                ::g_stats_client->gauge("utxoset.totalAmount", (double)stats.total_amount.value() / (double)COIN, 1.0f);
+            }
+        } else {
+            // something went wrong
+            LogPrintf("%s: GetUTXOStats failed\n", __func__);
         }
-        if (minTime == maxTime) return 0.0;
-        arith_uint256 workDiff = tip->nChainWork - pindex->nChainWork;
-        int64_t timeDiff = maxTime - minTime;
-        return workDiff.getdouble() / timeDiff;
-    }();
 
-    if (nNetworkHashPS > 0.0) {
-        ::g_stats_client->gaugeDouble("network.hashesPerSecond", nNetworkHashPS);
-        ::g_stats_client->gaugeDouble("network.terahashesPerSecond", nNetworkHashPS / 1e12);
-        ::g_stats_client->gaugeDouble("network.petahashesPerSecond", nNetworkHashPS / 1e15);
-        ::g_stats_client->gaugeDouble("network.exahashesPerSecond", nNetworkHashPS / 1e18);
+        double nNetworkHashPS = [&]() {
+            // Short version of GetNetworkHashPS(120, -1);
+            const CBlockIndex* pindex = tip;
+            int64_t minTime = pindex->GetBlockTime();
+            int64_t maxTime = minTime;
+            for (int i = 0; i < 120 && pindex->pprev != nullptr; i++) {
+                pindex = pindex->pprev;
+                int64_t time = pindex->GetBlockTime();
+                minTime = std::min(time, minTime);
+                maxTime = std::max(time, maxTime);
+            }
+            if (minTime == maxTime) return 0.0;
+            arith_uint256 workDiff = tip->nChainWork - pindex->nChainWork;
+            int64_t timeDiff = maxTime - minTime;
+            return workDiff.getdouble() / timeDiff;
+        }();
+
+        if (nNetworkHashPS > 0.0) {
+            ::g_stats_client->gaugeDouble("network.hashesPerSecond", nNetworkHashPS);
+            ::g_stats_client->gaugeDouble("network.terahashesPerSecond", nNetworkHashPS / 1e12);
+            ::g_stats_client->gaugeDouble("network.petahashesPerSecond", nNetworkHashPS / 1e15);
+            ::g_stats_client->gaugeDouble("network.exahashesPerSecond", nNetworkHashPS / 1e18);
+        }
+        ::g_stats_client->gaugeDouble("network.difficulty", (double)GetDifficulty(tip));
+
+        ::g_stats_client->gauge("transactions.txCacheSize", chainman.ActiveChainstate().CoinsTip().GetCacheSize(), 1.0f);
+        ::g_stats_client->gauge("transactions.totalTransactions", tip->nChainTx, 1.0f);
     }
-    // No need for cs_main, we never use null tip here
-    ::g_stats_client->gaugeDouble("network.difficulty", (double)GetDifficulty(tip));
-
-    ::g_stats_client->gauge("transactions.txCacheSize", WITH_LOCK(cs_main, return chainman.ActiveChainstate().CoinsTip().GetCacheSize()), 1.0f);
-    ::g_stats_client->gauge("transactions.totalTransactions", tip->nChainTx, 1.0f);
 
     {
         LOCK(mempool.cs);

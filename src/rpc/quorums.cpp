@@ -31,7 +31,9 @@
 #include <llmq/utils.h>
 
 #include <iomanip>
+#include <limits>
 #include <optional>
+#include <type_traits>
 
 namespace llmq {
 extern const std::string CLSIG_REQUESTID_PREFIX;
@@ -215,6 +217,19 @@ static UniValue BuildQuorumInfo(const llmq::CQuorumBlockProcessor& quorum_block_
     return ret;
 }
 
+//! An LLMQ type from an RPC argument: a whole number this network has a quorum type for. The cast alone took
+//! 256 + n for n, so a number out of the type's range named another type.
+static Consensus::LLMQType ParseLLMQType(const UniValue& value)
+{
+    const int32_t number{ParseInt32V(value, "llmqType")};
+    const auto llmq_type{static_cast<Consensus::LLMQType>(number)};
+    if (number < 0 || number > std::numeric_limits<std::underlying_type_t<Consensus::LLMQType>>::max() ||
+        !Params().GetLLMQ(llmq_type).has_value()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid LLMQ type");
+    }
+    return llmq_type;
+}
+
 static RPCHelpMan quorum_info()
 {
     return RPCHelpMan{"quorum info",
@@ -231,7 +246,7 @@ static RPCHelpMan quorum_info()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
-    const Consensus::LLMQType llmqType{static_cast<Consensus::LLMQType>(ParseInt32V(request.params[0], "llmqType"))};
+    const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
     if (!Params().GetLLMQ(llmqType).has_value()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid LLMQ type");
     }
@@ -489,7 +504,7 @@ static RPCHelpMan quorum_sign()
         RPCExamples{""},
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
-    const Consensus::LLMQType llmqType{static_cast<Consensus::LLMQType>(ParseInt32V(request.params[0], "llmqType"))};
+    const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
 
     JSONRPCRequest new_request{request};
     new_request.params.setArray();
@@ -558,7 +573,7 @@ static RPCHelpMan quorum_verify()
     const ChainstateManager& chainman = EnsureChainman(node);
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
-    const Consensus::LLMQType llmqType{static_cast<Consensus::LLMQType>(ParseInt32V(request.params[0], "llmqType"))};
+    const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
 
     const auto llmq_params_opt = Params().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
@@ -611,7 +626,7 @@ static RPCHelpMan quorum_hasrecsig()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
-    const Consensus::LLMQType llmqType{static_cast<Consensus::LLMQType>(ParseInt32V(request.params[0], "llmqType"))};
+    const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
     if (!Params().GetLLMQ(llmqType).has_value()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid LLMQ type");
     }
@@ -640,7 +655,7 @@ static RPCHelpMan quorum_getrecsig()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
-    const Consensus::LLMQType llmqType{static_cast<Consensus::LLMQType>(ParseInt32V(request.params[0], "llmqType"))};
+    const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
     if (!Params().GetLLMQ(llmqType).has_value()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid LLMQ type");
     }
@@ -676,7 +691,7 @@ static RPCHelpMan quorum_isconflicting()
     const NodeContext& node = EnsureAnyNodeContext(request.context);
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
-    const Consensus::LLMQType llmqType{static_cast<Consensus::LLMQType>(ParseInt32V(request.params[0], "llmqType"))};
+    const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
     if (!Params().GetLLMQ(llmqType).has_value()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid LLMQ type");
     }
@@ -705,7 +720,7 @@ static RPCHelpMan quorum_selectquorum()
     const ChainstateManager& chainman = EnsureChainman(node);
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
 
-    const Consensus::LLMQType llmqType{static_cast<Consensus::LLMQType>(ParseInt32V(request.params[0], "llmqType"))};
+    const Consensus::LLMQType llmqType{ParseLLMQType(request.params[0])};
     const auto llmq_params_opt = Params().GetLLMQ(llmqType);
     if (!llmq_params_opt.has_value()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "invalid LLMQ type");
@@ -788,7 +803,7 @@ static RPCHelpMan quorum_getdata()
     CConnman& connman = EnsureConnman(node);
 
     NodeId nodeId = ParseInt64V(request.params[0], "nodeId");
-    Consensus::LLMQType llmqType = static_cast<Consensus::LLMQType>(ParseInt32V(request.params[1], "llmqType"));
+    Consensus::LLMQType llmqType = ParseLLMQType(request.params[1]);
     uint256 quorumHash(ParseHashV(request.params[2], "quorumHash"));
     uint16_t nDataMask = static_cast<uint16_t>(ParseInt32V(request.params[3], "dataMask"));
     uint256 proTxHash;
@@ -1087,7 +1102,10 @@ static RPCHelpMan verifyislock()
         }
     }
 
-    CHECK_NONFATAL(pBlockIndex != nullptr);
+    // a height below -1 or past the tip names no block
+    if (pBlockIndex == nullptr) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Block height out of range");
+    }
 
     CBLSSignature sig;
     const bool use_bls_legacy{!DeploymentActiveAfter(pBlockIndex, Params().GetConsensus(), Consensus::DEPLOYMENT_V19)};
