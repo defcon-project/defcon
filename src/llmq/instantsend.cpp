@@ -1270,7 +1270,7 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
     const Consensus::LLMQParams& llmq_params, PeerManager& peerman, int signOffset,
     const std::unordered_map<uint256, std::pair<NodeId, CInstantSendLockPtr>, StaticSaltedHasher>& pend, bool ban)
 {
-    CBLSBatchVerifier<NodeId, uint256> batchVerifier(false, true, 8);
+    CBLSBatchVerifier<NodeId, uint256> batchVerifier(false, true, 8, bls::bls_legacy_scheme.load());
     std::unordered_map<uint256, CRecoveredSig, StaticSaltedHasher> recSigs;
     // The locks this node has checked: handed to the verifier below, or whose request id and txid a recovered sig
     // this node has already verified covers. Only these may be processed. A lock skipped on the way -- an unreadable
@@ -1288,7 +1288,7 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
         const auto& islock = p.second.second;
 
         if (!islock->sig.Get().IsValid()) {
-            batchVerifier.badSources.emplace(nodeId);
+            batchVerifier.MarkBadSource(nodeId);
             continue;
         }
 
@@ -1303,7 +1303,7 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
 
         const auto blockIndex = WITH_LOCK(cs_main, return m_chainstate.m_blockman.LookupBlockIndex(islock->cycleHash));
         if (blockIndex == nullptr) {
-            batchVerifier.badSources.emplace(nodeId);
+            batchVerifier.MarkBadSource(nodeId);
             continue;
         }
 
@@ -1399,6 +1399,10 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
     if (ban && !batchVerifier.badSources.empty()) {
         LOCK(cs_main);
         for (const auto& nodeId : batchVerifier.badSources) {
+            // Not a source whose wrong signatures make up for each other in a sum without weights: a node that
+            // verifies without them accepts and relays such locks (CBLSBatchVerifier). They are refused here all the
+            // same (badMessages).
+            if (batchVerifier.excusedSources.count(nodeId)) continue;
             // Let's not be too harsh, as the peer might simply be unlucky and might have sent us an old lock which
             // does not validate anymore due to changed quorums
             peerman.Misbehaving(nodeId, 20);

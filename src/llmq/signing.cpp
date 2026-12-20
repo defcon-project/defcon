@@ -603,7 +603,7 @@ bool CSigningManager::ProcessPendingRecoveredSigs(PeerManager& peerman)
 
     // It's ok to perform insecure batched verification here as we verify against the quorum public keys, which are not
     // craftable by individual entities, making the rogue public key attack impossible
-    CBLSBatchVerifier<NodeId, uint256> batchVerifier(false, false);
+    CBLSBatchVerifier<NodeId, uint256> batchVerifier(false, false, 0, bls::bls_legacy_scheme.load());
 
     size_t verifyCount = 0;
     for (const auto& p : recSigsByNode) {
@@ -613,7 +613,7 @@ bool CSigningManager::ProcessPendingRecoveredSigs(PeerManager& peerman)
         for (const auto& recSig : v) {
             // we didn't verify the lazy signature until now
             if (!recSig->sig.Get().IsValid()) {
-                batchVerifier.badSources.emplace(nodeId);
+                batchVerifier.MarkBadSource(nodeId);
                 break;
             }
 
@@ -635,8 +635,15 @@ bool CSigningManager::ProcessPendingRecoveredSigs(PeerManager& peerman)
         const auto& v = p.second;
 
         if (batchVerifier.badSources.count(nodeId)) {
-            LogPrint(BCLog::LLMQ, "CSigningManager::%s -- invalid recSig from other node, banning peer=%d\n", __func__, nodeId);
-            peerman.Misbehaving(nodeId, 100);
+            // Nothing of a bad source's batch is processed. It is punished unless it is excused: its wrong signatures
+            // make up for each other in a sum without weights, so a node that verifies without them accepts and relays
+            // them (CBLSBatchVerifier).
+            if (batchVerifier.excusedSources.count(nodeId)) {
+                LogPrint(BCLog::LLMQ, "CSigningManager::%s -- invalid recSig from other node, dropping the batch of peer=%d\n", __func__, nodeId);
+            } else {
+                LogPrint(BCLog::LLMQ, "CSigningManager::%s -- invalid recSig from other node, banning peer=%d\n", __func__, nodeId);
+                peerman.Misbehaving(nodeId, 100);
+            }
             continue;
         }
 

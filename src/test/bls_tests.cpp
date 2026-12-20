@@ -9,11 +9,20 @@
 #include <uint256.h>
 #include <clientversion.h>
 #include <random.h>
+#include <span.h>
 #include <streams.h>
 #include <util/irange.h>
 #include <util/strencodings.h>
+#include <version.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <algorithm>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
 
 BOOST_AUTO_TEST_SUITE(bls_tests)
 
@@ -289,7 +298,7 @@ static void AddMessage(std::vector<Message>& vec, uint32_t sourceId, uint32_t ms
 
 static void Verify(std::vector<Message>& vec, bool secureVerification, bool perMessageFallback)
 {
-    CBLSBatchVerifier<uint32_t, uint32_t> batchVerifier(secureVerification, perMessageFallback);
+    CBLSBatchVerifier<uint32_t, uint32_t> batchVerifier(secureVerification, perMessageFallback, 0, bls::bls_legacy_scheme.load());
 
     std::set<uint32_t> expectedBadMessages;
     std::set<uint32_t> expectedBadSources;
@@ -365,6 +374,637 @@ void FuncBatchVerifier(const bool legacy_scheme)
     AddMessage(msgs, 1, 7, 1, false);
     Verify(msgs);
 }
+
+// The weighted batch. An item is a message as a caller pushes it. A batch is checked against each item verified alone,
+// which is the judgement the verifier has to reach, and against a verifier that sums without weights, which is what a
+// node without them does.
+namespace weighted_batch {
+
+struct Item {
+    uint32_t source;
+    uint32_t id;
+    uint256 hash;
+    CBLSSignature sig;
+    CBLSPublicKey key;
+};
+
+//! Sets the global scheme switch, and puts it back
+struct SchemeGuard {
+    const bool before{bls::bls_legacy_scheme.load()};
+    explicit SchemeGuard(const bool legacy) { bls::bls_legacy_scheme.store(legacy); }
+    ~SchemeGuard() { bls::bls_legacy_scheme.store(before); }
+};
+
+uint256 HashOf(const uint32_t n)
+{
+    uint256 hash;
+    WriteLE32(hash.begin(), n);
+    return hash;
+}
+
+// one, two and minus one among the secret keys (minus one is the order of the group, less one). A new key each call:
+// a key kept to the end of the process would free its memory after the BLS allocator has gone, and this suite has
+// no fixture, so its first key may come before BLSInit gives the library that allocator.
+CBLSSecretKey SecretOne()
+{
+    return CBLSSecretKey{ParseHex("0000000000000000000000000000000000000000000000000000000000000001")};
+}
+CBLSSecretKey SecretTwo()
+{
+    return CBLSSecretKey{ParseHex("0000000000000000000000000000000000000000000000000000000000000002")};
+}
+CBLSSecretKey SecretMinusOne()
+{
+    return CBLSSecretKey{ParseHex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000")};
+}
+
+//! A message with the right signature of a new key
+Item Right(const uint32_t source, const uint32_t id, const uint256& hash, const bool legacy)
+{
+    CBLSSecretKey sk;
+    sk.MakeNewKey();
+    return Item{source, id, hash, sk.Sign(hash, legacy), sk.GetPublicKey()};
+}
+
+//! A message with the signature of another key: wrong by itself
+Item Wrong(const uint32_t source, const uint32_t id, const uint256& hash, const bool legacy)
+{
+    Item item{Right(source, id, hash, legacy)};
+    CBLSSecretKey other;
+    other.MakeNewKey();
+    item.sig = other.Sign(hash, legacy);
+    return item;
+}
+
+//! The item with another signature added to its own
+Item Moved(Item item, const CBLSSignature& by)
+{
+    item.sig.AggregateInsecure(by);
+    return item;
+}
+
+//! What a verifier that sums without weights makes of the items (not in the secure mode): the sources it names bad. It
+//! checks the sum of all signatures against the sums of the keys, one for each hash; if that fails, the same for each
+//! source's items, and a lone source is bad at once.
+std::set<uint32_t> SumWithoutWeights(const std::vector<Item>& items, const bool legacy)
+{
+    const auto passes{[&](const std::vector<const Item*>& some) {
+        CBLSSignature sum;
+        std::map<uint256, CBLSPublicKey> keys;
+        for (const Item* item : some) {
+            if (sum.IsValid()) {
+                sum.AggregateInsecure(item->sig);
+            } else {
+                sum = item->sig;
+            }
+            const auto [it, inserted] = keys.emplace(item->hash, item->key);
+            if (!inserted) it->second.AggregateInsecure(item->key);
+        }
+        std::vector<uint256> hashes;
+        std::vector<CBLSPublicKey> pubkeys;
+        for (const auto& [hash, key] : keys) {
+            hashes.push_back(hash);
+            pubkeys.push_back(key);
+        }
+        return sum.VerifyInsecureAggregated(pubkeys, hashes, legacy);
+    }};
+
+    std::vector<const Item*> all;
+    std::map<uint32_t, std::vector<const Item*>> by_source;
+    for (const Item& item : items) {
+        all.push_back(&item);
+        by_source[item.source].push_back(&item);
+    }
+    std::set<uint32_t> bad;
+    if (all.empty() || passes(all)) return bad;
+    for (const auto& [source, some] : by_source) {
+        if (by_source.size() == 1 || !passes(some)) bad.insert(source);
+    }
+    return bad;
+}
+
+//! Verifies the items with the batch verifier, in every mode, and checks what it names:
+//!  - `bad` are the messages that fail verified alone (checked here), and their sources are the bad sources, with the
+//!    sources the caller marks before or after the verification;
+//!  - `excused` are the excused sources, `excused_secure` those in the secure mode;
+//!  - next to SumWithoutWeights(): a bad source is punished (bad, not excused) exactly when that names it bad too.
+void CheckBatch(const std::string& what, const std::vector<Item>& items, const std::set<uint32_t>& bad,
+                const std::set<uint32_t>& excused, const std::set<uint32_t>& excused_secure, const bool legacy,
+                const size_t sub_batch = 0, const std::set<uint32_t>& marked_before = {},
+                const std::set<uint32_t>& marked_after = {})
+{
+    std::set<uint32_t> bad_alone, bad_sources, sources;
+    for (const Item& item : items) {
+        sources.insert(item.source);
+        if (!item.sig.VerifyInsecure(item.key, item.hash, legacy)) {
+            bad_alone.insert(item.id);
+            bad_sources.insert(item.source);
+        }
+    }
+    BOOST_REQUIRE_MESSAGE(bad_alone == bad, what << ": the messages that fail alone are not the ones named");
+    std::set<uint32_t> marked{marked_before};
+    marked.insert(marked_after.begin(), marked_after.end());
+    bad_sources.insert(marked.begin(), marked.end());
+    const std::vector<uint32_t> source_list(sources.begin(), sources.end());
+    const std::set<uint32_t> old_bad{SumWithoutWeights(items, legacy)};
+
+    for (const bool secure : {false, true}) {
+        for (const bool fallback : {false, true}) {
+            const std::string label{what + (legacy ? " (legacy" : " (basic") + (secure ? ", secure" : "") +
+                                    (fallback ? ", per-message fallback)" : ")")};
+            CBLSBatchVerifier<uint32_t, uint32_t> verifier(secure, fallback, sub_batch, legacy);
+            for (const uint32_t source : marked_before) verifier.MarkBadSource(source);
+            for (const Item& item : items) verifier.PushMessage(item.source, item.id, item.hash, item.sig, item.key);
+            std::set<uint32_t> own_unweighted;
+            if (sub_batch == 0) own_unweighted = verifier.UnweightedBadSources(source_list);
+            verifier.Verify();
+            for (const uint32_t source : marked_after) verifier.MarkBadSource(source);
+
+            BOOST_CHECK_MESSAGE(verifier.badSources == bad_sources, label << ": bad sources");
+            BOOST_CHECK_MESSAGE(verifier.badMessages == (fallback ? bad : std::set<uint32_t>{}), label << ": bad messages");
+            BOOST_CHECK_MESSAGE(verifier.excusedSources == (secure ? excused_secure : excused), label << ": excused sources");
+            for (const uint32_t source : verifier.excusedSources) {
+                BOOST_CHECK_MESSAGE(verifier.badSources.count(source) == 1, label << ": an excused source is not a bad source");
+            }
+
+            // Next to a node that sums without the weights. Not in the secure mode, which no caller uses, nor in
+            // sub-batches, which the sum above does not follow.
+            if (secure || sub_batch != 0) continue;
+            BOOST_CHECK_MESSAGE(own_unweighted == old_bad, label << ": the verifier's own sum without weights");
+            for (const uint32_t source : old_bad) {
+                BOOST_CHECK_MESSAGE(verifier.badSources.count(source) == 1, label << ": bad without weights, not bad with them");
+            }
+            for (const uint32_t source : verifier.badSources) {
+                if (marked.count(source) != 0) continue;
+                const bool punished{verifier.excusedSources.count(source) == 0};
+                BOOST_CHECK_MESSAGE(punished == (old_bad.count(source) == 1),
+                                    label << ": a source is punished exactly when the sum without weights names it bad too");
+            }
+        }
+    }
+}
+
+//! [scalar]p (the scalar big-endian) by doubling and adding with the group's own addition, which is exact for every
+//! point of the curve; the library's multiplication is not, outside the prime-order subgroup
+template <typename E>
+E Times(const E& p, const std::vector<uint8_t>& scalar)
+{
+    E sum;
+    bool any{false};
+    for (const uint8_t byte : scalar) {
+        for (int bit = 7; bit >= 0; --bit) {
+            if (any) sum = sum + sum;
+            if ((byte >> bit) & 1) {
+                sum = any ? sum + p : p;
+                any = true;
+            }
+        }
+    }
+    return sum;
+}
+
+//! [r]p, r the order of the prime-order subgroup: what is left of p has no part in that subgroup
+template <typename E>
+E TimesOrder(const E& p)
+{
+    return Times(p, ParseHex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001"));
+}
+
+bool OnCurve(const bls::G1Element& element)
+{
+    g1_t p;
+    g1_null(p);
+    g1_new(p);
+    element.ToNative(p);
+    const bool ret{g1_on_curve(p) == 1};
+    g1_free(p);
+    return ret;
+}
+
+bool OnCurve(const bls::G2Element& element)
+{
+    g2_t q;
+    g2_null(q);
+    g2_new(q);
+    element.ToNative(q);
+    const bool ret{g2_on_curve(q) == 1};
+    g2_free(q);
+    return ret;
+}
+
+//! The legacy encoding of the small x = k, the sign bit clear
+template <typename E>
+std::vector<uint8_t> SmallX(const int k)
+{
+    std::vector<uint8_t> bytes(E::SIZE, 0);
+    bytes[E::SIZE - 1] = static_cast<uint8_t>(k);
+    return bytes;
+}
+
+//! The bytes as a node reads them from the wire; nothing if the node does not take them
+template <typename W>
+std::optional<W> FromWire(const std::vector<uint8_t>& bytes, const bool legacy)
+{
+    CDataStream stream(SER_NETWORK, PROTOCOL_VERSION);
+    stream.write(MakeByteSpan(bytes));
+    W ret;
+    try {
+        ret.Unserialize(stream, legacy);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    if (!ret.IsValid()) return std::nullopt;
+    return ret;
+}
+
+//! The element as a node reads it from the wire; nothing if the node does not take it
+template <typename W, typename E>
+std::optional<W> Decoded(const E& element, const bool legacy)
+{
+    return FromWire<W>(element.Serialize(legacy), legacy);
+}
+
+bls::G2Element Point(const CBLSSignature& sig, const bool legacy)
+{
+    return bls::G2Element::FromBytes(bls::Bytes(sig.ToByteVector(legacy)), legacy);
+}
+bls::G1Element Point(const CBLSPublicKey& key, const bool legacy)
+{
+    return bls::G1Element::FromBytes(bls::Bytes(key.ToByteVector(legacy)), legacy);
+}
+
+//! A point of the curve that is not in the prime-order subgroup, from the legacy encoding of a small x; with skip, the
+//! one after that many such points
+template <typename E>
+std::optional<E> OutsidePoint(int skip = 0)
+{
+    for (int k = 1; k < 200; ++k) {
+        const std::vector<uint8_t> bytes{SmallX<E>(k)};
+        try {
+            const E point{E::FromBytesUnchecked(bls::Bytes(bytes), /*fLegacy=*/true)};
+            if (!OnCurve(point)) continue;                 // no point of the curve has this x
+            if (point.Serialize(/*fLegacy=*/true) != bytes) continue; // not the bytes of this point
+            if (point.IsValid()) continue;                 // in the subgroup
+            if (skip-- > 0) continue;
+            return point;
+        } catch (const std::exception&) {
+        }
+    }
+    return std::nullopt;
+}
+
+//! An element that is not a point of the curve, and that a node takes from the wire under the legacy scheme all the
+//! same: the legacy encoding of a small x that no point of the curve has
+template <typename W, typename E>
+std::optional<W> OffCurve()
+{
+    for (int k = 1; k < 200; ++k) {
+        const std::vector<uint8_t> bytes{SmallX<E>(k)};
+        try {
+            if (OnCurve(E::FromBytesUnchecked(bls::Bytes(bytes), /*fLegacy=*/true))) continue;
+        } catch (const std::exception&) {
+            continue;
+        }
+        if (const auto wire{FromWire<W>(bytes, /*legacy=*/true)}) return wire;
+    }
+    return std::nullopt;
+}
+
+// Right messages pass, in a batch of one, of eight and of thirty-two, over as many hashes and from three sources, and
+// with one hash under several keys.
+void RightMessages(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    for (const uint32_t count : {1U, 8U, 32U}) {
+        std::vector<Item> items;
+        for (uint32_t i = 1; i <= count; ++i) items.push_back(Right(i % 3, i, HashOf(100 + i), legacy));
+        CheckBatch(std::to_string(count) + " right messages over as many hashes", items, {}, {}, {}, legacy);
+    }
+    std::vector<Item> items;
+    for (uint32_t i = 1; i <= 8; ++i) items.push_back(Right(i % 3, i, HashOf(1), legacy));
+    items.push_back(Right(0, 9, HashOf(2), legacy));
+    items.push_back(Right(1, 10, HashOf(3), legacy));
+    CheckBatch("right messages, one hash under eight keys", items, {}, {}, {}, legacy);
+}
+
+// Errors that make up for each other in a sum, all in the prime-order subgroup.
+void ErrorsThatCancelOut(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    // X and -X: the signatures of one and of minus one over some hash
+    const CBLSSignature x{SecretOne().Sign(HashOf(900), legacy)}, minus_x{SecretMinusOne().Sign(HashOf(900), legacy)};
+    {
+        const Item right{Right(1, 1, HashOf(10), legacy)};
+        BOOST_REQUIRE(Moved(Moved(right, x), minus_x).sig == right.sig);
+        BOOST_REQUIRE(Moved(right, x).sig != right.sig);
+    }
+    const auto pair{[&](const uint32_t source_a, const uint32_t source_b) {
+        return std::vector<Item>{Moved(Right(source_a, 1, HashOf(10), legacy), x),
+                                 Moved(Right(source_b, 2, HashOf(11), legacy), minus_x)};
+    }};
+
+    // The pair: both messages are bad, and the sum without weights takes them, so their source is excused
+    CheckBatch("a pair from one source", pair(1, 1), {1, 2}, {1}, {1}, legacy);
+    CheckBatch("a pair from two sources", pair(1, 2), {1, 2}, {1, 2}, {1, 2}, legacy);
+    {
+        std::vector<Item> items{pair(1, 1)};
+        items.push_back(Right(1, 3, HashOf(12), legacy));
+        items.push_back(Right(2, 4, HashOf(13), legacy));
+        items.push_back(Right(2, 5, HashOf(10), legacy));
+        CheckBatch("a pair from one source among right messages", items, {1, 2}, {1}, {1}, legacy);
+    }
+
+    // A signature that is wrong by itself: its source is not excused
+    CheckBatch("a wrong signature from the only source", {Wrong(1, 1, HashOf(10), legacy)}, {1}, {}, {}, legacy);
+    CheckBatch("a wrong signature and a right one from two sources",
+               {Wrong(1, 1, HashOf(10), legacy), Right(2, 2, HashOf(11), legacy)}, {1}, {}, {}, legacy);
+    {
+        std::vector<Item> items{pair(1, 1)};
+        items.push_back(Wrong(1, 3, HashOf(12), legacy));
+        CheckBatch("a pair and a wrong signature from one source", items, {1, 2, 3}, {}, {}, legacy);
+    }
+    {
+        // the sum of the whole batch fails here, and each source has its own: the pair's passes, the other's fails
+        std::vector<Item> items{pair(1, 1)};
+        items.push_back(Wrong(2, 3, HashOf(12), legacy));
+        items.push_back(Right(3, 4, HashOf(13), legacy));
+        CheckBatch("a pair from one source, a wrong signature from another", items, {1, 2, 3}, {1}, {1}, legacy);
+    }
+
+    // One hash under the keys P and -P, with X and -X as the signatures: neither is P's signature, nor -P's, and both
+    // the signatures and the keys add up to nothing, which the sum without weights takes. The secure mode sums one
+    // message for a hash at a time, so there the two are verified alone, and their source is not excused.
+    {
+        const Item right{Right(1, 1, HashOf(20), legacy)};
+        const auto minus_key{Decoded<CBLSPublicKey>(Point(right.key, legacy).Negate(), legacy)};
+        BOOST_REQUIRE(minus_key.has_value());
+        BOOST_REQUIRE(minus_key->IsInSubgroup() && x.IsInSubgroup() && minus_x.IsInSubgroup());
+        std::vector<Item> items{Item{1, 1, HashOf(20), x, right.key}, Item{1, 2, HashOf(20), minus_x, *minus_key}};
+        CheckBatch("the keys P and -P over one hash with X and -X", items, {1, 2}, {1}, {}, legacy);
+        items.push_back(Right(2, 3, HashOf(21), legacy));
+        CheckBatch("the keys P and -P over one hash with X and -X, and a right message", items, {1, 2}, {1}, {}, legacy);
+    }
+}
+
+//! A point of order 13 on the curve of the signatures. The order of that curve is r h, with 13 twice in the cofactor h
+//! (13^2 23^2 2713 11953 262069 and a prime): [r h / 13^2] of a point outside the subgroup has an order that divides
+//! 13^2, and [13] of it, if that is not nothing, has the order 13.
+std::optional<bls::G2Element> PointOfOrder13()
+{
+    const bls::G2Element none;
+    const std::vector<uint8_t> thirteen{13};
+    // h / 13^2 (the factor r is TimesOrder's), big-endian, in whole bytes
+    const std::vector<uint8_t> rest{ParseHex("08d5fc7522f6c4d5a3c5663541d68b60a5f9bdc250555d81be2a9b0c6483045a5b213dcb710"
+                                             "85945e0aef29c5e8629edf4046db800a8373336b3150941cfdd")};
+    for (int skip = 0; skip < 20; ++skip) {
+        const auto outside{OutsidePoint<bls::G2Element>(skip)};
+        if (!outside.has_value()) break;
+        bls::G2Element point{Times(TimesOrder(*outside), rest)};
+        if (point == none) continue;
+        if (!(Times(point, thirteen) == none)) point = Times(point, thirteen);
+        if (Times(point, thirteen) == none) return point;
+    }
+    return std::nullopt;
+}
+
+// Elements of the curve outside the prime-order subgroup, which only the legacy scheme reads. The weights say nothing
+// about them, so their messages are verified alone.
+void OutsideTheSubgroup()
+{
+    const bool legacy{true};
+    const SchemeGuard guard{legacy};
+
+    // T: a point with no part in the subgroup, among the signatures
+    const auto outside_sig{OutsidePoint<bls::G2Element>()};
+    BOOST_REQUIRE(outside_sig.has_value());
+    const bls::G2Element t_sig{TimesOrder(*outside_sig)};
+    BOOST_REQUIRE(!(t_sig == bls::G2Element()));
+    {
+        // two signatures moved by T and by -T: each fails alone, and their sum is that of the right ones
+        Item a{Right(1, 1, HashOf(30), legacy)}, b{Right(1, 2, HashOf(31), legacy)};
+        const auto plus{Decoded<CBLSSignature>(Point(a.sig, legacy) + t_sig, legacy)};
+        const auto minus{Decoded<CBLSSignature>(Point(b.sig, legacy) + t_sig.Negate(), legacy)};
+        BOOST_REQUIRE(plus.has_value() && minus.has_value());
+        BOOST_REQUIRE(!plus->IsInSubgroup() && !minus->IsInSubgroup());
+        CBLSSignature right_sum{a.sig}, moved_sum{*plus};
+        right_sum.AggregateInsecure(b.sig);
+        moved_sum.AggregateInsecure(*minus);
+        BOOST_REQUIRE(moved_sum == right_sum);
+        a.sig = *plus;
+        b.sig = *minus;
+        CheckBatch("signatures moved by T and -T", {a, b}, {1, 2}, {1}, {1}, legacy);
+        CheckBatch("signatures moved by T and -T, and a right message", {a, b, Right(2, 3, HashOf(32), legacy)}, {1, 2},
+                   {1}, {1}, legacy);
+        CheckBatch("a signature moved by T", {a, Right(2, 3, HashOf(32), legacy)}, {1}, {}, {}, legacy);
+    }
+
+    // T among the keys: the signature of P is right under the key P+T too, so the message passes, as it does alone
+    const auto outside_key{OutsidePoint<bls::G1Element>()};
+    BOOST_REQUIRE(outside_key.has_value());
+    const bls::G1Element t_key{TimesOrder(*outside_key)};
+    BOOST_REQUIRE(!(t_key == bls::G1Element()));
+    {
+        Item c{Right(1, 1, HashOf(40), legacy)};
+        const auto moved_key{Decoded<CBLSPublicKey>(Point(c.key, legacy) + t_key, legacy)};
+        BOOST_REQUIRE(moved_key.has_value());
+        BOOST_REQUIRE(!moved_key->IsInSubgroup());
+        BOOST_REQUIRE(*moved_key != c.key);
+        c.key = *moved_key;
+        BOOST_REQUIRE(c.sig.VerifyInsecure(c.key, c.hash, legacy));
+        CheckBatch("a key moved by T", {c}, {}, {}, {}, legacy);
+        CheckBatch("a key moved by T among right messages",
+                   {c, Right(1, 2, HashOf(41), legacy), Right(2, 3, HashOf(42), legacy), Right(2, 4, HashOf(40), legacy)}, {},
+                   {}, {}, legacy);
+    }
+}
+
+// A signature moved by a point of order 13: wrong alone. In a weighted sum that part goes whenever the weight takes it
+// to nothing, about one weight in 13 (fewer if the library's multiplication, not exact outside the subgroup, moves it
+// elsewhere), and the sum would take the wrong signature. Verified alone, as the verifier does with every element
+// outside the subgroup, it fails each time: here with new weights, two thousand times.
+void SmallOrder()
+{
+    const bool legacy{true};
+    const SchemeGuard guard{legacy};
+    const auto t{PointOfOrder13()};
+    BOOST_REQUIRE(t.has_value());
+    Item a{Right(1, 1, HashOf(60), legacy)};
+    const auto moved{Decoded<CBLSSignature>(Point(a.sig, legacy) + *t, legacy)};
+    BOOST_REQUIRE(moved.has_value());
+    BOOST_REQUIRE(!moved->IsInSubgroup());
+    BOOST_REQUIRE(!moved->VerifyInsecure(a.key, a.hash, legacy));
+    a.sig = *moved;
+    for (int i = 0; i < 2000; ++i) {
+        CBLSBatchVerifier<uint32_t, uint32_t> verifier(/*_secureVerification=*/false, /*_perMessageFallback=*/true,
+                                                       /*_subBatchSize=*/0, legacy);
+        verifier.PushMessage(a.source, a.id, a.hash, a.sig, a.key);
+        verifier.Verify();
+        BOOST_REQUIRE_MESSAGE(verifier.badMessages.count(a.id) == 1 && verifier.badSources.count(a.source) == 1,
+                              "with the weights of round " << i << " the wrong signature passed");
+    }
+}
+
+// Elements that are not points of the curve, which the legacy scheme reads all the same. Twice the same one adds up to
+// nothing, with which the sum without weights takes messages of which none is right alone.
+void OffTheCurve()
+{
+    const bool legacy{true};
+    const SchemeGuard guard{legacy};
+    const auto off_sig{OffCurve<CBLSSignature, bls::G2Element>()};
+    const auto off_key{OffCurve<CBLSPublicKey, bls::G1Element>()};
+    BOOST_REQUIRE(off_sig.has_value() && off_key.has_value());
+    BOOST_REQUIRE(!off_sig->IsInSubgroup() && !off_key->IsInSubgroup());
+    const CBLSSignature x{SecretOne().Sign(HashOf(900), legacy)}, minus_x{SecretMinusOne().Sign(HashOf(900), legacy)};
+    const Item right{Right(1, 1, HashOf(50), legacy)};
+
+    // one such element: the message is bad, and its source is not excused
+    CheckBatch("a signature off the curve", {Item{1, 1, HashOf(50), *off_sig, right.key}, Right(2, 2, HashOf(51), legacy)},
+               {1}, {}, {}, legacy);
+    CheckBatch("a key off the curve", {Item{1, 1, HashOf(50), right.sig, *off_key}, Right(2, 2, HashOf(51), legacy)}, {1},
+               {}, {}, legacy);
+
+    // the key twice over one hash, with X and -X: the keys add up to nothing, and so do the signatures
+    {
+        std::vector<Item> items{Item{1, 1, HashOf(50), x, *off_key}, Item{1, 2, HashOf(50), minus_x, *off_key}};
+        CheckBatch("a key off the curve twice over one hash, with X and -X", items, {1, 2}, {1}, {}, legacy);
+        items.push_back(Right(2, 3, HashOf(51), legacy));
+        CheckBatch("a key off the curve twice over one hash, with X and -X, and a right message", items, {1, 2}, {1},
+                   {}, legacy);
+    }
+    // the signature and the key twice, over two hashes: the two signatures add up to nothing
+    CheckBatch("a signature and a key off the curve twice, over two hashes",
+               {Item{1, 1, HashOf(50), *off_sig, *off_key}, Item{1, 2, HashOf(51), *off_sig, *off_key}}, {1, 2}, {1}, {1},
+               legacy);
+
+    // The signature with the key, alone: bad every time. Each run draws its weights anew, and none is to reach these
+    // elements: a number times such an element is not what the weights are for.
+    for (int i = 0; i < 16; ++i) {
+        CheckBatch("a signature and a key off the curve, run " + std::to_string(i),
+                   {Item{1, 1, HashOf(50), *off_sig, *off_key}}, {1}, {}, {}, legacy);
+    }
+}
+
+// The weights, and the multiplication that puts them on a signature and on its key.
+void Weights(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    FastRandomContext rng;
+    CBLSSecretKey sk;
+    sk.MakeNewKey();
+    const CBLSPublicKey key{sk.GetPublicKey()};
+    const uint256 hash{HashOf(60)};
+    const CBLSSignature sig{sk.Sign(hash, legacy)};
+    BOOST_REQUIRE(sig.IsInSubgroup() && key.IsInSubgroup());
+
+    std::set<std::vector<uint8_t>> seen;
+    bool top_byte_used{false};
+    for (int i = 0; i < 64; ++i) {
+        const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
+        BOOST_REQUIRE(weight.IsValid());
+        const std::vector<uint8_t> bytes{weight.ToByteVector(false)};
+        BOOST_REQUIRE_EQUAL(bytes.size(), 32U);
+        // 128 bits, not zero, and not the same twice
+        BOOST_CHECK(std::all_of(bytes.begin(), bytes.begin() + 16, [](uint8_t b) { return b == 0; }));
+        BOOST_CHECK(std::any_of(bytes.begin() + 16, bytes.end(), [](uint8_t b) { return b != 0; }));
+        BOOST_CHECK(seen.insert(bytes).second);
+        top_byte_used |= bytes[16] != 0;
+
+        // the weight on both the signature and the key: right together, and neither with the other as it came
+        CBLSSignature weighted_sig{sig};
+        weighted_sig.MulInsecure(weight);
+        CBLSPublicKey weighted_key{key};
+        weighted_key.MulInsecure(weight);
+        BOOST_CHECK(weighted_sig.IsInSubgroup() && weighted_key.IsInSubgroup());
+        BOOST_CHECK(weighted_sig.VerifyInsecure(weighted_key, hash, legacy));
+        BOOST_CHECK(!weighted_sig.VerifyInsecure(key, hash, legacy));
+        BOOST_CHECK(!sig.VerifyInsecure(weighted_key, hash, legacy));
+    }
+    BOOST_CHECK(top_byte_used);
+
+    // multiplying is adding up: by one, the element; by two, the element and itself
+    CBLSSignature sig_once{sig}, sig_twice{sig}, sig_sum{sig};
+    sig_once.MulInsecure(SecretOne());
+    sig_twice.MulInsecure(SecretTwo());
+    sig_sum.AggregateInsecure(sig);
+    BOOST_CHECK(sig_once == sig);
+    BOOST_CHECK(sig_twice == sig_sum);
+    BOOST_CHECK(sig_twice != sig);
+    CBLSPublicKey key_once{key}, key_twice{key}, key_sum{key};
+    key_once.MulInsecure(SecretOne());
+    const uint256 hash_before{key_twice.GetHash()};
+    key_twice.MulInsecure(SecretTwo());
+    key_sum.AggregateInsecure(key);
+    BOOST_CHECK(key_once == key);
+    BOOST_CHECK(key_twice == key_sum);
+    BOOST_CHECK(key_twice != key);
+    // the hash kept with the element follows it
+    BOOST_CHECK(key_twice.GetHash() != hash_before);
+    BOOST_CHECK(key_twice.GetHash() == key_sum.GetHash());
+}
+
+// A source the caller marked bad is not excused, whatever the batch says of its messages.
+void MarkedSources(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    const CBLSSignature x{SecretOne().Sign(HashOf(900), legacy)}, minus_x{SecretMinusOne().Sign(HashOf(900), legacy)};
+    const std::vector<Item> pair{Moved(Right(1, 1, HashOf(70), legacy), x), Moved(Right(1, 2, HashOf(71), legacy), minus_x)};
+
+    CheckBatch("a pair, its source not marked", pair, {1, 2}, {1}, {1}, legacy);
+    CheckBatch("a pair, its source marked before", pair, {1, 2}, {}, {}, legacy, 0, {1}, {});
+    CheckBatch("a pair, its source marked after", pair, {1, 2}, {}, {}, legacy, 0, {}, {1});
+    CheckBatch("a pair, another source marked", pair, {1, 2}, {1}, {1}, legacy, 0, {2}, {});
+    CheckBatch("right messages, their source marked", {Right(1, 1, HashOf(70), legacy), Right(1, 2, HashOf(71), legacy)},
+               {}, {}, {}, legacy, 0, {1}, {});
+}
+
+// Sub-batches of eight, as the InstantSend locks go: each is judged on its own, by the sum without weights too.
+void SubBatches(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    const CBLSSignature x{SecretOne().Sign(HashOf(900), legacy)}, minus_x{SecretMinusOne().Sign(HashOf(900), legacy)};
+    // `count` messages of one source in the order of their numbers, right but for the pair in the two places named
+    // (none in place zero) and a signature wrong by itself in the place `wrong`
+    const auto batch{[&](const uint32_t count, const uint32_t plus, const uint32_t minus, const uint32_t wrong) {
+        std::vector<Item> items;
+        for (uint32_t i = 1; i <= count; ++i) {
+            Item item{i == wrong ? Wrong(1, i, HashOf(200 + i), legacy) : Right(1, i, HashOf(200 + i), legacy)};
+            if (i == plus) item = Moved(item, x);
+            if (i == minus) item = Moved(item, minus_x);
+            items.push_back(item);
+        }
+        return items;
+    }};
+
+    // both of the pair in the first eight: the sum of that sub-batch takes them
+    CheckBatch("the pair in one sub-batch", batch(9, 7, 8, 0), {7, 8}, {1}, {1}, legacy, 8);
+    // the eighth and the ninth message: each sub-batch has one of them, wrong by itself there
+    CheckBatch("the pair across two sub-batches", batch(9, 8, 9, 0), {8, 9}, {}, {}, legacy, 8);
+    // excused by the first sub-batch, bad by the sum of the second
+    CheckBatch("the pair in one sub-batch, a wrong signature in the next", batch(9, 7, 8, 9), {7, 8, 9}, {}, {}, legacy, 8);
+    // bad by the sum of the first sub-batch: the pair in the second does not excuse the source
+    CheckBatch("a wrong signature in one sub-batch, the pair in the next", batch(10, 9, 10, 3), {3, 9, 10}, {}, {}, legacy, 8);
+    {
+        // another source's wrong signature in the second sub-batch does not touch the first one's judgement
+        std::vector<Item> items{batch(8, 7, 8, 0)};
+        items.push_back(Wrong(2, 9, HashOf(209), legacy));
+        CheckBatch("the pair in one sub-batch, another source's wrong signature in the next", items, {7, 8, 9}, {1}, {1},
+                   legacy, 8);
+    }
+}
+
+// The verifier verifies with the scheme its caller names, whatever the global switch says by then.
+void SchemeGiven(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    const CBLSSignature x{SecretOne().Sign(HashOf(900), legacy)}, minus_x{SecretMinusOne().Sign(HashOf(900), legacy)};
+    const std::vector<Item> items{Right(1, 1, HashOf(80), legacy), Right(2, 2, HashOf(81), legacy),
+                                  Right(2, 3, HashOf(80), legacy), Moved(Right(3, 4, HashOf(82), legacy), x),
+                                  Moved(Right(3, 5, HashOf(83), legacy), minus_x), Wrong(4, 6, HashOf(84), legacy)};
+    bls::bls_legacy_scheme.store(!legacy);
+    CheckBatch("the global switch set to the other scheme", items, {4, 5, 6}, {3}, {3}, legacy);
+}
+
+} // namespace weighted_batch
 
 void FuncThresholdSignature(const bool legacy_scheme)
 {
@@ -468,6 +1108,57 @@ BOOST_AUTO_TEST_CASE(batch_verifier_tests)
 {
     FuncBatchVerifier(true);
     FuncBatchVerifier(false);
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_takes_right_messages)
+{
+    weighted_batch::RightMessages(true);
+    weighted_batch::RightMessages(false);
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_finds_errors_that_cancel_out)
+{
+    weighted_batch::ErrorsThatCancelOut(true);
+    weighted_batch::ErrorsThatCancelOut(false);
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_verifies_elements_outside_the_subgroup_alone)
+{
+    weighted_batch::OutsideTheSubgroup();
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_never_takes_a_signature_moved_by_a_point_of_small_order)
+{
+    weighted_batch::SmallOrder();
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_verifies_elements_off_the_curve_alone)
+{
+    weighted_batch::OffTheCurve();
+}
+
+BOOST_AUTO_TEST_CASE(batch_verification_weights)
+{
+    weighted_batch::Weights(true);
+    weighted_batch::Weights(false);
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_does_not_excuse_a_marked_source)
+{
+    weighted_batch::MarkedSources(true);
+    weighted_batch::MarkedSources(false);
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_excuses_within_a_sub_batch)
+{
+    weighted_batch::SubBatches(true);
+    weighted_batch::SubBatches(false);
+}
+
+BOOST_AUTO_TEST_CASE(weighted_batch_verifies_with_the_scheme_given)
+{
+    weighted_batch::SchemeGiven(true);
+    weighted_batch::SchemeGiven(false);
 }
 
 BOOST_AUTO_TEST_CASE(bls_threshold_signature_tests)

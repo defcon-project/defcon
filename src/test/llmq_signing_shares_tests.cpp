@@ -50,16 +50,15 @@ CSigShare MakeSignedSigShare(uint32_t nonce, const CBLSSecretKey& sk)
 
 bool SkipNone(const CSigShare&) { return false; }
 
-// one and minus one among the secret keys (minus one is the order of the group, less one)
-const CBLSSecretKey& SecretOne()
+// one and minus one among the secret keys (minus one is the order of the group, less one); a new key each call, as
+// in bls_tests.cpp, so that no key outlives the BLS allocator
+CBLSSecretKey SecretOne()
 {
-    static const CBLSSecretKey one{ParseHex("0000000000000000000000000000000000000000000000000000000000000001")};
-    return one;
+    return CBLSSecretKey{ParseHex("0000000000000000000000000000000000000000000000000000000000000001")};
 }
-const CBLSSecretKey& SecretMinusOne()
+CBLSSecretKey SecretMinusOne()
 {
-    static const CBLSSecretKey minus_one{ParseHex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000")};
-    return minus_one;
+    return CBLSSecretKey{ParseHex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000")};
 }
 
 // The share with its signature moved by `times` times the signature of one on another share's sign hash: a wrong
@@ -68,7 +67,7 @@ CSigShare Moved(CSigShare sig_share, const uint256& other_hash, int times)
 {
     const bool legacy{bls::bls_legacy_scheme.load()};
     CBLSSignature sig{sig_share.sigShare.Get()};
-    const CBLSSecretKey& unit{times > 0 ? SecretOne() : SecretMinusOne()};
+    const CBLSSecretKey unit{times > 0 ? SecretOne() : SecretMinusOne()};
     for (int i = 0; i < (times > 0 ? times : -times); ++i) {
         sig.AggregateInsecure(unit.Sign(other_hash, legacy));
     }
@@ -348,6 +347,11 @@ BOOST_AUTO_TEST_CASE(sig_shares_inv_accepts_max_quorum_size)
     }
 }
 
+// The cases below that speak of wrong signatures adding up right in a batch were written when the batch checked the
+// plain sum. It now weighs each share by a secret number of its own (CBLSBatchVerifier), so such shares pass it, in
+// whatever group they are verified, only by a chance of at most about 2^-128; the cases hold as they are, and they pin
+// which nodes are named for the ban. The last case is the one for the weights.
+
 // Two nodes send the same share (one session, one member) with different signatures in one batch: each signature is
 // verified as its node sent it. The node whose signature is wrong is a bad source, and the share processed is the other
 // node's, with the right signature. Every way round: either node sends the wrong one, and the map is filled in either
@@ -397,8 +401,8 @@ BOOST_AUTO_TEST_CASE(wrong_signatures_of_one_share_that_add_up_are_not_processed
     CBLSSecretKey sk_member;
     sk_member.MakeNewKey();
     const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
-    const CBLSSecretKey& one{SecretOne()};
-    const CBLSSecretKey& minus_one{SecretMinusOne()};
+    const CBLSSecretKey one{SecretOne()};
+    const CBLSSecretKey minus_one{SecretMinusOne()};
     BOOST_REQUIRE(one.IsValid() && minus_one.IsValid());
     CBLSSecretKey sk_up{sk_member};
     CBLSSecretKey sk_down{sk_member};
@@ -687,6 +691,46 @@ BOOST_AUTO_TEST_CASE(right_copy_does_not_let_wrong_shares_of_its_node_add_up)
             BOOST_REQUIRE_EQUAL(verified.at(3).size(), 1U);
             BOOST_CHECK(verified.at(3)[0].sigShare.Get() == d_right.sigShare.Get());
         }
+    }
+}
+
+// A node sends two shares whose wrong signatures cancel out in a sum. The batch weighs each share by a secret number of
+// its own, so the sum hides them only by a chance of about 2^-128: neither share is processed. A node without the
+// weights takes both and sends them on, so their sender is not named for the ban. The sender of a share that is wrong
+// by itself is, and the right share of a third node is processed, with the pair's node alone and with both.
+BOOST_AUTO_TEST_CASE(wrong_shares_of_one_node_that_add_up_are_dropped_without_a_ban)
+{
+    CBLSSecretKey sk_member, sk_other;
+    sk_member.MakeNewKey();
+    sk_other.MakeNewKey();
+    const CBLSPublicKey pk_member{sk_member.GetPublicKey()};
+    const CSigShare a_right{MakeSignedSigShare(27, sk_member)};
+    const CSigShare c_right{MakeSignedSigShare(28, sk_member)};
+    const CSigShare a_wrong{Moved(a_right, a_right.GetSignHash(), 1)};
+    const CSigShare c_wrong{Moved(c_right, a_right.GetSignHash(), -1)};
+    BOOST_REQUIRE(a_wrong.GetSignHash() != c_wrong.GetSignHash());
+    BOOST_REQUIRE(!a_wrong.sigShare.Get().VerifyInsecure(pk_member, a_wrong.GetSignHash()));
+    BOOST_REQUIRE(!c_wrong.sigShare.Get().VerifyInsecure(pk_member, c_wrong.GetSignHash()));
+    BOOST_REQUIRE(Sum({a_wrong, c_wrong}) == Sum({a_right, c_right}));
+    const CSigShare d_right{MakeSignedSigShare(29, sk_member)};
+    const CSigShare e_wrong{MakeSignedSigShare(30, sk_other)};
+
+    for (const bool with_wrong_node : {false, true}) {
+        std::unordered_map<NodeId, std::vector<CSigShare>> by_node;
+        by_node[1].push_back(a_wrong);
+        by_node[1].push_back(c_wrong);
+        by_node[2].push_back(d_right);
+        if (with_wrong_node) by_node[3].push_back(e_wrong);
+        std::set<NodeId> bad_sources;
+        size_t verify_count{0};
+        const auto verified{VerifySigShareBatch(by_node, SkipNone, [&](const CSigShare&) { return pk_member; },
+                                                bad_sources, verify_count)};
+        BOOST_CHECK_EQUAL(verify_count, with_wrong_node ? 4U : 3U);
+        BOOST_CHECK(bad_sources == (with_wrong_node ? std::set<NodeId>{3} : std::set<NodeId>{}));
+        BOOST_REQUIRE_EQUAL(verified.size(), 1U);
+        BOOST_REQUIRE_EQUAL(verified.count(2), 1U);
+        BOOST_REQUIRE_EQUAL(verified.at(2).size(), 1U);
+        BOOST_CHECK(verified.at(2)[0].sigShare.Get() == d_right.sigShare.Get());
     }
 }
 

@@ -787,7 +787,8 @@ std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
 {
     // It's ok to perform insecure batched verification here as we verify against the quorum public key shares,
     // which are not craftable by individual entities, making the rogue public key attack impossible.
-    CBLSBatchVerifier<NodeId, SigShareKey> batchVerifier(false, true);
+    const bool legacy_scheme{bls::bls_legacy_scheme.load()};
+    CBLSBatchVerifier<NodeId, SigShareKey> batchVerifier(false, true, 0, legacy_scheme);
 
     // The shares that are not skipped, each as its node sent it, and how many times each came. They are counted before
     // any node is dropped below, so whether a share came more than once does not depend on which nodes are dropped.
@@ -812,7 +813,7 @@ std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
             if (!sigShare->sigShare.Get().IsValid()) {
                 // a bad source: none of its shares in this batch are verified or processed, and the node is banned
                 pushed.clear();
-                batchVerifier.badSources.emplace(nodeId);
+                batchVerifier.MarkBadSource(nodeId);
                 // don't process any additional shares from this node
                 break;
             }
@@ -820,11 +821,11 @@ std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
         }
     }
 
-    // The batch checks a sum, which has to count each share once: copies of a share in it would weigh that share more
-    // than the others, and different wrong signatures for it could make up for each other. A share that came more than
-    // once (from different nodes, or twice from one; counted above) is therefore verified on its own instead, once for
-    // each different signature it came with, and a node that sent a wrong one is a bad source. This is all done before
-    // anything goes into the batch, so no share of a node found bad here is in it.
+    // The batch verifier keeps one copy of a share, the one pushed first, under every node that pushed it: another
+    // signature that the share came with would not be verified in it. A share that came more than once (from different
+    // nodes, or twice from one; counted above) is therefore verified on its own instead, once for each different
+    // signature it came with, and a node that sent a wrong one is a bad source. This is all done before anything goes
+    // into the batch, so no share of a node found bad here is in it.
     std::map<SigShareKey, std::vector<std::pair<NodeId, const CSigShare*>>> copies;
     for (const auto& [nodeId, pushed] : verified) {
         for (const auto& sigShare : pushed) {
@@ -839,17 +840,17 @@ std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
             auto it{std::find_if(checked.begin(), checked.end(), [&](const auto& c) { return c.first == sig; })};
             if (it == checked.end()) {
                 verify_count++;
-                it = checked.emplace(checked.end(), sig, sig.VerifyInsecure(pub_key_share(*sigShare), sigShare->GetSignHash()));
+                it = checked.emplace(checked.end(), sig, sig.VerifyInsecure(pub_key_share(*sigShare), sigShare->GetSignHash(), legacy_scheme));
             }
-            if (!it->second) batchVerifier.badSources.emplace(nodeId);
+            if (!it->second) batchVerifier.MarkBadSource(nodeId);
         }
     }
 
-    // The batch verifier keeps one copy of a message, the one pushed first, under every source that pushed it. So when
-    // the copies of a share went into the batch, a wrong copy pushed first made the batch of every node that sent the
-    // share fail, and that node's shares were then verified one by one. A node that sent a share of which a copy came
-    // from a node found bad above (by a wrong copy, or dropped for a share that does not decode) has its other shares
-    // verified one by one, whichever copy came first: two of its wrong shares cannot make up for each other then.
+    // When the copies of a share went into the batch, a wrong copy pushed first made the batch of every node that sent
+    // the share fail, and that node's shares were then verified one by one. A node that sent a share of which a copy
+    // came from a node found bad above (by a wrong copy, or dropped for a share that does not decode) has its other
+    // shares verified one by one, whichever copy came first: two of its wrong shares cannot make up for each other
+    // then.
     std::set<SigShareKey> copied_from_bad;
     for (const auto& [nodeId, kept] : considered) {
         if (!batchVerifier.badSources.count(nodeId)) continue;
@@ -872,6 +873,11 @@ std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
     // share that does not decode, and sent nothing wrong before it): here it takes a sum for each node, and a check for
     // each share of a node verified one by one. The batch's own fallback, when every node in it fails, takes a sum for
     // all, one for each node and a check for each share; the caller collects at most 32 shares for a batch.
+    //
+    // The batch weighs each share by a secret number of its own, so wrong shares make up for each other in it only by a
+    // chance of at most about 2^-128, however they are grouped. The grouping here still decides who is named for the
+    // ban: a node whose wrong shares pass the sum without weights of the group they are verified in is excused (see the
+    // end of this function), because a node that verifies without the weights takes those shares in that group.
     const bool node_by_node{!batchVerifier.badSources.empty()};
     for (const auto& [nodeId, pushed] : verified) {
         if (batchVerifier.badSources.count(nodeId)) continue;
@@ -896,9 +902,12 @@ std::unordered_map<NodeId, std::vector<CSigShare>> VerifySigShareBatch(
 
     batchVerifier.Verify();
 
+    // None of a bad source's shares are processed. The node is named for the ban unless it is excused: its wrong shares
+    // make up for each other in a sum without weights, so a node that verifies without them accepts and relays them
+    // (CBLSBatchVerifier), and their sender is not to be punished for that.
     for (const auto& nodeId : batchVerifier.badSources) {
         verified.erase(nodeId);
-        bad_sources.emplace(nodeId);
+        if (batchVerifier.excusedSources.count(nodeId) == 0) bad_sources.emplace(nodeId);
     }
     return verified;
 }
