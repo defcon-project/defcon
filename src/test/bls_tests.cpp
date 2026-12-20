@@ -26,6 +26,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 BOOST_AUTO_TEST_SUITE(bls_tests)
@@ -1622,6 +1623,207 @@ BOOST_AUTO_TEST_CASE(bls_aggregate_invalid_operand_tests)
 {
     FuncAggregateInvalidOperand(true);
     FuncAggregateInvalidOperand(false);
+}
+
+// Ten dealers' contributions to one receiver (ids[0]): their vvecs and the shares they deal it.
+struct DealtContributions {
+    static constexpr size_t QUORUM_SIZE{10};
+    static constexpr int THRESHOLD{6};
+    std::vector<CBLSId> ids;
+    std::vector<BLSVerificationVectorPtr> vvecs;
+    std::vector<CBLSSecretKey> shares;
+
+    explicit DealtContributions(CBLSWorker& worker)
+    {
+        for (const size_t i : irange::range(QUORUM_SIZE)) {
+            uint256 id;
+            WriteLE64(id.begin(), i + 1);
+            ids.emplace_back(id);
+        }
+        for ([[maybe_unused]] const size_t i : irange::range(QUORUM_SIZE)) {
+            BLSVerificationVectorPtr vvec;
+            std::vector<CBLSSecretKey> skShares;
+            BOOST_REQUIRE(worker.GenerateContributions(THRESHOLD, ids, vvec, skShares));
+            vvecs.emplace_back(std::move(vvec));
+            shares.emplace_back(skShares[0]);
+        }
+    }
+};
+
+// Checks that exactly the contributions in `bad` fail, in parallel and not
+static void CheckContributionVerdicts(CBLSWorker& worker, const CBLSId& id, const std::vector<BLSVerificationVectorPtr>& vvecs,
+                                      const std::vector<CBLSSecretKey>& shares, const std::set<size_t>& bad, const std::string& what)
+{
+    std::vector<BLSVerificationVectorPtr> v{vvecs};
+    std::vector<CBLSSecretKey> s{shares};
+    for (const bool parallel : {true, false}) {
+        const auto result = worker.VerifyContributionShares(id, v, s, parallel);
+        BOOST_REQUIRE_EQUAL(result.size(), vvecs.size());
+        for (const size_t i : irange::range(vvecs.size())) {
+            const bool expected{bad.count(i) == 0};
+            BOOST_CHECK_MESSAGE(result[i] == expected, what << ": index " << i << " expected " << (expected ? "true" : "false")
+                                                            << " got " << (result[i] ? "true" : "false")
+                                                            << " (parallel=" << parallel << ")");
+        }
+    }
+}
+
+// A contribution is judged by its own verification vector. A coefficient point that one
+// dealer copies from another dealer's vvec failed the receiver's whole batch before, so
+// the receiver complained about every dealer; it must fail only the dealer that copied it
+// (whose share no longer fits its own vvec). A whole contribution copied from another
+// dealer verifies on both; the quorum vvec cannot be built from both, which fails that
+// DKG without any complaint.
+void FuncVerifyContributionSharesCopiedCoefficient(const bool legacy_scheme)
+{
+    bls::bls_legacy_scheme.store(legacy_scheme);
+
+    CBLSWorker worker;
+    worker.Start();
+    const DealtContributions dealt{worker};
+    const CBLSId& myId = dealt.ids[0];
+
+    CheckContributionVerdicts(worker, myId, dealt.vvecs, dealt.shares, {}, "honest");
+
+    // the leading coefficient into the first vvec, and a middle one into a later vvec
+    for (const auto& [to, from, coefficient] : std::vector<std::tuple<size_t, size_t, size_t>>{{0, 1, 0}, {7, 2, 3}}) {
+        std::vector<BLSVerificationVectorPtr> vvecs{dealt.vvecs};
+        vvecs[to] = std::make_shared<std::vector<CBLSPublicKey>>(*dealt.vvecs[to]);
+        (*vvecs[to])[coefficient] = (*dealt.vvecs[from])[coefficient];
+        CheckContributionVerdicts(worker, myId, vvecs, dealt.shares, {to}, "copied coefficient");
+    }
+
+    std::vector<BLSVerificationVectorPtr> vvecs{dealt.vvecs};
+    std::vector<CBLSSecretKey> shares{dealt.shares};
+    vvecs[5] = std::make_shared<std::vector<CBLSPublicKey>>(*dealt.vvecs[4]);
+    shares[5] = dealt.shares[4];
+    CheckContributionVerdicts(worker, myId, vvecs, shares, {}, "whole copy");
+    BOOST_CHECK(worker.BuildQuorumVerificationVector(vvecs) == nullptr);
+    std::vector<BLSVerificationVectorPtr> honest{dealt.vvecs};
+    BOOST_CHECK(worker.BuildQuorumVerificationVector(honest) != nullptr);
+
+    worker.Stop();
+}
+
+BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_copied_coefficient_tests)
+{
+    FuncVerifyContributionSharesCopiedCoefficient(true);
+    FuncVerifyContributionSharesCopiedCoefficient(false);
+}
+
+// Without the check of the vvecs together, each contribution's own vvec is still checked:
+// a null vvec, one with an invalid point, and one that repeats a point of its own fail
+// that contribution alone. The repeated point comes with a share that fits it, so only
+// the vvec check can fail it.
+void FuncVerifyContributionSharesOwnVvec(const bool legacy_scheme)
+{
+    bls::bls_legacy_scheme.store(legacy_scheme);
+
+    CBLSWorker worker;
+    worker.Start();
+    const DealtContributions dealt{worker};
+    const CBLSId& myId = dealt.ids[0];
+    constexpr size_t BAD_IDX{6};
+
+    std::vector<CBLSSecretKey> poly(DealtContributions::THRESHOLD);
+    for (auto& coefficient : poly) {
+        coefficient.MakeNewKey();
+    }
+    poly[2] = poly[1];
+    auto repeated = std::make_shared<std::vector<CBLSPublicKey>>();
+    for (const auto& coefficient : poly) {
+        repeated->emplace_back(coefficient.GetPublicKey());
+    }
+    CBLSSecretKey repeatedShare;
+    BOOST_REQUIRE(repeatedShare.SecretKeyShare(poly, myId));
+    BOOST_REQUIRE(repeatedShare.GetPublicKey() == CBLSWorker::BuildPubKeyShare(repeated, myId));
+
+    auto invalidPoint = std::make_shared<std::vector<CBLSPublicKey>>(*dealt.vvecs[BAD_IDX]);
+    (*invalidPoint)[2] = CBLSPublicKey{};
+
+    using Case = std::tuple<std::string, BLSVerificationVectorPtr, CBLSSecretKey>;
+    for (const auto& [what, vvec, share] : std::vector<Case>{{"null vvec", nullptr, dealt.shares[BAD_IDX]},
+                                                             {"invalid point", invalidPoint, dealt.shares[BAD_IDX]},
+                                                             {"repeated point", repeated, repeatedShare}}) {
+        std::vector<BLSVerificationVectorPtr> vvecs{dealt.vvecs};
+        std::vector<CBLSSecretKey> shares{dealt.shares};
+        vvecs[BAD_IDX] = vvec;
+        shares[BAD_IDX] = share;
+        CheckContributionVerdicts(worker, myId, vvecs, shares, {BAD_IDX}, what);
+    }
+
+    worker.Stop();
+}
+
+BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_own_vvec_tests)
+{
+    FuncVerifyContributionSharesOwnVvec(true);
+    FuncVerifyContributionSharesOwnVvec(false);
+}
+
+// Two colluding dealers can deal a member equal shares while both contributions verify
+// and their vvecs share no point. The member must still build its quorum secret key
+// share, and it must match the quorum vvec.
+void FuncAggregateEqualContributionShares(const bool legacy_scheme)
+{
+    bls::bls_legacy_scheme.store(legacy_scheme);
+
+    CBLSWorker worker;
+    worker.Start();
+
+    // The receiver's id is -1 mod the group order, so a degree-1 polynomial b0 + b1 * x takes the value b0 - b1 there
+    uint256 recvIdHash;
+    const auto minusOne{ParseHex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000")};
+    std::copy(minusOne.begin(), minusOne.end(), recvIdHash.begin());
+    const CBLSId recvId{recvIdHash};
+
+    // Dealer 0 is honest. Dealers 1 and 2 collude: their polynomials differ, but agree at the receiver's id
+    const auto makeKey = [] { CBLSSecretKey sk; sk.MakeNewKey(); return sk; };
+    std::vector<std::vector<CBLSSecretKey>> polys{{makeKey(), makeKey()}, {makeKey(), makeKey()}, {}};
+    CBLSSecretKey share1;
+    BOOST_REQUIRE(share1.SecretKeyShare(polys[1], recvId));
+    const CBLSSecretKey b1{makeKey()};
+    CBLSSecretKey b0{share1};
+    b0.AggregateInsecure(b1);
+    polys[2] = {b0, b1};
+
+    std::vector<BLSVerificationVectorPtr> vvecs;
+    std::vector<CBLSSecretKey> recvShares;
+    for (auto& poly : polys) {
+        auto vvec = std::make_shared<std::vector<CBLSPublicKey>>();
+        for (const auto& coefficient : poly) {
+            vvec->emplace_back(coefficient.GetPublicKey());
+        }
+        vvecs.emplace_back(vvec);
+        BOOST_REQUIRE(recvShares.emplace_back().SecretKeyShare(poly, recvId));
+    }
+    BOOST_REQUIRE(recvShares[1] == recvShares[2]);
+
+    // Every contribution verifies and nothing in the vvecs collides
+    CheckContributionVerdicts(worker, recvId, vvecs, recvShares, {}, "equal shares");
+    const BLSVerificationVectorPtr quorumVvec{worker.BuildQuorumVerificationVector(vvecs)};
+    BOOST_REQUIRE(quorumVvec != nullptr);
+
+    // so the receiver must still get the quorum secret key share matching the quorum vvec
+    for (const bool parallel : {true, false}) {
+        const CBLSSecretKey skShare{worker.AggregateSecretKeys(recvShares, parallel)};
+        BOOST_CHECK_MESSAGE(skShare.IsValid(), "equal shares: no key share (parallel=" << parallel << ")");
+        BOOST_CHECK(skShare.IsValid() && skShare.GetPublicKey() == CBLSWorker::BuildPubKeyShare(quorumVvec, recvId));
+    }
+    // the public keys and the signatures stay strict about repeated items
+    std::vector<CBLSPublicKey> pks{recvShares[1].GetPublicKey(), recvShares[2].GetPublicKey()};
+    BOOST_CHECK(!worker.AsyncAggregatePublicKeys(pks, false).get().IsValid());
+    const uint256 hash{GetRandHash()};
+    std::vector<CBLSSignature> sigs{recvShares[1].Sign(hash, legacy_scheme), recvShares[2].Sign(hash, legacy_scheme)};
+    BOOST_CHECK(!worker.AsyncAggregateSigs(sigs, false).get().IsValid());
+
+    worker.Stop();
+}
+
+BOOST_AUTO_TEST_CASE(bls_aggregate_equal_contribution_shares_tests)
+{
+    FuncAggregateEqualContributionShares(true);
+    FuncAggregateEqualContributionShares(false);
 }
 
 // dash 1132a25b: a DKG justification path can reach

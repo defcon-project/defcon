@@ -100,7 +100,8 @@ public:
     // Each contribution is verified on its own, in parallel on the worker pool with `parallel`. A sum of the
     // contributions would let contributions whose errors cancel out pass; the weights that keep them apart
     // (bls/bls_batchverifier.h) are exact only in the prime-order subgroup, which the legacy scheme does not keep a
-    // verification vector in.
+    // verification vector in. Each contribution is judged by its own vvec alone: a point shared between two members'
+    // vvecs fails neither contribution here (it fails the quorum vvec), and the vvec length is the caller's to check.
     void AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
                                        bool parallel, std::function<void(const std::vector<bool>&)> doneCallback);
     std::future<std::vector<bool> > AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,

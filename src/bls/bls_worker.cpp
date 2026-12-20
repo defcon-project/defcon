@@ -9,6 +9,7 @@
 #include <util/ranges.h>
 #include <util/system.h>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -448,6 +449,10 @@ struct ContributionVerifier : public std::enable_shared_from_this<ContributionVe
 
     bool Verify(const BLSVerificationVectorPtr& vvec, const CBLSSecretKey& skShare) const
     {
+        // Each contribution is judged by its own vvec alone; see AsyncVerifyContributionShares
+        if (vvec == nullptr || !CBLSWorker::VerifyVerificationVector(*vvec)) {
+            return false;
+        }
         CBLSPublicKey pk1;
         if (!pk1.PublicKeyShare(*vvec, forId)) {
             return false;
@@ -498,13 +503,15 @@ BLSVerificationVectorPtr CBLSWorker::BuildQuorumVerificationVector(Span<BLSVerif
 
 template <typename T>
 void AsyncAggregateHelper(ctpl::thread_pool& workerPool, Span<T> vec, bool parallel,
-                          std::function<void(const T&)> doneCallback)
+                          std::function<void(const T&)> doneCallback, bool rejectDuplicates = true)
 {
     if (vec.empty()) {
         doneCallback(T());
         return;
     }
-    if (!VerifyVectorHelper(vec)) {
+    const bool inputValid{rejectDuplicates ? VerifyVectorHelper(vec)
+                                           : std::all_of(vec.begin(), vec.end(), [](const T& item) { return item.IsValid(); })};
+    if (!inputValid) {
         doneCallback(T());
         return;
     }
@@ -516,7 +523,10 @@ void AsyncAggregateHelper(ctpl::thread_pool& workerPool, Span<T> vec, bool paral
 void CBLSWorker::AsyncAggregateSecretKeys(Span<CBLSSecretKey> secKeys, bool parallel,
                                           std::function<void(const CBLSSecretKey&)> doneCallback)
 {
-    AsyncAggregateHelper(workerPool, secKeys, parallel, std::move(doneCallback));
+    // These are the DKG shares dealt to one member. Two colluding dealers can deal it equal shares while their
+    // contributions stay valid and their vvecs share no coefficient, so rejecting duplicates here would let them keep
+    // chosen members from building their quorum secret key share. The sum is correct either way.
+    AsyncAggregateHelper(workerPool, secKeys, parallel, std::move(doneCallback), /*rejectDuplicates=*/false);
 }
 
 std::future<CBLSSecretKey> CBLSWorker::AsyncAggregateSecretKeys(Span<CBLSSecretKey> secKeys, bool parallel)
@@ -567,9 +577,8 @@ CBLSPublicKey CBLSWorker::BuildPubKeyShare(const BLSVerificationVectorPtr& vvec,
 void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
                                                bool parallel, std::function<void(const std::vector<bool>&)> doneCallback)
 {
-    // Empty input is degenerate: VerifyVerificationVectors() returns true for an
-    // empty span (its loop body never runs), and ContributionVerifier::Start then
-    // schedules zero work (no contribution to verify one-by-one). Nothing
+    // Empty input is degenerate: ContributionVerifier::Start would schedule zero
+    // work (no contribution to verify one-by-one). Nothing
     // ever invokes doneCallback, so the promise held by the future-based wrappers
     // is destroyed without set_value and .get() throws std::future_error
     // (broken_promise). CDKGSession::VerifyPendingContributions can reach this
@@ -581,7 +590,12 @@ void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVeri
         doneCallback(std::vector<bool>{});
         return;
     }
-    if (!forId.IsValid() || !VerifyVerificationVectors(vvecs)) {
+    // Each contribution is checked against its own vvec only (null, invalid point, a point repeated within it). A
+    // point shared between two members' vvecs is not a fault of the other contributions: checking the vvecs together
+    // here let one member fail the whole batch, so that the receiver complained about every member. A shared point
+    // still keeps the quorum vvec from being built (AsyncBuildQuorumVerificationVector). The length is not checked
+    // here: the DKG requires its threshold before a contribution is queued (CDKGSession::PreVerifyMessage).
+    if (!forId.IsValid()) {
         std::vector<bool> result;
         result.assign(vvecs.size(), false);
         doneCallback(result);

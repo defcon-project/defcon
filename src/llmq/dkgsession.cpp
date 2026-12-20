@@ -26,6 +26,7 @@
 #include <util/underlying.h>
 
 #include <univalue.h>
+#include <algorithm>
 #include <atomic>
 #include <memory>
 
@@ -937,10 +938,20 @@ void CDKGSession::VerifyAndCommit(CDKGPendingMessages& pendingMessages, PeerMana
             badMembers.emplace_back(m->idx);
             continue;
         }
-        if (!m->complaintsFromOthers.empty()) {
-            MarkBadMember(m->idx);
+        // Only an open complaint from a member that is not bad counts: a bad member's complaints would otherwise let
+        // it remove honest members of its choosing. Marking happens after the loop, so the result does not depend on
+        // the order of the members.
+        const bool has_valid_open_complaint = std::any_of(m->complaintsFromOthers.begin(), m->complaintsFromOthers.end(),
+                                                          [this](const uint256& complainer) {
+                                                              const auto* cm = GetMember(complainer);
+                                                              return cm != nullptr && !cm->bad;
+                                                          });
+        if (has_valid_open_complaint) {
             openComplaintMembers.emplace_back(m->idx);
         }
+    }
+    for (const auto idx : openComplaintMembers) {
+        MarkBadMember(idx);
     }
 
     if (!badMembers.empty() || !openComplaintMembers.empty()) {
