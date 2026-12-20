@@ -42,9 +42,9 @@ private:
         }
     }
 
-    void VerifyContributionShares(size_t whoAmI, const std::set<size_t>& invalidIndexes, bool aggregated)
+    void VerifyContributionShares(size_t whoAmI, const std::set<size_t>& invalidIndexes, bool parallel)
     {
-        auto result = blsWorker.VerifyContributionShares(members[whoAmI].id, receivedVvecs, receivedSkShares, aggregated);
+        auto result = blsWorker.VerifyContributionShares(members[whoAmI].id, receivedVvecs, receivedSkShares, parallel);
         for (const size_t i : irange::range(receivedVvecs.size())) {
             if (invalidIndexes.count(i)) {
                 assert(!result[i]);
@@ -86,7 +86,7 @@ public:
         });
     }
 
-    void Bench_VerifyContributionShares(benchmark::Bench& bench, int invalidCount, bool aggregated, uint32_t epoch_iters)
+    void Bench_VerifyContributionShares(benchmark::Bench& bench, int invalidCount, bool parallel, uint32_t epoch_iters)
     {
         ReceiveVvecs();
         size_t memberIdx = 0;
@@ -100,7 +100,7 @@ public:
                 invalidIndexes.emplace(shareIdx);
             }
 
-            VerifyContributionShares(memberIdx, invalidIndexes, aggregated);
+            VerifyContributionShares(memberIdx, invalidIndexes, parallel);
 
             memberIdx = (memberIdx + 1) % members.size();
         });
@@ -157,11 +157,11 @@ static void BLSDKG_InitDKG(benchmark::Bench& bench, uint32_t epoch_iters, int qu
     } \
     BENCHMARK(BLSDKG_BuildQuorumVerificationVectors_##name##_##quorumSize)
 
-#define BENCH_VerifyContributionShares(name, quorumSize, invalidCount, aggregated, epoch_iters) \
+#define BENCH_VerifyContributionShares(name, quorumSize, invalidCount, parallel, epoch_iters) \
     static void BLSDKG_VerifyContributionShares_##name##_##quorumSize(benchmark::Bench& bench) \
     { \
       std::unique_ptr<DKG> ptr = std::make_unique<DKG>(quorumSize); \
-      ptr->Bench_VerifyContributionShares(bench, invalidCount, aggregated, epoch_iters); \
+      ptr->Bench_VerifyContributionShares(bench, invalidCount, parallel, epoch_iters); \
       ptr.reset(); \
     } \
     BENCHMARK(BLSDKG_VerifyContributionShares_##name##_##quorumSize)
@@ -180,6 +180,6 @@ BENCH_VerifyContributionShares(simple, 10, 5, false, 10)
 BENCH_VerifyContributionShares(simple, 100, 5, false, 10)
 BENCH_VerifyContributionShares(simple, 400, 5, false, 1)
 
-BENCH_VerifyContributionShares(aggregated, 10, 5, true, 100)
-BENCH_VerifyContributionShares(aggregated, 100, 5, true, 10)
-BENCH_VerifyContributionShares(aggregated, 400, 5, true, 1)
+BENCH_VerifyContributionShares(parallel, 10, 5, true, 100)
+BENCH_VerifyContributionShares(parallel, 100, 5, true, 10)
+BENCH_VerifyContributionShares(parallel, 400, 5, true, 1)

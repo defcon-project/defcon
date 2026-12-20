@@ -364,10 +364,9 @@ std::optional<CInv> CDKGSession::ReceiveMessage(const CDKGContribution& qc)
     return inv;
 }
 
-// Verifies all pending secret key contributions in one batch
-// This is done by aggregating the verification vectors belonging to the secret key contributions
-// The resulting aggregated vvec is then used to recover a public key share
-// The public key share must match the public key belonging to the aggregated secret key contributions
+// Verifies all pending secret key contributions, each on its own
+// The verification vector of a contribution is used to recover a public key share
+// The public key share must match the public key belonging to the secret key contribution
 // See CBLSWorker::VerifyContributionShares for more details.
 void CDKGSession::VerifyPendingContributions()
 {

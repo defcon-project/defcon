@@ -5,6 +5,7 @@
 #ifndef BITCOIN_LLMQ_DKGSESSIONHANDLER_H
 #define BITCOIN_LLMQ_DKGSESSIONHANDLER_H
 
+#include <bls/bls.h>
 #include <net.h> // for NodeId
 #include <saltedhasher.h>
 
@@ -53,6 +54,34 @@ enum class QuorumPhase {
     Finalize,
     Idle,
 };
+
+//! A signed DKG message as the batch below judges it: its sender, the hash its sender's operator key signed, the
+//! signature and that key
+struct DKGMessageSig {
+    NodeId from;
+    uint256 hash;
+    CBLSSignature sig;
+    CBLSPublicKey key;
+};
+
+//! The senders whose messages a batch drops, and those of them that are punished
+struct DKGMessageSigVerdict {
+    std::set<NodeId> bad;
+    std::set<NodeId> punished;
+};
+
+/**
+ * Judges the signatures of a batch of DKG messages, each signature and key valid. A message passes when its signature
+ * passes verified alone (and otherwise only by a chance of at most about 2^-128): a message whose signature and key are
+ * both in the prime-order subgroup goes into a sum in which each message has its own secret weight, any other is
+ * verified alone (bls/bls_batchverifier.h says why). If something fails, a sender is bad when all messages came from it,
+ * or else when one of its messages fails alone; with a hash twice, each message is verified alone.
+ *
+ * A node without the weights sums the signatures as they came and takes the whole batch if that sum passes, and relays
+ * its messages: nobody is punished for that. The bad senders are punished only when that sum fails too (or the batch
+ * holds a hash twice), as they were before the weights.
+ */
+DKGMessageSigVerdict VerifyDKGMessageSigs(const std::vector<DKGMessageSig>& items, bool legacyScheme);
 
 /**
  * Acts as a FIFO queue for incoming DKG messages. The reason we need this is that deserialization of these messages
