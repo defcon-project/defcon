@@ -977,6 +977,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'feature_bip68_sequence.py', 'p2p_sendheaders.py', 'p2p_sendheaders_compressed.py',
             'p2p_unrequested_blocks.py', 'p2p_v2_encrypted.py',
             'wallet_import_rescan.py',
+            'feature_governance.py',
             'feature_v231_transition.py', 'feature_v231_devnet_argument.py', 'feature_asset_locks.py',
             'feature_llmq_nonforming_quiet.py', 'p2p_llmq_signing_vectors.py', 'wallet_staking_info_multiwallet.py',
             'p2p_epoll_eof.py', 'p2p_compactblocks.py', 'feature_loadblock.py', 'p2p_mutated_blocks.py',
