@@ -752,13 +752,27 @@ jobs:
         with:
           persist-credentials: false
 
+      # A package mirror that stalls is not to take the job's whole time: each apt-get call has
+      # its own limit, and the installation is tried once more before the step fails.
       - name: Install the fuzz build tools
+        timeout-minutes: 15
+        shell: bash
+        env:
+          APT_SECONDS: 150
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang-18 libclang-rt-18-dev llvm-18 autoconf automake libtool pkg-config bsdmainutils \
-            libevent-dev libgmp-dev libboost-dev libboost-system-dev libboost-filesystem-dev \
-            libboost-thread-dev libboost-test-dev
+          install_tools() {
+            sudo timeout --kill-after=30 "$APT_SECONDS" apt-get update &&
+              sudo timeout --kill-after=30 "$APT_SECONDS" apt-get install -y --no-install-recommends \
+                clang-18 libclang-rt-18-dev llvm-18 autoconf automake libtool pkg-config bsdmainutils \
+                libevent-dev libgmp-dev libboost-dev libboost-system-dev libboost-filesystem-dev \
+                libboost-thread-dev libboost-test-dev
+          }
+          if ! install_tools; then
+            echo "::warning::Installing the fuzz build tools failed or ran out of time; trying once more."
+            # an apt-get that was cut off can leave a package half set up
+            sudo dpkg --configure -a || true
+            install_tools
+          fi
 
       - name: Build the fuzz binary
         run: ci/dash/fuzz_regression.sh build
