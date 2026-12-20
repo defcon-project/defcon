@@ -12,6 +12,7 @@
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <crypto/aes.h>
 #include <crypto/common.h>
 #include <fs.h>
 #include <interfaces/chain.h>
@@ -6499,20 +6500,30 @@ bool CWallet::Lock(bool fAllowMixing)
 
 bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool fForMixingOnly, bool accept_no_keys)
 {
-    if (!IsLocked()) // was already fully unlocked, not only for mixing
-        return true;
-
     CCrypter crypter;
     CKeyingMaterial _vMasterKey;
 
     {
         LOCK(cs_wallet);
+        if (!IsCrypted()) return true;
         for (const MasterKeyMap::value_type& pMasterKey : mapMasterKeys)
         {
             if (!crypter.SetKeyFromPassphrase(strWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod))
                 return false;
+            // A master key is WALLET_CRYPTO_KEY_SIZE bytes, and one block of padding more encrypted. A record of
+            // another length holds none, and is passed over without decrypting it: that takes secure memory of the
+            // record's length, and throws for a damaged record longer than secure memory's largest allocation.
+            if (pMasterKey.second.vchCryptedKey.size() != WALLET_CRYPTO_KEY_SIZE + AES_BLOCKSIZE) continue;
             if (!crypter.Decrypt(pMasterKey.second.vchCryptedKey, _vMasterKey))
                 continue; // try another master key
+            // Fully unlocked, the wallet stays as it is, and the call succeeds only if the passphrase opens the key the
+            // wallet is unlocked with. Unlocked for mixing only, a key that passes the checks of the unlock below takes
+            // the place of the one it is unlocked with, as before: a key that no check could refuse (a wallet with no
+            // encrypted key) gives way to the right passphrase's.
+            if (!IsLocked()) {
+                if (TimingResistantEqual(_vMasterKey, vMasterKey)) return true;
+                continue;
+            }
             if (Unlock(_vMasterKey, fForMixingOnly, accept_no_keys)) {
                 // Now that we've unlocked, upgrade the key metadata
                 UpgradeKeyMetadata();
@@ -6532,6 +6543,11 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool fForMixingOnl
 
 bool CWallet::Unlock(const CKeyingMaterial& vMasterKeyIn, bool fForMixingOnly, bool accept_no_keys)
 {
+    // A master key is WALLET_CRYPTO_KEY_SIZE bytes, 48 encrypted. A wrong passphrase's decryption of one passes its
+    // padding check about one time in 256, and then comes out 33 to 47 bytes long, 32 only for a chance of 2^-128. A
+    // wallet with no encrypted key to check it against took such a key, for mixing only too, and a passphrase change
+    // stored it, encrypted with the new passphrase, as the wallet's master key.
+    if (vMasterKeyIn.size() != WALLET_CRYPTO_KEY_SIZE) return false;
     {
         LOCK(cs_wallet);
         for (const auto& spk_man_pair : m_spk_managers) {

@@ -8,6 +8,7 @@ import time
 
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
+    assert_equal,
     assert_raises_rpc_error,
     assert_greater_than,
     assert_greater_than_or_equal,
@@ -93,6 +94,16 @@ class WalletEncryptionTest(BitcoinTestFramework):
         actual_time = self.nodes[0].getwalletinfo()['unlocked_until']
         assert_greater_than_or_equal(actual_time, expected_time)
         assert_greater_than(expected_time_with_buffer, actual_time)
+
+        self.log.info("Check that a wrong passphrase does not extend a full unlock, and the passphrase does")
+        self.nodes[0].walletlock()
+        self.nodes[0].walletpassphrase(passphrase2, 100)
+        unlocked_until = self.nodes[0].getwalletinfo()['unlocked_until']
+        assert_raises_rpc_error(-14, "wallet passphrase entered was incorrect", self.nodes[0].walletpassphrase, passphrase2 + "wrong", 1000)
+        assert_equal(self.nodes[0].getwalletinfo()['unlocked_until'], unlocked_until)
+        self.nodes[0].walletpassphrase(passphrase2, 1000)
+        assert_greater_than(self.nodes[0].getwalletinfo()['unlocked_until'], unlocked_until)
+        self.nodes[0].walletlock()
 
 
 if __name__ == '__main__':
