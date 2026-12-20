@@ -319,6 +319,12 @@ public:
     void AggregateInsecure(const CBLSPublicKey& o);
     static CBLSPublicKey AggregateInsecure(Span<CBLSPublicKey> pks);
 
+    //! Multiply by a scalar. Exact only for an element of the prime-order subgroup (IsInSubgroup).
+    void MulInsecure(const CBLSSecretKey& factor);
+    //! Whether the element is on the curve and in the prime-order subgroup (the library's check), and is not the
+    //! neutral element. The legacy encoding also reads elements for which this is false.
+    [[nodiscard]] bool IsInSubgroup() const;
+
     bool PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& id);
     bool DHKeyExchange(const CBLSSecretKey& sk, const CBLSPublicKey& pk);
 
@@ -365,8 +371,13 @@ public:
     static CBLSSignature AggregateSecure(Span<CBLSSignature> sigs, Span<CBLSPublicKey> pks, const uint256& hash);
 
     void SubInsecure(const CBLSSignature& o);
+    //! Multiply by a scalar. Exact only for an element of the prime-order subgroup (IsInSubgroup).
+    void MulInsecure(const CBLSSecretKey& factor);
+    //! As CBLSPublicKey::IsInSubgroup
+    [[nodiscard]] bool IsInSubgroup() const;
     [[nodiscard]] bool VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash, const bool specificLegacyScheme) const;
     [[nodiscard]] bool VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash) const;
+    [[nodiscard]] bool VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes, const bool specificLegacyScheme) const;
     [[nodiscard]] bool VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes) const;
 
     [[nodiscard]] bool VerifySecureAggregated(Span<CBLSPublicKey> pks, const uint256& hash) const;

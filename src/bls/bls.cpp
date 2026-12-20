@@ -181,6 +181,19 @@ CBLSPublicKey CBLSPublicKey::AggregateInsecure(Span<CBLSPublicKey> pks)
     return ret;
 }
 
+void CBLSPublicKey::MulInsecure(const CBLSSecretKey& factor)
+{
+    assert(IsValid() && factor.IsValid());
+    impl = factor.impl * impl;
+    cachedHash.SetNull();
+}
+
+bool CBLSPublicKey::IsInSubgroup() const
+{
+    // The library's check passes the neutral element, which no scalar changes: that one does not count here
+    return IsValid() && impl.IsValid() && !(impl == bls::G1Element());
+}
+
 bool CBLSPublicKey::PublicKeyShare(Span<CBLSPublicKey> mpk, const CBLSId& _id)
 {
     fValid = false;
@@ -298,6 +311,19 @@ void CBLSSignature::SubInsecure(const CBLSSignature& o)
     cachedHash.SetNull();
 }
 
+void CBLSSignature::MulInsecure(const CBLSSecretKey& factor)
+{
+    assert(IsValid() && factor.IsValid());
+    impl = factor.impl * impl;
+    cachedHash.SetNull();
+}
+
+bool CBLSSignature::IsInSubgroup() const
+{
+    // The library's check passes the neutral element, which no scalar changes: that one does not count here
+    return IsValid() && impl.IsValid() && !(impl == bls::G2Element());
+}
+
 bool CBLSSignature::VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& hash, const bool specificLegacyScheme) const
 {
     if (!IsValid() || !pubKey.IsValid()) {
@@ -318,6 +344,11 @@ bool CBLSSignature::VerifyInsecure(const CBLSPublicKey& pubKey, const uint256& h
 
 bool CBLSSignature::VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes) const
 {
+    return VerifyInsecureAggregated(pubKeys, hashes, bls::bls_legacy_scheme.load());
+}
+
+bool CBLSSignature::VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<uint256> hashes, const bool specificLegacyScheme) const
+{
     if (!IsValid()) {
         return false;
     }
@@ -337,7 +368,7 @@ bool CBLSSignature::VerifyInsecureAggregated(Span<CBLSPublicKey> pubKeys, Span<u
     }
 
     try {
-        return Scheme(bls::bls_legacy_scheme.load())->AggregateVerify(pubKeyVec, hashes2, impl);
+        return Scheme(specificLegacyScheme)->AggregateVerify(pubKeyVec, hashes2, impl);
     } catch (...) {
         return false;
     }
