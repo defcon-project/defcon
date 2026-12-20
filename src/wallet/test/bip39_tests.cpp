@@ -5,14 +5,20 @@
 #include <test/data/bip39_vectors.json.h>
 
 #include <wallet/bip39.h>
+#include <wallet/bip39_english.h>
+#include <wallet/hdchain.h>
 #include <base58.h>
 #include <chainparams.h>
 #include <key.h>
 #include <key_io.h>
 #include <test/util/setup_common.h>
 #include <util/strencodings.h>
+#include <util/system.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <stdexcept>
+#include <string>
 
 #include <univalue.h>
 
@@ -69,6 +75,67 @@ BOOST_AUTO_TEST_CASE(bip39_vectors)
         expected.insert(expected.end(), vector_key.begin() + 4, vector_key.end());
         BOOST_CHECK_EQUAL(EncodeExtKey(key), EncodeBase58Check(expected));
     }
+}
+
+// Every checksum bit counts: before, the mask took one to three of them, so a mnemonic with a wrong checksum could pass.
+BOOST_AUTO_TEST_CASE(bip39_checksum_validation)
+{
+    for (const int entropy_bytes : {16, 20, 24, 28, 32}) {
+        const SecureVector entropy(entropy_bytes, 0);
+        const SecureString mnemonic = CMnemonic::FromData(entropy, entropy_bytes);
+        BOOST_CHECK(CMnemonic::Check(mnemonic));
+
+        const size_t last_word_pos = mnemonic.rfind(' ') + 1;
+        uint32_t last_word_index{0};
+        while (mnemonic.substr(last_word_pos) != wordlist[last_word_index]) {
+            ++last_word_index;
+        }
+
+        const int checksum_bits = entropy_bytes / 4;
+        for (int bit = 0; bit < checksum_bits; ++bit) {
+            const SecureString bad_checksum = mnemonic.substr(0, last_word_pos) + wordlist[last_word_index ^ (1 << bit)];
+            BOOST_CHECK_MESSAGE(!CMnemonic::Check(bad_checksum), bad_checksum);
+        }
+    }
+}
+
+// A new chain takes no mnemonic passphrase that seed derivation cuts: ToSeed reads at most 256 bytes of "mnemonic"
+// and the passphrase, so a passphrase of 249 to 256 bytes gave the seed of its first 248 bytes. Recovering a wallet
+// made so takes -allow-deprecated-long-mnemonics, which allows up to 256 bytes.
+BOOST_AUTO_TEST_CASE(bip39_passphrase_length)
+{
+    const SecureString mnemonic{CMnemonic::FromData(SecureVector(16, 0), 16)};
+    SecureVector seed_248, seed_256;
+    CMnemonic::ToSeed(mnemonic, SecureString(248, 'a'), seed_248);
+    CMnemonic::ToSeed(mnemonic, SecureString(256, 'a'), seed_256);
+    BOOST_CHECK(seed_248 == seed_256);
+
+    const auto set = [&](size_t bytes) {
+        CHDChain chain;
+        return chain.SetMnemonic(mnemonic, SecureString(bytes, 'a'), /*fUpdateID=*/true);
+    };
+    BOOST_CHECK(!CHDChain::MnemonicPassphraseLengthError(CMnemonic::MAX_PASSPHRASE_BYTES));
+    BOOST_CHECK(set(CMnemonic::MAX_PASSPHRASE_BYTES));
+    for (const size_t bytes : {CMnemonic::MAX_PASSPHRASE_BYTES + 1, CMnemonic::MAX_DEPRECATED_PASSPHRASE_BYTES}) {
+        BOOST_CHECK_MESSAGE(CHDChain::MnemonicPassphraseLengthError(bytes), bytes);
+        BOOST_CHECK_EXCEPTION(set(bytes), std::runtime_error, HasReason("must be at most 248 bytes"));
+    }
+    gArgs.ForceSetArg("-allow-deprecated-long-mnemonics", "1");
+    BOOST_CHECK(set(CMnemonic::MAX_DEPRECATED_PASSPHRASE_BYTES));
+    BOOST_CHECK_EXCEPTION(set(CMnemonic::MAX_DEPRECATED_PASSPHRASE_BYTES + 1), std::runtime_error, HasReason("must be at most 256 bytes"));
+    gArgs.ForceRemoveArg("allow-deprecated-long-mnemonics");
+    BOOST_CHECK(CHDChain::MnemonicPassphraseLengthError(CMnemonic::MAX_PASSPHRASE_BYTES + 1));
+}
+
+// The error for an invalid mnemonic does not show the words: before, it carried them into the log and to the caller.
+BOOST_AUTO_TEST_CASE(bip39_invalid_mnemonic_error_without_the_words)
+{
+    std::string words{"abandon"};
+    for (int i = 1; i < 12; ++i) words += " abandon";
+    BOOST_REQUIRE(!CMnemonic::Check(SecureString{words.c_str()}));
+    CHDChain chain;
+    BOOST_CHECK_EXCEPTION(chain.SetMnemonic(SecureString{words.c_str()}, SecureString{}, /*fUpdateID=*/true), std::runtime_error,
+                          [](const std::runtime_error& e) { return std::string{e.what()} == "SetMnemonic: invalid mnemonic"; });
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -803,6 +803,26 @@ struct CoinSelectionParams
 };
 
 class WalletRescanReserver; //forward declarations for ScanForWalletTransactions/RescanFromTime
+
+//! The arguments a new legacy HD chain is made from: -hdseed if it is set, otherwise -mnemonic and
+//! -mnemonicpassphrase. Read once, and not between the removals of the clean-up after a chain is made
+//! (CWallet::Create), so that what a caller checked is what the chain is made from.
+struct NewHDChainArgs {
+    std::optional<std::string> hd_seed;
+    //! Up to the first NUL, as the chain takes them; beside a seed, not read
+    SecureString mnemonic;
+    SecureString mnemonic_passphrase;
+    //! Their lengths. One longer than any chain takes is not kept in secure memory, whose largest allocation it
+    //! could exceed: Error() refuses it.
+    size_t mnemonic_bytes{0};
+    size_t mnemonic_passphrase_bytes{0};
+
+    static NewHDChainArgs Read(const ArgsManager& args);
+    //! Why CWallet::Create would refuse these arguments for a legacy wallet, after the wallet's database is made: a
+    //! seed that is not hex, a mnemonic passphrase too long, a mnemonic that is not valid. std::nullopt if it would not.
+    std::optional<std::string> Error() const;
+};
+
 /**
  * A CWallet maintains a set of transactions and balances, and provides the ability to create new transactions.
  */
@@ -1568,7 +1588,9 @@ public:
     bool ResendTransaction(const uint256& hashTx);
 
     /* Initializes the wallet, returns a new CWallet instance or a null pointer in case of an error */
-    static std::shared_ptr<CWallet> Create(interfaces::Chain* chain, interfaces::CoinJoin::Loader* coinjoin_loader, const std::string& name, std::unique_ptr<WalletDatabase> database, uint64_t wallet_creation_flags, bilingual_str& error, std::vector<bilingual_str>& warnings);
+    //! A new legacy HD chain is made from hd_args, which the caller has checked (NewHDChainArgs::Error), or from the
+    //! arguments read and checked here without them.
+    static std::shared_ptr<CWallet> Create(interfaces::Chain* chain, interfaces::CoinJoin::Loader* coinjoin_loader, const std::string& name, std::unique_ptr<WalletDatabase> database, uint64_t wallet_creation_flags, bilingual_str& error, std::vector<bilingual_str>& warnings, const std::optional<NewHDChainArgs>& hd_args = std::nullopt);
 
     /**
      * Wallet post-init setup

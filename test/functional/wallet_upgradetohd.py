@@ -206,6 +206,66 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
         # All coins should be recovered
         assert_equal(balance_after, node.getbalance())
 
+        self.log.info("Refuse a mnemonic passphrase that seed derivation would cut, unless recovering with the option")
+        # a wallet that is not HD yet, as upgradetohd wants (the default wallet is HD by now, so it stays unloaded)
+        self.restart_node(0, extra_args=['-usehd=0', '-nowallet'])
+        node.createwallet("w-long")
+        w_long = node.get_wallet_rpc("w-long")
+        assert_raises_rpc_error(-8, "Mnemonic passphrase is too long, must be at most 248 bytes", w_long.upgradetohd, mnemonic, "a" * 249)
+        # refused before it encrypts the wallet
+        assert_raises_rpc_error(-8, "Mnemonic passphrase is too long", w_long.upgradetohd, mnemonic, "a" * 249, "walletpass")
+        assert 'unlocked_until' not in w_long.getwalletinfo()
+        assert 'hdchainid' not in w_long.getwalletinfo()
+        # a mnemonic with a wrong checksum (which the old mask took) is refused before the wallet is encrypted or its
+        # version written
+        bad_checksum = " ".join(["abandon"] * 11 + ["able"])
+        version = w_long.getwalletinfo()['walletversion']
+        assert_raises_rpc_error(-8, "Invalid mnemonic", w_long.upgradetohd, bad_checksum)
+        assert_raises_rpc_error(-8, "Invalid mnemonic", w_long.upgradetohd, bad_checksum, "", "walletpass")
+        assert 'unlocked_until' not in w_long.getwalletinfo()
+        assert 'hdchainid' not in w_long.getwalletinfo()
+        assert_equal(w_long.getwalletinfo()['walletversion'], version)
+        assert w_long.upgradetohd(mnemonic, "a" * 248)
+        assert_equal(w_long.dumphdinfo()['mnemonicpassphrase'], "a" * 248)
+        self.restart_node(0, extra_args=['-usehd=0', '-nowallet', '-allow-deprecated-long-mnemonics'])
+        node.createwallet("w-long-recovered")
+        w_long = node.get_wallet_rpc("w-long-recovered")
+        assert_raises_rpc_error(-8, "Mnemonic passphrase is too long, must be at most 256 bytes", w_long.upgradetohd, mnemonic, "a" * 257)
+        assert w_long.upgradetohd(mnemonic, "a" * 256)
+        assert_equal(w_long.dumphdinfo()['mnemonicpassphrase'], "a" * 256)
+        self.restart_node(0, extra_args=['-usehd=1', '-mnemonicpassphrase=' + 'a' * 249])
+        assert_raises_rpc_error(-4, "Mnemonic passphrase is too long, must be at most 248 bytes", node.createwallet, "w-long-startup")
+        if self.is_sqlite_compiled():
+            # a descriptor wallet makes no chain from them: it leaves them unused, as it always did, and is not refused
+            node.createwallet("w-long-startup-descriptors", descriptors=True)
+        self.restart_node(0, extra_args=['-usehd=1', '-allow-deprecated-long-mnemonics', '-mnemonicpassphrase=' + 'a' * 249])
+        # the refusal left no wallet behind: the name is free
+        node.createwallet("w-long-startup")
+        assert_equal(node.get_wallet_rpc("w-long-startup").dumphdinfo()['mnemonicpassphrase'], "a" * 249)
+
+        self.log.info("Refuse a mnemonic with a wrong checksum before the wallet is created")
+        self.restart_node(0, extra_args=['-usehd=1', '-mnemonic=' + bad_checksum])
+        assert_raises_rpc_error(-4, "Invalid mnemonic", node.createwallet, "w-bad-checksum")
+        if self.is_sqlite_compiled():
+            node.createwallet("w-bad-checksum-descriptors", descriptors=True)
+        self.restart_node(0, extra_args=['-usehd=1'])
+        # the refusal left no wallet behind: the name is free
+        node.createwallet("w-bad-checksum")
+
+        self.log.info("Refuse a seed that is not hex before the wallet is created")
+        self.restart_node(0, extra_args=['-usehd=1', '-hdseed=nothex'])
+        assert_raises_rpc_error(-4, "Incorrect seed, it should be a hex string", node.createwallet, "w-bad-seed")
+        self.restart_node(0, extra_args=['-usehd=1'])
+        # the refusal left no wallet behind: the name is free
+        node.createwallet("w-bad-seed")
+
+        self.log.info("A seed makes the chain: the mnemonic passphrase beside it is not used, and not refused")
+        seed = "000102030405060708090a0b0c0d0e0f"
+        self.restart_node(0, extra_args=['-usehd=1', '-hdseed=' + seed, '-mnemonicpassphrase=' + 'a' * 249])
+        node.createwallet("w-seed")
+        assert_equal(node.get_wallet_rpc("w-seed").dumphdinfo()['hdseed'], seed)
+        self.stop_node(0, expected_stderr="Warning: Warning: can't use -hdseed and -mnemonic/-mnemonicpassphrase together, will prefer -hdseed")
+
 
 if __name__ == '__main__':
     WalletUpgradeToHDTest().main ()

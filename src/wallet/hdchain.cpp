@@ -40,6 +40,22 @@ bool CHDChain::IsCrypted() const
     return fCrypted;
 }
 
+std::optional<std::string> CHDChain::MnemonicPassphraseLengthError(size_t passphrase_bytes)
+{
+    const bool allow_long{gArgs.GetBoolArg("-allow-deprecated-long-mnemonics", false)};
+    const size_t max_bytes{allow_long ? CMnemonic::MAX_DEPRECATED_PASSPHRASE_BYTES : CMnemonic::MAX_PASSPHRASE_BYTES};
+    if (passphrase_bytes <= max_bytes) return std::nullopt;
+    return strprintf("Mnemonic passphrase is too long, must be at most %d bytes.%s", max_bytes,
+                     allow_long ? "" : " Use -allow-deprecated-long-mnemonics only to recover an existing wallet.");
+}
+
+std::optional<std::string> CHDChain::NewMnemonicError(const SecureString& mnemonic, size_t passphrase_bytes)
+{
+    if (auto length_error{MnemonicPassphraseLengthError(passphrase_bytes)}) return length_error;
+    if (!mnemonic.empty() && !CMnemonic::Check(mnemonic)) return "Invalid mnemonic";
+    return std::nullopt;
+}
+
 bool CHDChain::SetMnemonic(const SecureVector& vchMnemonic, const SecureVector& vchMnemonicPassphrase, bool fUpdateID)
 {
     return SetMnemonic(SecureString(vchMnemonic.begin(), vchMnemonic.end()), SecureString(vchMnemonicPassphrase.begin(), vchMnemonicPassphrase.end()), fUpdateID);
@@ -55,8 +71,8 @@ bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& s
         if (!IsNull())
             return false;
 
-        if (ssMnemonicPassphrase.size() > 256) {
-            throw std::runtime_error(std::string(__func__) + ": Mnemonic passphrase is too long, must be at most 256 characters");
+        if (const auto error{MnemonicPassphraseLengthError(ssMnemonicPassphrase.size())}) {
+            throw std::runtime_error(std::string(__func__) + ": " + *error);
         }
 
         // empty mnemonic i.e. "generate a new one"
@@ -67,7 +83,7 @@ bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& s
 
         // printf("mnemonic: %s\n", ssMnemonicTmp.c_str());
         if (!CMnemonic::Check(ssMnemonicTmp)) {
-            throw std::runtime_error(std::string(__func__) + ": invalid mnemonic: `" + std::string(ssMnemonicTmp.c_str()) + "`");
+            throw std::runtime_error(std::string(__func__) + ": invalid mnemonic");
         }
 
         CMnemonic::ToSeed(ssMnemonicTmp, ssMnemonicPassphrase, vchSeed);
