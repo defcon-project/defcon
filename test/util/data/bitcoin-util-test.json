@@ -1,4 +1,9 @@
 [
+  { "exec": "./defcon-tx",
+    "args": ["-printcrashinfo=invalid"],
+    "return_code": 0,
+    "description": "Print crash information and exit successfully"
+  },
   { "exec": "./dash-tx",
     "args": ["-create", "nversion=1"],
     "output_cmp": "blanktxv1.hex",

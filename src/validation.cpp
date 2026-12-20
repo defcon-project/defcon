@@ -1067,14 +1067,15 @@ bool MemPoolAccept::Finalize(const ATMPArgs& args, Workspace& ws)
 
     // Store transaction in memory
     m_pool.addUnchecked(*entry, ws.m_ancestors, validForFeeEstimation);
-    CAmount nValueOut = tx.GetValueOut();
-    unsigned int nSigOps = GetTransactionSigOpCount(tx, m_view, STANDARD_SCRIPT_VERIFY_FLAGS);
-
-    ::g_stats_client->count("transactions.sizeBytes", entry->GetTxSize(), 1.0f);
-    ::g_stats_client->count("transactions.fees", ws.m_modified_fees, 1.0f);
-    ::g_stats_client->count("transactions.inputValue", nValueOut - ws.m_modified_fees, 1.0f);
-    ::g_stats_client->count("transactions.outputValue", nValueOut, 1.0f);
-    ::g_stats_client->count("transactions.sigOps", nSigOps, 1.0f);
+    if (::g_stats_client->active()) {
+        // The inputs are the outputs plus the fee actually paid (a prioritisetransaction delta is not paid)
+        const CAmount nValueOut = tx.GetValueOut();
+        ::g_stats_client->count("transactions.sizeBytes", entry->GetTxSize(), 1.0f);
+        ::g_stats_client->count("transactions.fees", ws.m_modified_fees, 1.0f);
+        ::g_stats_client->count("transactions.inputValue", nValueOut + ws.m_base_fees, 1.0f);
+        ::g_stats_client->count("transactions.outputValue", nValueOut, 1.0f);
+        ::g_stats_client->count("transactions.sigOps", entry->GetSigOpCount(), 1.0f);
+    }
 
     // Add memory address index
     if (fAddressIndex) {
@@ -2722,12 +2723,14 @@ bool CChainState::ConnectBlock(const CBlock& block, BlockValidationState& state,
     int64_t nTime8 = GetTimeMicros(); nTimeCallbacks += nTime8 - nTime5;
     LogPrint(BCLog::BENCHMARK, "    - Callbacks: %.2fms [%.2fs (%.2fms/blk)]\n", MILLI * (nTime8 - nTime5), nTimeCallbacks * MICRO, nTimeCallbacks * MILLI / nBlocksTotal);
 
-    ::g_stats_client->timing("ConnectBlock_ms", (nTime8 - nTimeStart) / 1000, 1.0f);
-    ::g_stats_client->gauge("blocks.tip.SizeBytes", ::GetSerializeSize(block, PROTOCOL_VERSION), 1.0f);
-    ::g_stats_client->gauge("blocks.tip.Height", m_chain.Height(), 1.0f);
-    ::g_stats_client->gauge("blocks.tip.Version", block.nVersion, 1.0f);
-    ::g_stats_client->gauge("blocks.tip.NumTransactions", block.vtx.size(), 1.0f);
-    ::g_stats_client->gauge("blocks.tip.SigOps", nSigOps, 1.0f);
+    if (::g_stats_client->active()) {
+        ::g_stats_client->timing("ConnectBlock_ms", (nTime8 - nTimeStart) / 1000, 1.0f);
+        ::g_stats_client->gauge("blocks.tip.SizeBytes", ::GetSerializeSize(block, PROTOCOL_VERSION), 1.0f);
+        ::g_stats_client->gauge("blocks.tip.Height", m_chain.Height(), 1.0f);
+        ::g_stats_client->gauge("blocks.tip.Version", block.nVersion, 1.0f);
+        ::g_stats_client->gauge("blocks.tip.NumTransactions", block.vtx.size(), 1.0f);
+        ::g_stats_client->gauge("blocks.tip.SigOps", nSigOps, 1.0f);
+    }
 
     TRACE6(validation, block_connected,
         block_hash.data(),

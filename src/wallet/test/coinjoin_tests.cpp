@@ -20,8 +20,11 @@
 #include <llmq/instantsend.h>
 #include <logging.h>
 #include <masternode/meta.h>
+#include <masternode/sync.h>
+#include <netfulfilledman.h>
 #include <node/context.h>
 #include <chainparams.h>
+#include <evo/deterministicmns.h>
 #include <evo/evodb.h>
 #include <llmq/chainlocks.h>
 #include <script/descriptor.h>
@@ -31,6 +34,7 @@
 #include <spork.h>
 #include <util/check.h>
 #include <util/strencodings.h>
+#include <util/system.h>
 #include <util/time.h>
 #include <util/translation.h>
 #include <policy/settings.h>
@@ -499,6 +503,56 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_selector_lists_coins_for_dfcn_scale_bits, CTran
         BOOST_CHECK(!wallet->SelectTxDSInsByDenomination(nDenom, MAX_MONEY, selected));
         BOOST_CHECK_MESSAGE(!log.Logged(listing), "an nDenom of no single bit returns before the wallet lists its coins");
     }
+}
+
+// Each wallet keeps its own automatic denomination schedule: another wallet's maintenance does not move it (after
+// dash#8113). With one schedule for all wallets each attempt went to whichever wallet's maintenance came to the tick.
+BOOST_FIXTURE_TEST_CASE(coinjoin_maintenance_runs_for_every_wallet, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int backups{nWalletBackups};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            nWalletBackups = backups;
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    // the first automatic attempt of a legacy wallet then stops its mixing
+    nWalletBackups = 0;
+    // the maintenance runs only once the blockchain is synced, a step the sync takes with the fulfilled-request cache
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+
+    auto other_wallet{std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "other", CreateMockWalletDatabase())};
+    other_wallet->SetupLegacyScriptPubKeyMan();
+    const std::unique_ptr<CCoinJoinClientQueueManager> no_queue;
+    auto& walletman{*Assert(m_node.cj_ctx)->walletman};
+    const auto& isman{*Assert(m_node.llmq_ctx)->isman};
+    CCoinJoinClientManager first(wallet, walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync, isman, no_queue,
+                                 /*is_masternode=*/false);
+    CCoinJoinClientManager second(other_wallet, walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync, isman,
+                                  no_queue, /*is_masternode=*/false);
+    BOOST_REQUIRE(first.StartMixing());
+    BOOST_REQUIRE(second.StartMixing());
+    const auto tick = [&](CCoinJoinClientManager& manager) {
+        manager.DoMaintenance(*m_node.chainman, *m_node.connman, *m_node.mempool);
+    };
+
+    for (int i{0}; i < COINJOIN_AUTO_TIMEOUT_MIN - 2; ++i) tick(second);
+    BOOST_CHECK(second.IsMixing());
+    for (int i{1}; i < COINJOIN_AUTO_TIMEOUT_MIN; ++i) {
+        tick(first);
+        BOOST_CHECK_MESSAGE(first.IsMixing(), "another wallet's maintenance brought this wallet's attempt forward, at its tick " << i);
+    }
+    tick(first);
+    BOOST_CHECK_MESSAGE(!first.IsMixing(), "a wallet had no automatic attempt at its own tick");
+    tick(second);
+    BOOST_CHECK(second.IsMixing());
+    tick(second);
+    BOOST_CHECK_MESSAGE(!second.IsMixing(), "the other wallet had no automatic attempt at its own tick");
 }
 
 BOOST_FIXTURE_TEST_CASE(coinjoin_manager_start_stop_tests, CTransactionBuilderTestSetup)

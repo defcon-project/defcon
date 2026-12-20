@@ -301,11 +301,20 @@ static RPCHelpMan masternode_winners()
         if (!pindexTip) return NullUniValue;
     }
 
-    int nCount = 10;
+    int64_t nCount = 10;
     std::string strFilter = "";
 
     if (!request.params[0].isNull()) {
-        nCount = LocaleIndependentAtoi<int>(request.params[0].get_str());
+        // a number or its text, as the command line passes it, and nothing else: the text of true is "1"
+        if (!request.params[0].isNum() && !request.params[0].isStr()) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be a 64bit integer (not " + request.params[0].write() + ")");
+        }
+        // the whole text has to be a 64-bit integer: no leading digits read alone, no int that overflows to 0
+        nCount = ParseInt64V(request.params[0], "count");
+        // the count goes back from the tip; a negative one would go past it
+        if (nCount < 0) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Negative count");
+        }
     }
 
     if (!request.params[1].isNull()) {
@@ -315,7 +324,8 @@ static RPCHelpMan masternode_winners()
     UniValue obj(UniValue::VOBJ);
 
     int nChainTipHeight = pindexTip->nHeight;
-    int nStartHeight = std::max(nChainTipHeight - nCount, 1);
+    // a count past the first block starts at it
+    int nStartHeight = static_cast<int>(std::max<int64_t>(int64_t{nChainTipHeight} - nCount, 1));
 
     const auto tip_mn_list = CHECK_NONFATAL(node.dmnman)->GetListAtChainTip();
     for (int h = nStartHeight; h <= nChainTipHeight; h++) {
@@ -395,10 +405,12 @@ static RPCHelpMan masternode_payments()
         }
     }
 
-    int64_t nCount = request.params.size() > 1 ? ParseInt64V(request.params[1], "count") : 1;
+    // an explicit null is the default too, as for the block hash
+    const int64_t nCount = request.params[1].isNull() ? 1 : ParseInt64V(request.params[1], "count");
     // How many blocks, in either direction. Negated as unsigned: the smallest count has no
-    // positive int64_t, and std::abs of it is undefined.
-    const uint64_t blocks_wanted{nCount < 0 ? uint64_t{0} - static_cast<uint64_t>(nCount) : static_cast<uint64_t>(nCount)};
+    // positive int64_t, and std::abs of it is undefined. ~x + 1 rather than 0 - x, which the
+    // integer sanitizer reports as a wrap.
+    const uint64_t blocks_wanted{nCount < 0 ? ~static_cast<uint64_t>(nCount) + 1 : static_cast<uint64_t>(nCount)};
 
     // A temporary vector which is used to sort results properly (there is no "reverse" in/for UniValue)
     std::vector<UniValue> vecPayments;

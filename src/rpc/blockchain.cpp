@@ -720,18 +720,9 @@ static RPCHelpMan getblockheaders()
 
     ChainstateManager& chainman = EnsureChainman(node);
 
-    CChainState& active_chainstate = chainman.ActiveChainstate();
-    CChain& active_chain = active_chainstate.m_chain;
-
-    const CBlockIndex* pblockindex;
-    const CBlockIndex* tip;
-    {
-        LOCK(cs_main);
-        pblockindex = chainman.m_blockman.LookupBlockIndex(hash);
-        tip = active_chain.Tip();
-    }
-
-    if (!pblockindex) {
+    // An unknown hash is refused before the count and the verbosity are read, as it always was
+    const CBlockIndex* const start_index = WITH_LOCK(cs_main, return chainman.m_blockman.LookupBlockIndex(hash));
+    if (!start_index) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found");
     }
 
@@ -746,28 +737,33 @@ static RPCHelpMan getblockheaders()
     if (!request.params[2].isNull())
         fVerbose = request.params[2].get_bool();
 
-    UniValue arrHeaders(UniValue::VARR);
-
-    if (!fVerbose)
+    // The walk along the active chain needs cs_main, which a reorganisation takes to change it; the headers are
+    // written out after it. A block's index entry is never freed while the node runs.
+    std::vector<const CBlockIndex*> headers;
+    const CBlockIndex* tip;
     {
-        for (; pblockindex; pblockindex = active_chain.Next(pblockindex))
-        {
+        LOCK(cs_main);
+        const CChain& active_chain = chainman.ActiveChain();
+        tip = active_chain.Tip();
+        headers.reserve(nCount);
+        for (const CBlockIndex* pindex = start_index; pindex && static_cast<int>(headers.size()) < nCount; pindex = active_chain.Next(pindex)) {
+            headers.push_back(pindex);
+        }
+    }
+
+    UniValue arrHeaders(UniValue::VARR);
+    if (!fVerbose) {
+        for (const CBlockIndex* pblockindex : headers) {
             CDataStream ssBlock(SER_NETWORK, PROTOCOL_VERSION);
             ssBlock << pblockindex->GetBlockHeader();
-            std::string strHex = HexStr(ssBlock);
-            arrHeaders.push_back(strHex);
-            if (--nCount <= 0)
-                break;
+            arrHeaders.push_back(HexStr(ssBlock));
         }
         return arrHeaders;
     }
 
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
-    for (; pblockindex; pblockindex = active_chain.Next(pblockindex))
-    {
+    for (const CBlockIndex* pblockindex : headers) {
         arrHeaders.push_back(blockheaderToJSON(tip, pblockindex, *llmq_ctx.clhandler));
-        if (--nCount <= 0)
-            break;
     }
 
     return arrHeaders;
@@ -2356,7 +2352,8 @@ static RPCHelpMan getspecialtxes()
 
         nTxNum++;
         if (nTxNum <= nSkip) continue;
-        if (nTxNum > nSkip + nCount) break;
+        // not nSkip + nCount, which overflows for large ones
+        if (nTxNum - nSkip > nCount) break;
 
         switch (nVerbosity)
         {

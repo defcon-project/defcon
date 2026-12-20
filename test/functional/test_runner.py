@@ -424,6 +424,7 @@ BASE_SCRIPTS = [
     'rpc_estimatefee.py',
     'p2p_unrequested_blocks.py', # NOTE: needs dash_hash to pass
     'feature_shutdown.py',
+    'feature_stats.py',
     'feature_framework_lifecycle.py',
     'p2p_ibd_txrelay.py',
     'rpc_coinjoin.py',
