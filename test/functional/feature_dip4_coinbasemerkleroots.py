@@ -19,6 +19,16 @@ from test_framework.util import assert_equal
 
 DIP0008_HEIGHT = 432
 
+# The quorum types regtest forms in every DKG cycle from the start (llmq/options.cpp), each with the same cycle, mining
+# window and number of active quorums (llmq/params.h): llmq_test, llmq_test_instantsend and llmq_test_platform
+QUORUM_TYPES = (100, 104, 106)
+QUORUM_TYPE_NAMES = ("llmq_test", "llmq_test_instantsend", "llmq_test_platform")
+
+
+def quorum_ids(*quorum_hashes):
+    return [QuorumId(llmq_type, int(quorum_hash, 16)) for quorum_hash in quorum_hashes for llmq_type in QUORUM_TYPES]
+
+
 # TODO: this helper used in many tests, find a new home for it
 class TestP2PConn(P2PInterface):
     def __init__(self):
@@ -43,7 +53,10 @@ class TestP2PConn(P2PInterface):
 
 class LLMQCoinbaseCommitmentsTest(DashTestFramework):
     def set_test_params(self):
-        self.extra_args = [[ f'-testactivationheight=dip0008@{DIP0008_HEIGHT}', "-vbparams=testdummy:999999999999:999999999999" ]] * 4
+        # A registered collateral may not be spent for minStaticCollateral blocks, 8064 on every network: this fork's
+        # rule, beyond the reach of a test chain (feature_dip3_deterministicmns.py says why). remove_masternode spends
+        # one to show the masternode leaves the list; two blocks keep the rule on.
+        self.extra_args = [[ f'-testactivationheight=dip0008@{DIP0008_HEIGHT}', "-vbparams=testdummy:999999999999:999999999999", "-minstaticcollateral=2" ]] * 4
         self.set_dash_test_params(4, 3, extra_args = self.extra_args)
 
     def remove_masternode(self, idx):
@@ -55,6 +68,31 @@ class LLMQCoinbaseCommitmentsTest(DashTestFramework):
         self.mninfo.remove(mn)
 
         self.log.info("Removed masternode %d", idx)
+
+    def wait_for_quorum_phase(self, quorum_hash, phase, expected_member_count, check_received_messages, check_received_messages_count, mninfos, llmq_type_name="llmq_test", timeout=30, sleep=0.5):
+        # mine_quorum moves two blocks on, to the next phase, once the members of one type are in this phase with its
+        # messages. Each type runs its session in a thread of its own, and a session that finds a phase skipped when it
+        # looks again aborts (llmq/dkgsessionhandler.cpp). With two such sessions their type has no quorum in that cycle
+        # (a commitment takes two of the three members), while the diffs below expect every type. So wait for each type
+        # in turn, all of one size here (llmq/params.h).
+        assert llmq_type_name in QUORUM_TYPE_NAMES
+        for name in QUORUM_TYPE_NAMES:
+            super().wait_for_quorum_phase(quorum_hash, phase, expected_member_count, check_received_messages, check_received_messages_count, mninfos, name, timeout, sleep)
+
+    def wait_for_quorum_commitment(self, quorum_hash, nodes, llmq_type=100, timeout=15):
+        # mine_quorum waits for the commitment of one type, then mines it. The types sign their commitments in separate
+        # threads, and a type whose commitment has not reached the miner yet goes into that block as a null commitment
+        # (dkgstatus lists that one too) and into a later block as the real one, while the diffs below expect every type
+        # in the same block. So wait for the real commitment, one with signers, of each type on every node.
+        def real_commitments():
+            for node in nodes:
+                commitments = node.quorum("dkgstatus").get("minableCommitments", [])
+                for quorum_type in QUORUM_TYPES:
+                    if not any(c["llmqType"] == quorum_type and c["quorumHash"] == quorum_hash and c["signersCount"] > 0
+                               for c in commitments):
+                        return False
+            return True
+        self.wait_until(real_commitments, timeout=timeout, sleep=1)
 
     def run_test(self):
         # No IS or Chainlocks in this test
@@ -114,7 +152,7 @@ class LLMQCoinbaseCommitmentsTest(DashTestFramework):
 
         # Verify that the first quorum appears in MNLISTDIFF
         expectedDeleted = []
-        expectedNew = [QuorumId(100, int(first_quorum, 16)), QuorumId(104, int(first_quorum, 16))]
+        expectedNew = quorum_ids(first_quorum)
         quorumList = self.test_getmnlistdiff_quorums(null_hash, self.nodes[0].getbestblockhash(), {}, expectedDeleted, expectedNew)
         baseBlockHash = self.nodes[0].getbestblockhash()
 
@@ -122,20 +160,20 @@ class LLMQCoinbaseCommitmentsTest(DashTestFramework):
 
         # Verify that the second quorum appears in MNLISTDIFF
         expectedDeleted = []
-        expectedNew = [QuorumId(100, int(second_quorum, 16)), QuorumId(104, int(second_quorum, 16))]
+        expectedNew = quorum_ids(second_quorum)
         quorums_before_third = self.test_getmnlistdiff_quorums(baseBlockHash, self.nodes[0].getbestblockhash(), quorumList, expectedDeleted, expectedNew)
         block_before_third = self.nodes[0].getbestblockhash()
 
         third_quorum = self.mine_quorum()
 
         # Verify that the first quorum is deleted and the third quorum is added in MNLISTDIFF (the first got inactive)
-        expectedDeleted = [QuorumId(100, int(first_quorum, 16)), QuorumId(104, int(first_quorum, 16))]
-        expectedNew = [QuorumId(100, int(third_quorum, 16)), QuorumId(104, int(third_quorum, 16))]
+        expectedDeleted = quorum_ids(first_quorum)
+        expectedNew = quorum_ids(third_quorum)
         self.test_getmnlistdiff_quorums(block_before_third, self.nodes[0].getbestblockhash(), quorums_before_third, expectedDeleted, expectedNew)
 
         # Verify that the diff between genesis and best block is the current active set (second and third quorum)
         expectedDeleted = []
-        expectedNew = [QuorumId(100, int(second_quorum, 16)), QuorumId(104, int(second_quorum, 16)), QuorumId(100, int(third_quorum, 16)), QuorumId(104, int(third_quorum, 16))]
+        expectedNew = quorum_ids(second_quorum, third_quorum)
         self.test_getmnlistdiff_quorums(null_hash, self.nodes[0].getbestblockhash(), {}, expectedDeleted, expectedNew)
 
         # Now verify that diffs are correct around the block that mined the third quorum.
@@ -145,15 +183,17 @@ class LLMQCoinbaseCommitmentsTest(DashTestFramework):
         prev_block = self.nodes[0].getblock(mined_in_block)["previousblockhash"]
         prev_block2 = self.nodes[0].getblock(prev_block)["previousblockhash"]
         next_block = self.nodes[0].getblock(mined_in_block)["nextblockhash"]
-        next_block2 = self.nodes[0].getblock(mined_in_block)["nextblockhash"]
+        next_block2 = self.nodes[0].getblock(next_block)["nextblockhash"]
+        mined_height = self.nodes[0].getblock(mined_in_block)["height"]
+        assert_equal([self.nodes[0].getblock(b)["height"] for b in (next_block, next_block2)], [mined_height + 1, mined_height + 2])
         # The 2 block before the quorum was mined should both give an empty diff
         expectedDeleted = []
         expectedNew = []
         self.test_getmnlistdiff_quorums(block_before_third, prev_block2, quorums_before_third, expectedDeleted, expectedNew)
         self.test_getmnlistdiff_quorums(block_before_third, prev_block, quorums_before_third, expectedDeleted, expectedNew)
         # The block in which the quorum was mined and the 2 after that should all give the same diff
-        expectedDeleted = [QuorumId(100, int(first_quorum, 16)), QuorumId(104, int(first_quorum, 16))]
-        expectedNew = [QuorumId(100, int(third_quorum, 16)), QuorumId(104, int(third_quorum, 16))]
+        expectedDeleted = quorum_ids(first_quorum)
+        expectedNew = quorum_ids(third_quorum)
         quorums_with_third = self.test_getmnlistdiff_quorums(block_before_third, mined_in_block, quorums_before_third, expectedDeleted, expectedNew)
         self.test_getmnlistdiff_quorums(block_before_third, next_block, quorums_before_third, expectedDeleted, expectedNew)
         self.test_getmnlistdiff_quorums(block_before_third, next_block2, quorums_before_third, expectedDeleted, expectedNew)
@@ -280,7 +320,7 @@ class LLMQCoinbaseCommitmentsTest(DashTestFramework):
 
         self.activate_dip8(slow_mode)
 
-        # Assert that merkleRootQuorums is present and 0 (we have no quorums yet)
+        # Assert that merkleRootQuorums is present: 0 with no quorum yet, not 0 with the quorum mined before the activation
         cbtx = self.nodes[0].getblock(self.nodes[0].getbestblockhash(), 2)["tx"][0]
         assert_equal(cbtx["cbTx"]["version"], 2)
         assert "merkleRootQuorums" in cbtx["cbTx"]

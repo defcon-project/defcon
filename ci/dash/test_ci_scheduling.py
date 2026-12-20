@@ -984,6 +984,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'wallet_staking_coinjoin_amount.py', 'p2p_coinjoin_dfcn_attempt.py', 'p2p_coinjoin_dfcn_mix.py',
             'p2p_coinjoin_dfcn_old_mix.py', 'p2p_coinjoin_dfcn_bits.py', 'p2p_coinjoin_dfcn_reorg.py',
             'feature_instantsend_mempool.py', 'feature_llmq_dkg_invalid_share.py', 'p2p_llmq_sigshare_invalid.py',
+            'feature_dip4_coinbasemerkleroots.py',
         ]), sorted(name for name, _ in functional_gate.read_gate()))
         functional = run_script(step_text(self.checks, 'Functional tests (named gate)'))
         self.assertIn('python3 ci/dash/functional_gate.py order --shard "$shard" > "$gate" || exit 1\n', functional)
