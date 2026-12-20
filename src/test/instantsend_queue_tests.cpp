@@ -1162,6 +1162,38 @@ struct LockedMempoolSetup : TestChain100Setup {
         PauseOn& operator=(const PauseOn&) = delete;
     };
 
+    //! A transaction index behind the tip. A masternode runs with the index (init), which follows the blocks on a
+    //! thread of its own: for a while after a block it does not have the block's transactions yet, and has those of
+    //! the blocks before. This one reads the chain up to the tip of the moment it is made and stops there: it hears of
+    //! no later block. Swap() puts it in place of the fixture's own index, which waits aside and comes back, synced,
+    //! however the case ends.
+    class IndexBehind
+    {
+        std::unique_ptr<TxIndex> m_index{std::make_unique<TxIndex>(1 << 20, /*f_memory=*/true)};
+        bool m_swapped{false};
+
+    public:
+        explicit IndexBehind(CChainState& chainstate)
+        {
+            BOOST_REQUIRE(m_index->Start(chainstate));
+            IndexWaitSynced(*m_index);
+            m_index->Interrupt();
+            m_index->Stop();
+        }
+        void Swap()
+        {
+            std::swap(g_txindex, m_index);
+            m_swapped = !m_swapped;
+        }
+        ~IndexBehind()
+        {
+            if (m_swapped) Swap();
+            IndexWaitSynced(*g_txindex);
+        }
+        IndexBehind(const IndexBehind&) = delete;
+        IndexBehind& operator=(const IndexBehind&) = delete;
+    };
+
     uint64_t PinnedUsage() { return WITH_LOCK(pool.cs, return pool.GetPinnedUsage()); }
     void Trim(size_t limit)
     {
@@ -1925,6 +1957,41 @@ BOOST_FIXTURE_TEST_CASE(left_out_transaction_keeps_its_retry, LockedMempoolSetup
     BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
     // The retry found it in a block the tracking did not know: it knows the block now, and lets the transaction go
     // with it once the block is confirmed
+    BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
+    BOOST_CHECK(Fixture::IsMined(manager, tx->GetHash()));
+}
+
+// The same retry while the transaction index has not reached the block yet: the coins of the tip show the transaction
+// by its unspent outputs, and the retry reaches it without the index.
+BOOST_FIXTURE_TEST_CASE(retry_finds_a_mined_transaction_by_its_coins_while_the_index_is_behind, LockedMempoolSetup)
+{
+    const auto tx{MakeTx()};
+    BOOST_REQUIRE(Accepts(tx));
+    SyncNode();
+    Fixture::Track(manager, tx, nullptr);
+    Fixture::AddPendingRetry(manager, tx->GetHash());
+    // Up to the block before the transaction's: it has the parent, which the lock's input check looks up there
+    IndexBehind behind{m_node.chainman->ActiveChainstate()};
+
+    SetInstantSend(false);
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*tx}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    BOOST_REQUIRE(!pool.exists(tx->GetHash()));
+    BOOST_REQUIRE(Fixture::UnspentInChain(manager, *tx) == index);
+    Fixture::SetMasternode(manager, true);
+    manager.BlockConnected(std::make_shared<const CBlock>(block), index);
+    BOOST_REQUIRE(!Fixture::IsMined(manager, tx->GetHash()));
+    SetInstantSend(true);
+    behind.Swap();
+    uint256 indexed_in;
+    CTransactionRef indexed;
+    BOOST_REQUIRE(!g_txindex->FindTx(tx->GetHash(), indexed_in, indexed));
+    BOOST_REQUIRE(g_txindex->FindTx(tx->vin[0].prevout.hash, indexed_in, indexed));
+    Fixture::RetryPending(manager);
+    behind.Swap();
+    Fixture::SetMasternode(manager, false);
+    BOOST_CHECK(Fixture::InputRequested(manager, tx->vin[0].prevout));
     BOOST_CHECK(Fixture::PendingRetry(manager, tx->GetHash()));
     BOOST_CHECK(Fixture::IsMined(manager, tx->GetHash()));
 }
@@ -3335,6 +3402,34 @@ BOOST_FIXTURE_TEST_CASE(lock_signature_without_a_record_follows_the_mempool_sign
     Fixture::HearLockSig(manager, lock);
     BOOST_CHECK(Fixture::HasPending(manager, ::SerializeHash(*lock)));
     BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 2U);
+    Fixture::SetMasternode(manager, false);
+}
+
+// The same signature for the transaction of a block while the transaction index has not reached that block yet: the
+// node finds the transaction only in its tracking, and the tracking's block in the chain lets the lock be built with
+// the signing of mempool transactions off.
+BOOST_FIXTURE_TEST_CASE(lock_signature_builds_the_lock_of_a_tracked_block_transaction_while_the_index_is_behind, LockedMempoolSetup)
+{
+    const auto mined{MakeTx()};
+    IndexBehind behind{m_node.chainman->ActiveChainstate()};
+    const CBlock block{CreateAndProcessBlock({CMutableTransaction{*mined}}, pay_to)};
+    CBlockIndex* const index{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    BOOST_REQUIRE(index->GetBlockHash() == block.GetHash());
+    // The fixture's clock does not run behind the one the block left
+    mock_time = std::max(mock_time, GetTime<std::chrono::seconds>().count());
+    SyncNode();
+    Fixture::Track(manager, mined, index);
+    const auto mined_lock{LockFor(mined)};
+    Fixture::SetMasternode(manager, true);
+    SetMempoolSigning(false);
+    behind.Swap();
+    uint256 indexed_in;
+    CTransactionRef indexed;
+    BOOST_REQUIRE(!g_txindex->FindTx(mined->GetHash(), indexed_in, indexed));
+    Fixture::HearLockSig(manager, mined_lock);
+    behind.Swap();
+    BOOST_CHECK(Fixture::HasPending(manager, ::SerializeHash(*mined_lock)));
+    BOOST_CHECK_EQUAL(Fixture::Size(manager, /*no_tx=*/false), 1U);
     Fixture::SetMasternode(manager, false);
 }
 
