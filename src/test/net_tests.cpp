@@ -2056,4 +2056,49 @@ BOOST_AUTO_TEST_CASE(evicted_peer_is_closed_without_linger)
     BOOST_CHECK(linger <= GetTimeMillis());
 }
 
+// A peer whose sending stays paused for longer than the timeout interval is disconnected, even while its last send
+// and receive are recent: the pause has a time limit of its own, counted from its start; a pause that ends and comes
+// back starts it again, more queued while paused does not (bitcoin#36667).
+BOOST_AUTO_TEST_CASE(a_peer_whose_sending_stays_paused_times_out)
+{
+    ConnmanTestMsg connman{0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman};
+    connman.SetPeerConnectTimeout(1s);
+    // an idle transport stays at the limit, and one queued message goes above it
+    connman.SetSendBufferMaxSize(sizeof(CSerializedNetMsg));
+    auto now{GetTime<std::chrono::seconds>()};
+    SetMockTime(now);
+    CNode node{/*id=*/0, std::make_shared<StaticContentsSock>(""), CAddress{CService{}, NODE_NONE}, /*nKeyedNetGroupIn=*/0,
+               /*nLocalHostNonceIn=*/0, CAddress{}, /*addrNameIn=*/"", ConnectionType::OUTBOUND_FULL_RELAY,
+               /*inbound_onion=*/false};
+    node.fSuccessfullyConnected = true;
+    // time passes, and the peer still takes and sends a little
+    const auto after = [&](std::chrono::seconds wait) {
+        now += wait;
+        SetMockTime(now);
+        node.m_last_send = now;
+        node.m_last_recv = now;
+        return connman.InactivityCheckPublic(node);
+    };
+    const auto ping = [&] { connman.PushMessage(&node, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::PING, uint64_t{7})); };
+    BOOST_CHECK(!after(2s));
+    ping();
+    BOOST_REQUIRE(node.fPauseSend);
+    BOOST_CHECK(!after(TIMEOUT_INTERVAL));
+    BOOST_CHECK_MESSAGE(after(1s), "a peer paused for longer than the timeout interval is kept");
+    // A pause that ends and comes back starts the interval again.
+    {
+        LOCK(node.cs_vSend);
+        (void)connman.SocketSendDataPublic(node);
+    }
+    BOOST_REQUIRE(!node.fPauseSend);
+    BOOST_CHECK(!after(1s));
+    ping();
+    BOOST_REQUIRE(node.fPauseSend);
+    BOOST_CHECK(!after(TIMEOUT_INTERVAL - 1s));
+    // more queued while paused: the interval still runs from when the pause began
+    ping();
+    BOOST_CHECK_MESSAGE(after(2s), "a message queued while paused restarts the interval");
+    SetMockTime(0s);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
