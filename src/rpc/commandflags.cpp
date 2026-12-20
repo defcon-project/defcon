@@ -111,6 +111,7 @@ constexpr CommandFlags ROWS[] = {
     {"getblockhashes", 0},
     {"getblockheader", 0},
     {"getblockheaders", 0},
+    {"getblockreward", 0},
     {"getblockstats", 0},
     {"getblocktemplate", CMDFLAG_CHANGES},
     {"getchaintips", 0},
