@@ -492,11 +492,9 @@ BOOST_AUTO_TEST_CASE(DoS_bantime)
     peerLogic->FinalizeNode(dummyNode);
 }
 
-BOOST_AUTO_TEST_SUITE_END()
-
-BOOST_FIXTURE_TEST_SUITE(mnlistdiff_peer_tests, TestChain100Setup)
-
-BOOST_AUTO_TEST_CASE(local_read_failure_does_not_score_requester)
+// The masternode list diff cases keep the fixture they were written with, a 100-block chain; the suite's own fixture
+// has only the genesis block
+BOOST_FIXTURE_TEST_CASE(local_read_failure_does_not_score_requester, TestChain100Setup)
 {
     LOCK(NetEventsInterface::g_msgproc_mutex);
     auto& connman = static_cast<ConnmanTestMsg&>(*m_node.connman);
@@ -577,7 +575,7 @@ BOOST_AUTO_TEST_CASE(local_read_failure_does_not_score_requester)
     peerman.FinalizeNode(peer);
 }
 
-BOOST_AUTO_TEST_CASE(getmnlistdiff_is_rate_limited_per_peer)
+BOOST_FIXTURE_TEST_CASE(getmnlistdiff_is_rate_limited_per_peer, TestChain100Setup)
 {
     LOCK(NetEventsInterface::g_msgproc_mutex);
     // A connman and a peer manager of the case's own: the fixture's connman is a plain CConnman, not a ConnmanTestMsg.

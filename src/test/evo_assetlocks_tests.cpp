@@ -12,7 +12,6 @@
 #include <evo/creditpool.h>
 #include <llmq/context.h>
 #include <evo/specialtx.h>
-#include <llmq/context.h>
 #include <policy/settings.h>
 #include <script/script.h>
 #include <script/signingprovider.h>

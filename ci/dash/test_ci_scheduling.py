@@ -222,7 +222,7 @@ class SchedulingTest(unittest.TestCase):
 
     def test_a_fork_push_tests_nothing_and_only_refreshes_the_image(self):
         everything = set(workflow_jobs(self.workflow)) - {'upstream-result'}
-        self.assertEqual({'changes', 'build-image', 'build-depends', 'checks', 'fuzz', 'build'}, everything)
+        self.assertEqual({'changes', 'build-image', 'build-depends', 'checks', 'fuzz', 'lint', 'build'}, everything)
         for event in ('push', 'pull_request'):
             with self.subTest(event=event, repository=UPSTREAM):
                 self.assertEqual(everything, running_jobs(self.workflow, event, UPSTREAM))
@@ -1153,6 +1153,32 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
                               ('Run every fuzz target once', 'ci/dash/fuzz_regression.sh run "$RUNNER_TEMP/fuzz-corpus"\n')):
             with self.subTest(step=step):
                 self.assertIn('        run: ' + command, step_text(fuzz, step))
+
+    def test_lint_runs_for_code_and_does_not_hold_the_required_check(self):
+        lint = job_text(self.workflow, 'lint')
+        self.assertIn('    needs: changes\n', lint)
+        self.assertIn("    if: needs.changes.outputs.code == 'true' && (" + NOT_A_FORK_PUSH + ")\n", lint)
+        # Informational for its first weeks, as the fuzz job is: a failure shows, and the required check does not
+        # wait for it.
+        self.assertNotIn('continue-on-error', lint)
+        required = re.search(r'^    needs: \[(.*)\]$', self.build, re.MULTILINE).group(1)
+        self.assertNotIn('lint', required)
+        self.assertNotIn("'lint'", self.gate)
+        self.assertIn('          fetch-depth: 0\n', step_text(lint, 'Checkout code'))
+        self.assertIn('        run: python3 -m pip install --user multiprocess==0.70.16\n',
+                      step_text(lint, 'Install the lint tools'))
+        run = step_text(lint, 'Run the lints')
+        # a pull request's own commits, from where it left its base; a push's, unless it has no earlier commit
+        self.assertIn('range="$(git merge-base "$PR_BASE" "$PR_HEAD")..$PR_HEAD"', run)
+        self.assertIn('range="$PUSH_BEFORE..$GITHUB_SHA"', run)
+        self.assertIn('ci/dash/lint.sh "$range"', run)
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        for workflow in sorted([*WORKFLOW.parent.glob('*.yml'), *WORKFLOW.parent.glob('*.yaml')]):
+            for line in workflow.read_text().splitlines():
+                if line.strip().startswith('uses:') or line.strip().startswith('- uses:'):
+                    with self.subTest(workflow=workflow.name, line=line.strip()):
+                        self.assertRegex(line, r'uses: [\w.-]+/[\w./-]+@[0-9a-f]{40}( #|$)')
 
     def run_install(self, *answers, real_timeout=False, **overrides):
         """Runs the fuzz job's installation step against the fake tools; the apt-get calls end as `answers` say."""

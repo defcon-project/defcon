@@ -13,6 +13,7 @@
 # argument here; make-os-icons.py documents what the PNGs have to be.
 #
 #   contrib/devtools/build-os-icons.sh [path/to/svgrender]
+export LC_ALL=C
 set -eu
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -23,7 +23,11 @@ CMD_GREP_WALLET_ARGS = r"git grep --function-context 'void WalletInit::AddWallet
 CMD_GREP_WALLET_HIDDEN_ARGS = r"git grep --function-context 'void DummyWalletInit::AddWalletOptions' -- {}".format(CMD_ROOT_DIR)
 CMD_GREP_DOCS = r"git grep --perl-regexp '{}' {}".format(REGEX_DOC, CMD_ROOT_DIR)
 # list unsupported, deprecated and duplicate args as they need no documentation
-SET_DOC_OPTIONAL = set(['-h', '-help', '-dbcrashratio', '-forcecompactdb', '-zapwallettxes'])
+SET_DOC_OPTIONAL = set(['-h', '-help', '-dbcrashratio', '-forcecompactdb', '-zapwallettxes',
+                        # hidden: registered with AddHiddenArgs or the hidden_args list, without help
+                        '-llmqinstantsenddip0024', '-printcrashinfo', '-statsenabled', '-statshostname', '-statsns',
+                        # not registered: this chain does not prune, and the code that reads it is left
+                        '-prune'])
 
 
 def lint_missing_argument_documentation():
