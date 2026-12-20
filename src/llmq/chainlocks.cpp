@@ -694,6 +694,24 @@ bool CChainLocksHandler::InternalHasConflictingChainLock(int nHeight, const uint
     return pAncestor->GetBlockHash() != blockHash;
 }
 
+bool CChainLocksHandler::CanBuildOn(const CBlockIndex& tip) const
+{
+    LOCK(cs);
+
+    if (!isEnabled || bestChainLock.IsNull()) {
+        return true;
+    }
+
+    // A new block can be neither the locked block nor one of its ancestors. Unlike HasConflictingChainLock this
+    // goes by the best lock even while its block is unknown: a lock that came before its block is the case here.
+    if (bestChainLock.getHeight() > tip.nHeight) {
+        return false;
+    }
+
+    const auto* pAncestor = tip.GetAncestor(bestChainLock.getHeight());
+    return pAncestor != nullptr && pAncestor->GetBlockHash() == bestChainLock.getBlockHash();
+}
+
 void CChainLocksHandler::Cleanup()
 {
     if (!m_mn_sync.IsBlockchainSynced()) {

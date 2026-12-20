@@ -356,6 +356,15 @@ bool CalcCbTxBestChainlock(const llmq::CChainLocksHandler& chainlock_handler, co
                            uint32_t& bestCLHeightDiff, CBLSSignature& bestCLSignature)
 {
     auto best_clsig = chainlock_handler.GetBestChainLock();
+    // Only a lock on the new block's own chain can go into its coinbase. One above pindexPrev, its block not
+    // connected yet, would make bestCLHeightDiff wrap; one on another branch does not verify against this chain.
+    // Without it the previous coinbase's lock goes in, or a null one where that is allowed.
+    if (!best_clsig.IsNull()) {
+        const CBlockIndex* pindexCL{best_clsig.getHeight() <= pindexPrev->nHeight ? pindexPrev->GetAncestor(best_clsig.getHeight()) : nullptr};
+        if (pindexCL == nullptr || pindexCL->GetBlockHash() != best_clsig.getBlockHash()) {
+            best_clsig = llmq::CChainLockSig{};
+        }
+    }
     if (best_clsig.getHeight() == pindexPrev->nHeight) {
         // Our best CL is the newest one possible
         bestCLHeightDiff = 0;

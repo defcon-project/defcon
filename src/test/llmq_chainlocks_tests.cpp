@@ -20,6 +20,7 @@
 #include <net.h>
 #include <net_processing.h>
 #include <node/blockstorage.h>
+#include <node/miner.h>
 #include <pow.h>
 #include <primitives/block.h>
 #include <protocol.h>
@@ -90,13 +91,24 @@ BOOST_FIXTURE_TEST_CASE(cbtx_uses_one_chainlock_snapshot, TestChain100Setup)
     index.nHeight = Params().GetConsensus().DIP0003Height;
     index.nFile = 999;
     index.nStatus = BLOCK_HAVE_DATA;
+    // The two blocks below it: a coinbase takes only a lock on its own chain, and both locks are on this one.
+    const uint256 parent_hash{TestChainLockHash(1)};
+    const uint256 grandparent_hash{TestChainLockHash(2)};
+    CBlockIndex grandparent;
+    grandparent.phashBlock = &grandparent_hash;
+    grandparent.nHeight = index.nHeight - 2;
+    CBlockIndex parent;
+    parent.phashBlock = &parent_hash;
+    parent.pprev = &grandparent;
+    parent.nHeight = index.nHeight - 1;
+    index.pprev = &parent;
 
     CBLSSecretKey key;
     key.MakeNewKey();
     const auto signature_a = key.Sign(uint256::ONE, false);
     const auto signature_b = key.Sign(TestChainLockHash(2), false);
-    const llmq::CChainLockSig best_a{index.nHeight - 2, previous_hash, signature_a};
-    const llmq::CChainLockSig best_b{index.nHeight - 1, previous_hash, signature_b};
+    const llmq::CChainLockSig best_a{index.nHeight - 2, grandparent_hash, signature_a};
+    const llmq::CChainLockSig best_b{index.nHeight - 1, parent_hash, signature_b};
     llmq::ChainLocksTestAccess::SetBest(handler, best_a, ::SerializeHash(best_a));
 
     // FIFO open pairs only once CalcCbTxBestChainlock has taken snapshot A and
@@ -811,6 +823,77 @@ BOOST_FIXTURE_TEST_CASE(announcements_on_a_header_refused_for_a_chainlock_are_no
     BOOST_CHECK_EQUAL(MisbehaviorScore(peerman, *fresh), 100);
 
     for (CNode* peer : peers) peerman.FinalizeNode(*peer);
+}
+
+// A new block is built only on the best ChainLock's own chain: not on a tip below that lock, its block known or
+// not, nor on a tip of another branch. With ChainLocks off or no lock yet, on any tip (after dash#8121).
+BOOST_FIXTURE_TEST_CASE(a_block_is_built_only_on_the_best_chainlock_chain, TestingSetup)
+{
+    auto& handler = *Assert(m_node.llmq_ctx)->clhandler;
+    // Heights 0-9 at [0, 9], with a fork of heights 5-7 off height 4 at [10, 12].
+    std::vector<CBlockIndex> indexes(13);
+    std::vector<uint256> hashes(indexes.size());
+    for (size_t i = 0; i < indexes.size(); ++i) {
+        hashes[i] = TestChainLockHash(static_cast<uint32_t>(i) + 1);
+        indexes[i].phashBlock = &hashes[i];
+        if (i > 0) indexes[i].pprev = &indexes[i == 10 ? 4 : i - 1];
+        indexes[i].nHeight = indexes[i].pprev ? indexes[i].pprev->nHeight + 1 : 0;
+        indexes[i].BuildSkip();
+    }
+    const CBlockIndex& tip = indexes[9];
+    const CBlockIndex& fork_tip = indexes[12];
+
+    llmq::ChainLocksTestAccess::SetEnabled(handler, true);
+    BOOST_CHECK(handler.CanBuildOn(tip));
+
+    llmq::ChainLocksTestAccess::LockAt(handler, &tip);
+    BOOST_CHECK(handler.CanBuildOn(tip));
+    BOOST_CHECK_MESSAGE(!handler.CanBuildOn(indexes[7]), "a block is built below the best ChainLock");
+    BOOST_CHECK(!handler.CanBuildOn(fork_tip));
+
+    llmq::ChainLocksTestAccess::LockAt(handler, &indexes[3]);
+    BOOST_CHECK(handler.CanBuildOn(tip));
+    BOOST_CHECK(handler.CanBuildOn(fork_tip));
+
+    llmq::ChainLocksTestAccess::LockAt(handler, &fork_tip);
+    BOOST_CHECK(handler.CanBuildOn(fork_tip));
+    BOOST_CHECK_MESSAGE(!handler.CanBuildOn(tip), "a block is built on a chain without the locked block");
+
+    // The locked block is not known yet, above the tip and at a height the tip's chain holds another block.
+    const auto above{TestChainLock(10, 1000)};
+    llmq::ChainLocksTestAccess::SetBest(handler, above, ::SerializeHash(above));
+    BOOST_CHECK_MESSAGE(!handler.CanBuildOn(tip), "a block is built below a ChainLock whose block is unknown");
+    const auto unknown{TestChainLock(6, 1000)};
+    llmq::ChainLocksTestAccess::SetBest(handler, unknown, ::SerializeHash(unknown));
+    BOOST_CHECK_MESSAGE(!handler.CanBuildOn(tip), "a block is built on a chain without the unknown locked block");
+
+    llmq::ChainLocksTestAccess::SetEnabled(handler, false);
+    BOOST_CHECK(handler.CanBuildOn(tip));
+}
+
+// Below the best ChainLock no template is built: generate gets an error that names the conflict, the minter gets
+// no template and so nothing to stake on, without an error, and looks again shortly.
+BOOST_FIXTURE_TEST_CASE(no_template_below_the_best_chainlock, TestChain100Setup)
+{
+    auto& handler = *Assert(m_node.llmq_ctx)->clhandler;
+    CChainState& chainstate = m_node.chainman->ActiveChainstate();
+    const int height{WITH_LOCK(cs_main, return chainstate.m_chain.Height())};
+    const CScript script{CScript() << OP_TRUE};
+    llmq::ChainLocksTestAccess::SetEnabled(handler, true);
+    const auto above{TestChainLock(height + 1, 1000)};
+    llmq::ChainLocksTestAccess::SetBest(handler, above, ::SerializeHash(above));
+
+    bool refused{false};
+    try {
+        BlockAssembler{chainstate, m_node, *m_node.mempool, Params()}.CreateNewBlock(script);
+    } catch (const std::runtime_error& e) {
+        refused = std::string{e.what()}.find("would conflict with") != std::string::npos;
+    }
+    BOOST_CHECK_MESSAGE(refused, "a block is built on a tip below the best ChainLock");
+
+    std::unique_ptr<CBlockTemplate> staked;
+    BOOST_CHECK_NO_THROW(staked = BlockAssembler(chainstate, m_node, *m_node.mempool, Params()).CreateNewBlock(script, /*fProofOfStake=*/true));
+    BOOST_CHECK_MESSAGE(staked == nullptr, "a block is staked on a tip below the best ChainLock");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

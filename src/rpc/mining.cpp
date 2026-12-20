@@ -802,6 +802,12 @@ static RPCHelpMan getblocktemplate()
         // TODO: Maybe recheck connections/IBD and (if something wrong) send an expires-immediately template to stop miners?
     }
 
+    // Checked here too, not only in CreateNewBlock: an unchanged tip and mempool serve the cached template below
+    // without building one, and a ChainLock may have come since it was built.
+    if (!EnsureLLMQContext(node).clhandler->CanBuildOn(*active_chain.Tip())) {
+        throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD, PACKAGE_NAME " is waiting for the ChainLocked block...");
+    }
+
     // Update block
     static CBlockIndex* pindexPrev;
     static int64_t nStart;

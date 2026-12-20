@@ -38,6 +38,9 @@ struct ChainLocksTestAccess {
         handler.bestChainLockBlockIndex = pindex;
     }
 
+    //! ChainLocks on or off, as the spork would turn them, without touching the best lock
+    static void SetEnabled(CChainLocksHandler& handler, bool enabled) { handler.isEnabled = enabled; }
+
     static size_t SeenCacheSize(const CChainLocksHandler& handler)
     {
         LOCK(handler.cs);
