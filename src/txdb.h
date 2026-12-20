@@ -118,6 +118,26 @@ public:
     bool ReadAddressIndex(const uint160& addressHash, const AddressType type,
                           std::vector<CAddressIndexEntry>& addressIndex,
                           const int32_t start = 0, const int32_t end = 0);
+    /**
+     * One page of an address's entries, in the index's order (height, position in the block, txid, index, spending)
+     * or backwards, read from the index as far as the page goes. The bounds are those of ReadAddressIndex: start
+     * counts only with an end above zero, and an end of zero is no end.
+     *
+     * @param[in]  after         The page starts beyond this key in the direction of the walk; the key need not exist,
+     *                           and its address is not read (the walk is on addressHash and type). An after beyond the
+     *                           bounds on the side the walk comes from starts the walk at the bound; one beyond them on
+     *                           the other side leaves the page empty.
+     * @param[in]  group_by_tx   limit counts transactions (the entries of one transaction are adjacent), and after
+     *                           names a transaction by its height and position (the rest of its key is not read):
+     *                           all its entries are passed over.
+     * @param[in]  limit         Entries, or transactions, in the page; at least one.
+     * @param[out] page          The page; cleared first.
+     * @param[out] more          Whether an entry, or a transaction, beyond the page is within the bounds.
+     */
+    bool ReadAddressIndexPage(const uint160& addressHash, const AddressType type, const int32_t start,
+                              const int32_t end, const std::optional<CAddressIndexKey>& after, const bool reverse,
+                              const bool group_by_tx, const size_t limit, std::vector<CAddressIndexEntry>& page,
+                              bool& more);
 
     bool WriteTimestampIndex(const CTimestampIndexKey& timestampIndex);
     bool EraseTimestampIndex(const CTimestampIndexKey& timestampIndex);

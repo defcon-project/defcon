@@ -223,9 +223,19 @@ void CDBIterator::SeekToFirst()
     piter->SeekToFirst();
     dbwrapper_private::HandleError(piter->status());
 }
+void CDBIterator::SeekToLast()
+{
+    piter->SeekToLast();
+    dbwrapper_private::HandleError(piter->status());
+}
 void CDBIterator::Next()
 {
     piter->Next();
+    dbwrapper_private::HandleError(piter->status());
+}
+void CDBIterator::Prev()
+{
+    piter->Prev();
     dbwrapper_private::HandleError(piter->status());
 }
 

@@ -12,7 +12,9 @@
 #include <sync.h>
 #include <threadsafety.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 class CBlockTreeDB;
@@ -28,6 +30,12 @@ extern RecursiveMutex cs_main;
 bool GetAddressIndex(CBlockTreeDB& block_tree_db, const uint160& addressHash, const AddressType type,
                      std::vector<CAddressIndexEntry>& addressIndex,
                      const int32_t start = 0, const int32_t end = 0)
+    EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+//! throws JSONRPCError if address index is unavailable; see CBlockTreeDB::ReadAddressIndexPage
+bool GetAddressIndexPage(CBlockTreeDB& block_tree_db, const uint160& addressHash, const AddressType type,
+                         const int32_t start, const int32_t end, const std::optional<CAddressIndexKey>& after,
+                         const bool reverse, const bool group_by_tx, const size_t limit,
+                         std::vector<CAddressIndexEntry>& page, bool& more)
     EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 //! throws JSONRPCError if address index is unavailable
 bool GetAddressUnspentIndex(CBlockTreeDB& block_tree_db, const uint160& addressHash, const AddressType type,

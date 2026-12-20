@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <set>
 
 #include <boost/test/unit_test.hpp>
@@ -872,6 +873,174 @@ BOOST_AUTO_TEST_CASE(rpc_getaddressbalance_over_an_index_written_by_hand)
     BOOST_CHECK_EQUAL(ask(apart)["balance"].get_int64(), 4);
 
     fAddressIndex = index_was_on;
+}
+
+BOOST_AUTO_TEST_CASE(rpc_address_index_pages_over_an_index_written_by_hand)
+{
+    CBlockTreeDB& db{*m_node.chainman->m_blockman.m_block_tree_db};
+    const AddressType pkh{AddressType::P2PK_OR_P2PKH};
+    const auto address = [](unsigned char n) { return uint160{std::vector<unsigned char>(20, n)}; };
+    const uint160 mine{address(0x22)};
+    const auto key = [](const uint160& of, int height, uint32_t pos, const std::string& tx, uint32_t index, bool spending,
+                        AddressType type = AddressType::P2PK_OR_P2PKH) {
+        return CAddressIndexKey{type, of, height, pos, uint256S(tx), index, spending};
+    };
+    std::vector<CAddressIndexEntry> entries;
+    CAmount amount{0};
+    const auto add = [&](const CAddressIndexKey& k) { ++amount; entries.emplace_back(k, k.m_tx_spent ? -amount : amount); };
+    // Neighbours in the index on both sides of the address, and the same bytes under the other type (after them all)
+    add(key(address(0x21), 5, 1, "a1", 0, false));
+    add(key(address(0x23), 1, 1, "a2", 0, false));
+    add(key(mine, 7, 1, "a3", 0, false, AddressType::P2SH));
+    // The address: in block 10 two transactions, the second with an input and an output of index 0 and outputs 1,
+    // 255 and 256 (an index is stored little-endian: its order is 0, 256, 1, 255); one transaction in block 11, two in
+    // block 12
+    add(key(mine, 10, 1, "b1", 0, false));
+    add(key(mine, 10, 2, "b2", 0, true));
+    add(key(mine, 10, 2, "b2", 0, false));
+    add(key(mine, 10, 2, "b2", 1, false));
+    add(key(mine, 10, 2, "b2", 255, false));
+    add(key(mine, 10, 2, "b2", 256, false));
+    add(key(mine, 11, 0, "c1", 0, false));
+    add(key(mine, 12, 3, "d1", 1, true));
+    add(key(mine, 12, 4, "d2", 0, false));
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return db.WriteAddressIndex(entries)));
+
+    const auto same_tx = [](const CAddressIndexKey& a, const CAddressIndexKey& b) {
+        return a.m_block_height == b.m_block_height && a.m_block_tx_pos == b.m_block_tx_pos;
+    };
+    const auto same = [](const std::vector<CAddressIndexEntry>& a, const std::vector<CAddressIndexEntry>& b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const auto& x, const auto& y) {
+            return x.first.m_address_type == y.first.m_address_type && x.first.m_address_bytes == y.first.m_address_bytes &&
+                   x.first.m_block_height == y.first.m_block_height && x.first.m_block_tx_pos == y.first.m_block_tx_pos &&
+                   x.first.m_tx_hash == y.first.m_tx_hash && x.first.m_tx_index == y.first.m_tx_index &&
+                   x.first.m_tx_spent == y.first.m_tx_spent && x.second == y.second;
+        });
+    };
+    const auto read_page = [&](int start, int end, const std::optional<CAddressIndexKey>& after, bool reverse, bool group,
+                               size_t limit, bool& more) {
+        std::vector<CAddressIndexEntry> page;
+        more = true;
+        BOOST_REQUIRE(WITH_LOCK(::cs_main, return db.ReadAddressIndexPage(mine, pkh, start, end, after, reverse, group, limit, page, more)));
+        return page;
+    };
+
+    std::vector<CAddressIndexEntry> all;
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return db.ReadAddressIndex(mine, pkh, all, 0, 0)));
+    BOOST_REQUIRE_EQUAL(all.size(), 9U);
+    // The second transaction's entries in the index's order
+    std::vector<std::pair<uint32_t, bool>> second;
+    for (const auto& [k, _] : all) {
+        if (k.m_block_height == 10 && k.m_block_tx_pos == 2) second.emplace_back(k.m_tx_index, k.m_tx_spent);
+    }
+    BOOST_CHECK(second == (std::vector<std::pair<uint32_t, bool>>{{0, false}, {0, true}, {256, false}, {1, false}, {255, false}}));
+
+    // Every range (start counts only with an end above zero, an end of zero is no end), both ways, entries and
+    // transactions, every limit: the pages joined are the entries in range, a full page before each next one
+    for (const auto& [start, end] : std::vector<std::pair<int, int>>{{0, 0}, {11, 12}, {0, 10}, {11, 0}, {10, 10}, {13, 20}}) {
+        std::vector<CAddressIndexEntry> in_range;
+        for (const auto& e : all) {
+            if (end > 0 && e.first.m_block_height > end) continue;
+            if (start > 0 && end > 0 && e.first.m_block_height < start) continue;
+            in_range.push_back(e);
+        }
+        for (const bool reverse : {false, true}) {
+            std::vector<CAddressIndexEntry> want{in_range};
+            if (reverse) std::reverse(want.begin(), want.end());
+            for (const bool group : {false, true}) {
+                for (size_t limit{1}; limit <= want.size() + 1; ++limit) {
+                    std::vector<CAddressIndexEntry> got;
+                    std::optional<CAddressIndexKey> after;
+                    bool more{true};
+                    for (int pages{0}; more && pages < 20; ++pages) {
+                        const std::vector<CAddressIndexEntry> page{read_page(start, end, after, reverse, group, limit, more)};
+                        size_t items{0};
+                        for (size_t i{0}; i < page.size(); ++i) {
+                            if (!group || i == 0 || !same_tx(page[i - 1].first, page[i].first)) ++items;
+                        }
+                        BOOST_CHECK_MESSAGE(items <= limit && (!more || items == limit),
+                                            strprintf("page size: start %d end %d reverse %d group %d limit %d", start, end, reverse, group, limit));
+                        got.insert(got.end(), page.begin(), page.end());
+                        BOOST_CHECK_MESSAGE(more == (got.size() < want.size()),
+                                            strprintf("more is whether items follow: start %d end %d reverse %d group %d limit %d", start, end, reverse, group, limit));
+                        if (more && !page.empty()) {
+                            const CAddressIndexKey& last{page.back().first};
+                            after = group ? CAddressIndexKey{pkh, mine, last.m_block_height, last.m_block_tx_pos, uint256{}, 0, false} : last;
+                        }
+                    }
+                    BOOST_CHECK_MESSAGE(same(got, want),
+                                        strprintf("pages differ: start %d end %d reverse %d group %d limit %d", start, end, reverse, group, limit));
+                }
+            }
+        }
+    }
+
+    // An after that is no entry: the page starts at the next entry in the direction of the walk
+    bool more{false};
+    const CAddressIndexKey between{key(mine, 10, 2, "b2", 2, false)};
+    std::vector<CAddressIndexEntry> page{read_page(0, 0, between, false, false, 1, more)};
+    BOOST_CHECK_MESSAGE(page.size() == 1 && page[0].first.m_tx_index == 255 && more, "an after between entries, forwards");
+    page = read_page(0, 0, between, true, false, 1, more);
+    BOOST_CHECK_MESSAGE(page.size() == 1 && page[0].first.m_tx_index == 1 && more, "an after between entries, backwards");
+    // A transaction named by the whole key of one of its entries: all its entries are passed over all the same
+    page = read_page(0, 0, key(mine, 10, 2, "b2", 1, false), true, true, 1, more);
+    BOOST_CHECK_MESSAGE(page.size() == 1 && page[0].first.m_block_tx_pos == 1 && !more, "a transaction named by an entry's key, backwards");
+    page = read_page(0, 0, key(mine, 10, 2, "b2", 1, false), false, true, 1, more);
+    BOOST_CHECK_MESSAGE(page.size() == 1 && page[0].first.m_block_height == 11 && more, "a transaction named by an entry's key, forwards");
+    // An after beyond the range in the direction the walk comes from: the walk starts at the bound
+    page = read_page(11, 12, key(mine, 10, 2, "b2", 0, false), false, false, 10, more);
+    BOOST_CHECK_MESSAGE(page.size() == 3 && page.front().first.m_block_height == 11 && !more, "an after below the range");
+    page = read_page(10, 11, key(mine, 12, 4, "d2", 0, false), true, false, 10, more);
+    BOOST_CHECK_MESSAGE(page.size() == 7 && page.front().first.m_block_height == 11 && !more, "an after above the range");
+    // ... and with the address's last entry as after, backwards from the end of the index's entries of the address
+    page = read_page(0, 0, all.back().first, true, true, 1, more);
+    BOOST_CHECK_MESSAGE(page.size() == 1 && page[0].first.m_block_tx_pos == 3 && more, "backwards from the last entry");
+    // The address in an after is not read: the walk is on the address asked for, whatever the after's address
+    for (const bool reverse : {false, true}) {
+        for (const bool group : {false, true}) {
+            const CAddressIndexKey at{key(mine, 11, 0, "c1", 0, false)};
+            const std::vector<CAddressIndexEntry> want{read_page(0, 0, at, reverse, group, 10, more)};
+            BOOST_REQUIRE_EQUAL(want.size(), reverse ? 6U : 2U);
+            for (const auto& [type, bytes] : {std::make_pair(pkh, address(0x21)), std::make_pair(AddressType::P2SH, mine)}) {
+                CAddressIndexKey elsewhere{at};
+                elsewhere.m_address_type = type;
+                elsewhere.m_address_bytes = bytes;
+                BOOST_CHECK_MESSAGE(same(read_page(0, 0, elsewhere, reverse, group, 10, more), want),
+                                    strprintf("an after of another address: type %d reverse %d group %d", static_cast<int>(type), reverse, group));
+            }
+        }
+    }
+    // The page is cleared first: what the vector held does not count
+    {
+        std::vector<CAddressIndexEntry> held{all.front()};
+        bool more_items{false};
+        BOOST_REQUIRE(WITH_LOCK(::cs_main, return db.ReadAddressIndexPage(mine, pkh, 0, 0, std::nullopt, false, true, 1, held, more_items)));
+        BOOST_CHECK_MESSAGE(held.size() == 1 && held[0].first.m_block_tx_pos == 1 && more_items, "a page read into a vector that held an entry");
+    }
+
+    // The same bytes under both types with nothing between them, the second type's keys the last of the database:
+    // each type's walk stops at the other one, both ways, and backwards from the end of the database the walk starts
+    // at its last key
+    {
+        CBlockTreeDB bare{1 << 20, /*fMemory=*/true, /*fWipe=*/true};
+        const AddressType sh{AddressType::P2SH};
+        const std::vector<CAddressIndexEntry> two_types{{key(mine, 10, 1, "e1", 0, false), 1}, {key(mine, 11, 1, "e2", 0, false), 2},
+                                                        {key(mine, 5, 1, "e3", 0, false, sh), 3}, {key(mine, 6, 1, "e4", 0, false, sh), 4}};
+        BOOST_REQUIRE(WITH_LOCK(::cs_main, return bare.WriteAddressIndex(two_types)));
+        for (const auto& [type, first, last] : {std::make_tuple(pkh, 10, 11), std::make_tuple(sh, 5, 6)}) {
+            for (const bool reverse : {false, true}) {
+                std::vector<CAddressIndexEntry> got;
+                bool more_items{true};
+                BOOST_REQUIRE(WITH_LOCK(::cs_main, return bare.ReadAddressIndexPage(mine, type, 0, 0, std::nullopt, reverse, false, 10, got, more_items)));
+                const bool right{got.size() == 2 && !more_items &&
+                                 got.front().first.m_block_height == (reverse ? last : first) &&
+                                 got.back().first.m_block_height == (reverse ? first : last) &&
+                                 got.front().first.m_address_type == type && got.back().first.m_address_type == type};
+                BOOST_CHECK_MESSAGE(right, strprintf("one type beside the other with the same bytes: type %d reverse %d, %u entries",
+                                                     static_cast<int>(type), reverse, got.size()));
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

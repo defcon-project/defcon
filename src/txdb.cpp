@@ -15,6 +15,8 @@
 #include <util/translation.h>
 #include <util/vector.h>
 
+#include <cassert>
+#include <limits>
 #include <stdint.h>
 
 static constexpr uint8_t DB_COIN{'C'};
@@ -441,6 +443,104 @@ bool CBlockTreeDB::ReadAddressIndex(const uint160& addressHash, const AddressTyp
             }
         } else {
             break;
+        }
+    }
+
+    return true;
+}
+
+bool CBlockTreeDB::ReadAddressIndexPage(const uint160& addressHash, const AddressType type, const int32_t start,
+                                        const int32_t end, const std::optional<CAddressIndexKey>& after,
+                                        const bool reverse, const bool group_by_tx, const size_t limit,
+                                        std::vector<CAddressIndexEntry>& page, bool& more)
+{
+    assert(limit > 0);
+    page.clear();
+    more = false;
+    const bool lower_bound{start > 0 && end > 0};
+    const bool upper_bound{end > 0};
+    const auto same_tx = [](const CAddressIndexKey& a, const CAddressIndexKey& b) {
+        return a.m_block_height == b.m_block_height && a.m_block_tx_pos == b.m_block_tx_pos;
+    };
+    const auto same_entry = [&](const CAddressIndexKey& a, const CAddressIndexKey& b) {
+        return same_tx(a, b) && a.m_tx_hash == b.m_tx_hash && a.m_tx_index == b.m_tx_index && a.m_tx_spent == b.m_tx_spent;
+    };
+
+    // after names a place among this address's keys: the walk starts from it with this address, whatever the address
+    // in the key given. With group_by_tx after names a transaction: the walk starts from its key with the lowest txid,
+    // index and kind, at or below each of its entries, whatever the rest of the key given.
+    std::optional<CAddressIndexKey> from{after};
+    if (from) {
+        from->m_address_type = type;
+        from->m_address_bytes = addressHash;
+    }
+    if (from && group_by_tx) {
+        from->m_tx_hash.SetNull();
+        from->m_tx_index = 0;
+        from->m_tx_spent = false;
+    }
+
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    // Where the walk starts. A key beyond the bounds in the direction the walk comes from is not where it starts:
+    // the bound is.
+    bool pass_after{false};
+    if (!reverse) {
+        if (after && !(lower_bound && after->m_block_height < start)) {
+            pcursor->Seek(std::make_pair(DB_ADDRESSINDEX, *from));
+            pass_after = true;
+        } else if (lower_bound) {
+            pcursor->Seek(std::make_pair(DB_ADDRESSINDEX, CAddressIndexIteratorHeightKey(type, addressHash, start)));
+        } else {
+            pcursor->Seek(std::make_pair(DB_ADDRESSINDEX, CAddressIndexIteratorKey(type, addressHash)));
+        }
+    } else {
+        // Backwards the walk starts at the last key below the first one beyond it: after itself (with group_by_tx
+        // its transaction's lowest key, so all of the transaction's entries are beyond), or the first key above the
+        // bound. No block is as high as the largest height.
+        if (after && !(upper_bound && after->m_block_height > end)) {
+            pcursor->Seek(std::make_pair(DB_ADDRESSINDEX, *from));
+        } else {
+            const int32_t above{upper_bound && end < std::numeric_limits<int32_t>::max() ? end + 1 : std::numeric_limits<int32_t>::max()};
+            pcursor->Seek(std::make_pair(DB_ADDRESSINDEX, CAddressIndexIteratorHeightKey(type, addressHash, above)));
+        }
+        if (pcursor->Valid()) {
+            pcursor->Prev();
+        } else {
+            pcursor->SeekToLast();
+        }
+    }
+
+    size_t counted{0};
+    while (pcursor->Valid()) {
+        std::pair<uint8_t, CAddressIndexKey> key;
+        if (!pcursor->GetKey(key) || key.first != DB_ADDRESSINDEX || key.second.m_address_type != type ||
+            key.second.m_address_bytes != addressHash) {
+            break;
+        }
+        const CAddressIndexKey& entry{key.second};
+        if (reverse ? (lower_bound && entry.m_block_height < start) : (upper_bound && entry.m_block_height > end)) {
+            break;
+        }
+        if (pass_after && (group_by_tx ? same_tx(entry, *after) : same_entry(entry, *after))) {
+            pcursor->Next();
+            continue;
+        }
+        pass_after = false;
+        const bool next_one{!group_by_tx || page.empty() || !same_tx(page.back().first, entry)};
+        if (next_one && counted == limit) {
+            more = true;
+            break;
+        }
+        CAmount nValue;
+        if (!pcursor->GetValue(nValue)) {
+            return error("failed to get address index value");
+        }
+        page.emplace_back(entry, nValue);
+        if (next_one) ++counted;
+        if (reverse) {
+            pcursor->Prev();
+        } else {
+            pcursor->Next();
         }
     }
 
