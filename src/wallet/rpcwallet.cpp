@@ -29,6 +29,7 @@
 #include <util/vector.h>
 #include <wallet/coincontrol.h>
 #include <wallet/context.h>
+#include <wallet/hdchain.h>
 #include <wallet/load.h>
 #include <wallet/rpcwallet.h>
 #include <wallet/scriptpubkeyman.h>
@@ -3351,6 +3352,10 @@ static RPCHelpMan upgradetohd()
     secureMnemonicPassphrase.reserve(256);
     if (!request.params[1].isNull()) {
         secureMnemonicPassphrase = request.params[1].get_str().c_str();
+    }
+    // before the wallet is encrypted or its version written
+    if (const auto mnemonic_error{CHDChain::NewMnemonicError(secureMnemonic, secureMnemonicPassphrase.size())}) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, *mnemonic_error);
     }
 
     // TODO: breaking changes kept for v21!

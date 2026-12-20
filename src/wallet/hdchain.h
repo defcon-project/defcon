@@ -7,6 +7,10 @@
 #include <script/keyorigin.h>
 #include <sync.h>
 
+#include <cstddef>
+#include <optional>
+#include <string>
+
 /* hd account data model */
 class CHDAccount
 {
@@ -97,6 +101,14 @@ public:
 
     void SetCrypted(bool fCryptedIn);
     bool IsCrypted() const;
+
+    //! The error for a new chain's mnemonic passphrase of this many bytes if seed derivation would ignore part of it
+    //! (more than CMnemonic::MAX_PASSPHRASE_BYTES, unless -allow-deprecated-long-mnemonics), std::nullopt if none
+    static std::optional<std::string> MnemonicPassphraseLengthError(size_t passphrase_bytes);
+    //! The error SetMnemonic would refuse a new chain's mnemonic and passphrase with (the passphrase's length, or a
+    //! mnemonic that is not valid BIP39), std::nullopt if none: for a caller to check before it writes anything.
+    //! An empty mnemonic asks for a new one.
+    static std::optional<std::string> NewMnemonicError(const SecureString& mnemonic, size_t passphrase_bytes);
 
     bool SetMnemonic(const SecureVector& vchMnemonic, const SecureVector& vchMnemonicPassphrase, bool fUpdateID);
     bool SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, bool fUpdateID);

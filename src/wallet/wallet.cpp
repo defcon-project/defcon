@@ -40,9 +40,11 @@
 #ifdef USE_BDB
 #include <wallet/bdb.h>
 #endif
+#include <wallet/bip39.h>
 #include <wallet/coincontrol.h>
 #include <wallet/coinselection.h>
 #include <wallet/fees.h>
+#include <wallet/hdchain.h>
 #include <warnings.h>
 
 #include <coinjoin/coinjoin.h>
@@ -54,6 +56,7 @@
 
 #include <algorithm>
 #include <assert.h>
+#include <cstring>
 #include <string_view>
 
 using interfaces::FoundBlock;
@@ -294,6 +297,20 @@ std::shared_ptr<CWallet> CreateWallet(interfaces::Chain& chain, interfaces::Coin
         wallet_creation_flags |= WALLET_FLAG_BLANK_WALLET;
     }
 
+    // A legacy HD wallet made here without a passphrase gets its new HD chain (CWallet::Create) from the arguments read
+    // and checked here, before the database is made: a refused one leaves no file behind. One made with a passphrase is
+    // made blank, and gets a new chain after its encryption, from none of them.
+    std::optional<NewHDChainArgs> hd_args;
+    if (!(wallet_creation_flags & (WALLET_FLAG_DISABLE_PRIVATE_KEYS | WALLET_FLAG_BLANK_WALLET | WALLET_FLAG_DESCRIPTORS)) &&
+        gArgs.GetBoolArg("-usehd", DEFAULT_USE_HD_WALLET)) {
+        hd_args = NewHDChainArgs::Read(gArgs);
+        if (const auto hd_error{hd_args->Error()}) {
+            error = Untranslated(*hd_error);
+            status = DatabaseStatus::FAILED_CREATE;
+            return nullptr;
+        }
+    }
+
     // Wallet::Verify will check if we're trying to create a wallet with a duplicate name.
     std::unique_ptr<WalletDatabase> database = MakeWalletDatabase(name, options, status, error);
     if (!database) {
@@ -311,7 +328,7 @@ std::shared_ptr<CWallet> CreateWallet(interfaces::Chain& chain, interfaces::Coin
 
     // Make the wallet
     chain.initMessage(_("Loading wallet…").translated);
-    std::shared_ptr<CWallet> wallet = CWallet::Create(&chain, &coinjoin_loader, name, std::move(database), wallet_creation_flags, error, warnings);
+    std::shared_ptr<CWallet> wallet = CWallet::Create(&chain, &coinjoin_loader, name, std::move(database), wallet_creation_flags, error, warnings, hd_args);
     if (!wallet) {
         error = Untranslated("Wallet creation failed.") + Untranslated(" ") + error;
         status = DatabaseStatus::FAILED_CREATE;
@@ -5461,7 +5478,42 @@ std::unique_ptr<WalletDatabase> MakeWalletDatabase(const std::string& name, cons
     return MakeDatabase(wallet_path, options, status, error_string);
 }
 
-std::shared_ptr<CWallet> CWallet::Create(interfaces::Chain* chain, interfaces::CoinJoin::Loader* coinjoin_loader, const std::string& name, std::unique_ptr<WalletDatabase> database, uint64_t wallet_creation_flags, bilingual_str& error, std::vector<bilingual_str>& warnings)
+//! Held over the reads of a new chain's arguments and over their removal after one is made
+static Mutex g_new_hd_chain_args_mutex;
+//! The longest mnemonic passphrase a chain takes; no valid mnemonic is that long either (24 words of at most 8 letters,
+//! a space between two: 215 bytes)
+static constexpr size_t MAX_NEW_HD_CHAIN_ARG_BYTES{CMnemonic::MAX_DEPRECATED_PASSPHRASE_BYTES};
+
+NewHDChainArgs NewHDChainArgs::Read(const ArgsManager& args)
+{
+    LOCK(g_new_hd_chain_args_mutex);
+    NewHDChainArgs ret;
+    if (args.IsArgSet("-hdseed")) ret.hd_seed = args.GetArg("-hdseed", "");
+    // a seed makes the chain: the mnemonic and its passphrase are not read
+    if (ret.hd_seed) return ret;
+    // what the wallet has used: up to the first NUL
+    const auto read = [&args](const std::string& name, SecureString& value, size_t& bytes) {
+        const std::string text{args.GetArg(name, "")};
+        bytes = std::strlen(text.c_str());
+        if (bytes <= MAX_NEW_HD_CHAIN_ARG_BYTES) value.assign(text.c_str(), bytes);
+    };
+    read("-mnemonic", ret.mnemonic, ret.mnemonic_bytes);
+    read("-mnemonicpassphrase", ret.mnemonic_passphrase, ret.mnemonic_passphrase_bytes);
+    return ret;
+}
+
+std::optional<std::string> NewHDChainArgs::Error() const
+{
+    if (hd_seed && !IsHex(*hd_seed)) return "Incorrect seed, it should be a hex string";
+    // a seed makes the chain: the mnemonic and its passphrase are not read
+    if (hd_seed) return std::nullopt;
+    if (auto length_error{CHDChain::MnemonicPassphraseLengthError(mnemonic_passphrase_bytes)}) return length_error;
+    // not kept (Read), and not valid
+    if (mnemonic_bytes > MAX_NEW_HD_CHAIN_ARG_BYTES) return "Invalid mnemonic";
+    return CHDChain::NewMnemonicError(mnemonic, mnemonic_passphrase_bytes);
+}
+
+std::shared_ptr<CWallet> CWallet::Create(interfaces::Chain* chain, interfaces::CoinJoin::Loader* coinjoin_loader, const std::string& name, std::unique_ptr<WalletDatabase> database, uint64_t wallet_creation_flags, bilingual_str& error, std::vector<bilingual_str>& warnings, const std::optional<NewHDChainArgs>& hd_args)
 {
     const std::string& walletFile = database->Filename();
 
@@ -5519,15 +5571,24 @@ std::shared_ptr<CWallet> CWallet::Create(interfaces::Chain* chain, interfaces::C
         if (!(wallet_creation_flags & (WALLET_FLAG_DISABLE_PRIVATE_KEYS | WALLET_FLAG_BLANK_WALLET))) {
             // Create new HD chain
             if (gArgs.GetBoolArg("-usehd", DEFAULT_USE_HD_WALLET) && !walletInstance->IsHDEnabled()) {
-                std::string strSeed = gArgs.GetArg("-hdseed", "not hex");
+                const NewHDChainArgs new_chain{hd_args ? *hd_args : NewHDChainArgs::Read(gArgs)};
+                // Only a legacy wallet makes its chain from them: a descriptor wallet leaves the mnemonic and its
+                // passphrase unused, as it always did, and is not refused for them here (for a seed that is not hex it
+                // still is, below, as before).
+                if (!hd_args && !walletInstance->IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS)) {
+                    if (const auto hd_error{new_chain.Error()}) {
+                        error = Untranslated(*hd_error);
+                        return nullptr;
+                    }
+                }
 
                 // ensure this wallet.dat can only be opened by clients supporting HD
                 walletInstance->WalletLogPrintf("Upgrading wallet to HD\n");
                 walletInstance->SetMinVersion(FEATURE_HD);
 
-                if (gArgs.IsArgSet("-hdseed") && IsHex(strSeed)) {
+                if (new_chain.hd_seed && IsHex(*new_chain.hd_seed)) {
                     CHDChain newHdChain;
-                    std::vector<unsigned char> vchSeed = ParseHex(strSeed);
+                    std::vector<unsigned char> vchSeed = ParseHex(*new_chain.hd_seed);
                     if (!newHdChain.SetSeed(SecureVector(vchSeed.begin(), vchSeed.end()), true)) {
                         error = strprintf(_("%s failed"), "SetSeed");
                         return nullptr;
@@ -5542,22 +5603,23 @@ std::shared_ptr<CWallet> CWallet::Create(interfaces::Chain* chain, interfaces::C
                     // add default account
                     newHdChain.AddAccount();
                 } else {
-                    if (gArgs.IsArgSet("-hdseed") && !IsHex(strSeed)) {
+                    if (new_chain.hd_seed) {
                         error = strprintf(_("%s -- Incorrect seed, it should be a hex string"), __func__);
                         return nullptr;
                     }
-                    SecureString secureMnemonic = gArgs.GetArg("-mnemonic", "").c_str();
-                    SecureString secureMnemonicPassphrase = gArgs.GetArg("-mnemonicpassphrase", "").c_str();
                     LOCK(walletInstance->cs_wallet);
                     if (auto spk_man = walletInstance->GetLegacyScriptPubKeyMan()) {
-                        spk_man->GenerateNewHDChain(secureMnemonic, secureMnemonicPassphrase);
+                        spk_man->GenerateNewHDChain(new_chain.mnemonic, new_chain.mnemonic_passphrase);
                     }
                 }
 
-                // clean up
-                gArgs.ForceRemoveArg("hdseed");
-                gArgs.ForceRemoveArg("mnemonic");
-                gArgs.ForceRemoveArg("mnemonicpassphrase");
+                // clean up, not between the reads of NewHDChainArgs::Read
+                {
+                    LOCK(g_new_hd_chain_args_mutex);
+                    gArgs.ForceRemoveArg("hdseed");
+                    gArgs.ForceRemoveArg("mnemonic");
+                    gArgs.ForceRemoveArg("mnemonicpassphrase");
+                }
             } // Otherwise, do not create a new HD chain
 
             LOCK(walletInstance->cs_wallet);

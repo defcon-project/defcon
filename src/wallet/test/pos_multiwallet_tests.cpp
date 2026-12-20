@@ -16,6 +16,7 @@
 #include <util/system.h>
 #include <util/time.h>
 #include <util/translation.h>
+#include <wallet/hdchain.h>
 #include <wallet/test/wallet_test_fixture.h>
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
@@ -587,6 +588,59 @@ BOOST_AUTO_TEST_CASE(the_hd_upgrade_keeps_the_unlock_mode)
         BOOST_CHECK(wallet.UpgradeToHD("", "", passphrase, error));
         BOOST_CHECK_EQUAL(mode(), start);
         BOOST_CHECK(wallet.IsHDEnabled());
+    }
+}
+
+// A new HD chain's arguments: beside a seed the mnemonic and its passphrase are not read, and without one, a mnemonic or a
+// passphrase longer than any chain takes is refused, not kept in secure memory, whose largest allocation (256 KiB) it
+// could exceed. A seed that is not hex is refused by the check that a legacy wallet created without a passphrase gets
+// before its database is made.
+BOOST_AUTO_TEST_CASE(a_new_hd_chains_arguments_are_read_in_sizes_secure_memory_takes)
+{
+    const auto read = [](const ArgsManager& args, NewHDChainArgs& ret) {
+        try {
+            ret = NewHDChainArgs::Read(args);
+            return true;
+        } catch (const std::exception&) {
+            return false;
+        }
+    };
+    const std::string seed{"000102030405060708090a0b0c0d0e0f"};
+    // over secure memory's largest allocation
+    const std::string huge(256 * 1024 + 1, 'a');
+    NewHDChainArgs ret;
+    {
+        ArgsManager args;
+        args.ForceSetArg("-hdseed", seed);
+        args.ForceSetArg("-mnemonic", "abandon");
+        args.ForceSetArg("-mnemonicpassphrase", "a passphrase");
+        BOOST_REQUIRE(read(args, ret));
+        BOOST_CHECK(ret.hd_seed == seed);
+        BOOST_CHECK_MESSAGE(ret.mnemonic.empty() && ret.mnemonic_passphrase.empty(),
+                            "beside a seed, the mnemonic and its passphrase are read");
+        BOOST_CHECK(!ret.Error());
+        args.ForceSetArg("-mnemonicpassphrase", huge);
+        BOOST_CHECK_MESSAGE(read(args, ret), "beside a seed, a passphrase over secure memory's largest allocation throws");
+        BOOST_CHECK(!ret.Error());
+        args.ForceSetArg("-hdseed", "not hex");
+        BOOST_REQUIRE(read(args, ret));
+        BOOST_CHECK_EQUAL(ret.Error().value_or("none"), "Incorrect seed, it should be a hex string");
+    }
+    {
+        ArgsManager args;
+        args.ForceSetArg("-mnemonicpassphrase", huge);
+        BOOST_CHECK_MESSAGE(read(args, ret), "a passphrase over secure memory's largest allocation throws");
+        BOOST_CHECK(ret.mnemonic_passphrase.empty());
+        BOOST_CHECK_EQUAL(ret.Error().value_or("none").rfind("Mnemonic passphrase is too long", 0), 0U);
+        // the longest a chain takes (with -allow-deprecated-long-mnemonics) is kept as it is, up to the first NUL
+        args.ForceSetArg("-mnemonicpassphrase", std::string(256, 'b') + '\0' + "c");
+        BOOST_REQUIRE(read(args, ret));
+        BOOST_CHECK(ret.mnemonic_passphrase == SecureString(256, 'b'));
+        args.ForceSetArg("-mnemonicpassphrase", "");
+        args.ForceSetArg("-mnemonic", huge);
+        BOOST_CHECK_MESSAGE(read(args, ret), "a mnemonic over secure memory's largest allocation throws");
+        BOOST_CHECK(ret.mnemonic.empty());
+        BOOST_CHECK_EQUAL(ret.Error().value_or("none"), "Invalid mnemonic");
     }
 }
 
