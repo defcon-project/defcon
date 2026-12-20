@@ -77,9 +77,6 @@ BOOST_AUTO_TEST_CASE(simplifiedmns_merkleroots)
 
     BOOST_CHECK(expectedMerkleRoot == calculatedMerkleRoot);
 }
-BOOST_AUTO_TEST_SUITE_END()
-
-BOOST_FIXTURE_TEST_SUITE(evo_listdiff_serialization_tests, BasicTestingSetup)
 
 BOOST_AUTO_TEST_CASE(reused_listdiff_replaces_all_containers)
 {

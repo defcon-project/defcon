@@ -182,8 +182,6 @@ BOOST_AUTO_TEST_CASE(dispatcher_keeps_dip3_gate_before_mnhf)
     }
 }
 
-BOOST_AUTO_TEST_SUITE_END()
-
 struct MNHFDip3ActiveV20InactiveSetup : public TestChainSetup {
     MNHFDip3ActiveV20InactiveSetup() :
         TestChainSetup(430)
@@ -193,9 +191,7 @@ struct MNHFDip3ActiveV20InactiveSetup : public TestChainSetup {
     }
 };
 
-BOOST_FIXTURE_TEST_SUITE(evo_mnhf_dispatcher_tests, MNHFDip3ActiveV20InactiveSetup)
-
-BOOST_AUTO_TEST_CASE(dispatcher_rejects_out_of_range_bits_after_dip3_before_v20)
+BOOST_FIXTURE_TEST_CASE(dispatcher_rejects_out_of_range_bits_after_dip3_before_v20, MNHFDip3ActiveV20InactiveSetup)
 {
     auto& chainman = Assert(m_node.chainman);
     auto& special_tx = *Assert(m_node.chain_helper)->special_tx;

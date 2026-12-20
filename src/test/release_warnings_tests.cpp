@@ -76,7 +76,11 @@ struct ReleaseWarningsSetup : public BasicTestingSetup {
     std::string Update(const CReleaseSignals::Status& status) { return Update(warnings, status); }
 };
 
-const std::string MANDATORY{"Warning: Version 23.4.0 is mandatory from block 50000 (blocks left: %d), and this node runs 23.3.1. Update it before that block."};
+// a literal format, which the format-string lint can count against the argument
+std::string MandatoryWarning(int blocks_left)
+{
+    return strprintf("Warning: Version 23.4.0 is mandatory from block 50000 (blocks left: %d), and this node runs 23.3.1. Update it before that block.", blocks_left);
+}
 const std::string OVERDUE{"Warning: Version 23.4.0 has been mandatory since block 50000, and this node runs 23.3.1. It may no longer follow the network: update it."};
 const std::string WITHDRAWN{"Warning: Version 23.3.1, which this node runs, has been withdrawn. Install another version."};
 } // namespace
@@ -89,17 +93,17 @@ BOOST_AUTO_TEST_CASE(a_mandatory_release_is_counted_down)
     const std::string before{Update(status)};
     BOOST_CHECK_EQUAL(changes, 0);
     status.state.mandatory = Mandatory({23, 4, 0}, 50000);
-    BOOST_CHECK_EQUAL(Update(status), strprintf(MANDATORY, 1000));
+    BOOST_CHECK_EQUAL(Update(status), MandatoryWarning(1000));
     BOOST_CHECK_EQUAL(changes, 1);
-    BOOST_CHECK_EQUAL(Update(status), strprintf(MANDATORY, 1000));
+    BOOST_CHECK_EQUAL(Update(status), MandatoryWarning(1000));
     BOOST_CHECK_EQUAL(changes, 1);
-    BOOST_CHECK(alerts == std::vector<std::string>{strprintf(MANDATORY, 1000)});
+    BOOST_CHECK(alerts == std::vector<std::string>{MandatoryWarning(1000)});
     for (int height = 49001; height <= 50100; ++height) {
         status.height = height;
-        BOOST_REQUIRE_EQUAL(Update(status), height < 50000 ? strprintf(MANDATORY, 50000 - height) : OVERDUE);
+        BOOST_REQUIRE_EQUAL(Update(status), height < 50000 ? MandatoryWarning(50000 - height) : OVERDUE);
         BOOST_REQUIRE_EQUAL(alerts.size(), height < 49424 ? 1U : 2U);
     }
-    BOOST_CHECK_EQUAL(alerts.back(), strprintf(MANDATORY, 576));
+    BOOST_CHECK_EQUAL(alerts.back(), MandatoryWarning(576));
     BOOST_CHECK_EQUAL(changes, 1001); // the last one at the block from which it is mandatory
     // The same release in a later signal is something new to tell.
     status.state.mandatory = Mandatory({23, 4, 0}, 50000, /*sequence=*/6);
@@ -119,7 +123,7 @@ BOOST_AUTO_TEST_CASE(a_signal_that_comes_late_alerts_once)
     Update(status);
     status.height = 50001;
     Update(status);
-    BOOST_CHECK(alerts == std::vector<std::string>{strprintf(MANDATORY, 100)});
+    BOOST_CHECK(alerts == std::vector<std::string>{MandatoryWarning(100)});
 }
 
 BOOST_AUTO_TEST_CASE(only_what_concerns_the_running_version_is_warned_of)
@@ -145,8 +149,8 @@ BOOST_AUTO_TEST_CASE(both_warnings_stand_together_and_below_the_others)
     status.state.withdrawn = {Withdrawn({23, 3, 1})};
     BOOST_CHECK_EQUAL(Update(status), WITHDRAWN);
     status.state.mandatory = Mandatory({23, 4, 0}, 50000);
-    BOOST_CHECK_EQUAL(Update(status), WITHDRAWN + " " + strprintf(MANDATORY, 49900));
-    BOOST_CHECK(alerts == (std::vector<std::string>{WITHDRAWN, strprintf(MANDATORY, 49900)}));
+    BOOST_CHECK_EQUAL(Update(status), WITHDRAWN + " " + MandatoryWarning(49900));
+    BOOST_CHECK(alerts == (std::vector<std::string>{WITHDRAWN, MandatoryWarning(49900)}));
 
     // The concise form keeps one warning, and every other one comes before this.
     SetMiscWarning(Untranslated("the clock is wrong"));
@@ -182,7 +186,7 @@ BOOST_AUTO_TEST_CASE(an_alert_that_fails_leaves_the_warning)
     status.state.mandatory = Mandatory({23, 4, 0}, 50000);
     {
         ASSERT_DEBUG_LOG("Release signals: the alert could not be given");
-        BOOST_CHECK_NO_THROW(BOOST_CHECK_EQUAL(Update(failing, status), strprintf(MANDATORY, 1000)));
+        BOOST_CHECK_NO_THROW(BOOST_CHECK_EQUAL(Update(failing, status), MandatoryWarning(1000)));
     }
     BOOST_CHECK_EQUAL(changes, 1);
     status.height = 49001;
@@ -225,8 +229,8 @@ BOOST_AUTO_TEST_CASE(a_status_of_another_tip_than_the_active_one_changes_nothing
     BOOST_CHECK_EQUAL(changes, 0);
     BOOST_CHECK(Shown().find("23.4.0") == std::string::npos);
     // At the tip, the warning and the alert of the first stage come: the status before took neither.
-    BOOST_CHECK_EQUAL(Update(old), strprintf(MANDATORY, 1000));
-    BOOST_CHECK(alerts == std::vector<std::string>{strprintf(MANDATORY, 1000)});
+    BOOST_CHECK_EQUAL(Update(old), MandatoryWarning(1000));
+    BOOST_CHECK(alerts == std::vector<std::string>{MandatoryWarning(1000)});
     // Shown at that tip only: not before the notifications reach the active tip, and not without a tip.
     for (const CBlockIndex* other : {now.tip, static_cast<const CBlockIndex*>(nullptr)}) {
         BOOST_CHECK(GetWarnings(/*verbose=*/true, other).original.find("23.4.0") == std::string::npos);
@@ -235,9 +239,9 @@ BOOST_AUTO_TEST_CASE(a_status_of_another_tip_than_the_active_one_changes_nothing
     auto later{At(49430)};
     later.state = old.state;
     BOOST_CHECK(!warnings.Update(later));
-    BOOST_CHECK_EQUAL(Shown(), strprintf(MANDATORY, 1000));
+    BOOST_CHECK_EQUAL(Shown(), MandatoryWarning(1000));
     BOOST_CHECK_EQUAL(alerts.size(), 1U);
-    BOOST_CHECK_EQUAL(Update(later), strprintf(MANDATORY, 570));
+    BOOST_CHECK_EQUAL(Update(later), MandatoryWarning(570));
     BOOST_CHECK_EQUAL(alerts.size(), 2U);
 }
 

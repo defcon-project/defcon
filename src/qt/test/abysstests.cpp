@@ -45,8 +45,6 @@
 #include <qt/qrdialog.h>
 #include <qt/qvalidatedlineedit.h>
 #include <qt/qvaluecombobox.h>
-#include <qt/transactionfilterproxy.h>
-#include <qt/transactionrecord.h>
 #include <qt/transactionview.h>
 #include <qt/masternodelist.h>
 #include <qt/multisigpage.h>

@@ -505,6 +505,19 @@ NON_SCRIPTS = [
     "test_runner.py",
 ]
 
+# Tests this runner does not start: each is run alone, as the script itself. Its docstring or its comments say why.
+ALONE_SCRIPTS = [
+    # they raise the framework's node ceiling (TEST_RUNNER_MAX_NODES) for their 65 or more daemons, and a parallel job
+    # with another ceiling gets another port stride and can collide with them
+    'feature_dsl_enforcement_scale.py',
+    'feature_llmq_q60_dkg.py',
+    'feature_llmq_q60_switchover.py',
+    'feature_v23_joint_activation_llmq.py',
+    'feature_v23_joint_activation_pos_mn.py',  # also: one run takes hours
+    # about eleven minutes, most of it the minter's real-time sleeps between staked blocks
+    'feature_v23_joint_activation_pos.py',
+]
+
 def main():
     # Parse arguments and pass through unrecognised args
     parser = argparse.ArgumentParser(add_help=False,
@@ -926,7 +939,7 @@ def check_script_prefixes():
     """Check that test scripts start with one of the allowed name prefixes."""
 
     good_prefixes_re = re.compile("^(example|feature|interface|mempool|mining|p2p|rpc|wallet|tool)_")
-    bad_script_names = [script for script in ALL_SCRIPTS if good_prefixes_re.match(script) is None]
+    bad_script_names = [script for script in ALL_SCRIPTS + ALONE_SCRIPTS if good_prefixes_re.match(script) is None]
 
     if bad_script_names:
         print("%sERROR:%s %d tests not meeting naming conventions:" % (BOLD[1], BOLD[0], len(bad_script_names)))
@@ -941,7 +954,7 @@ def check_script_list(*, src_dir, fail_on_warn):
     as a test script or meta script."""
     script_dir = src_dir + '/test/functional/'
     python_files = set([test_file for test_file in os.listdir(script_dir) if test_file.endswith(".py")])
-    missed_tests = list(python_files - set(map(lambda x: x.split()[0], ALL_SCRIPTS + NON_SCRIPTS)))
+    missed_tests = list(python_files - set(map(lambda x: x.split()[0], ALL_SCRIPTS + NON_SCRIPTS + ALONE_SCRIPTS)))
     if len(missed_tests) != 0:
         print("%sWARNING!%s The following scripts are not being run: %s. Check the test lists in test_runner.py." % (BOLD[1], BOLD[0], str(missed_tests)))
         if fail_on_warn:

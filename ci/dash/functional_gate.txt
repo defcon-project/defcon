@@ -50,8 +50,8 @@
 #   feature_llmq_q60_switchover.py, feature_llmq_q60_dkg.py and
 #   feature_dsl_enforcement_scale.py run 66 daemons each, raise
 #   TEST_RUNNER_MAX_NODES themselves and would collide with the port stride of
-#   a parallel runner -- which is also why they are kept out of test_runner.py's
-#   lists;
+#   a parallel runner -- which is also why test_runner.py names them only in
+#   ALONE_SCRIPTS, the list of scripts it does not run;
 #   feature_dsl_scenarios.py: 261 s, seven masternodes and a quorum under
 #   injected faults, on its own nearly another chainlocks run;
 #   feature_dsl_enforcement.py: 83 s, seven masternodes, the punishing branch
