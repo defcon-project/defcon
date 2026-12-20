@@ -39,6 +39,8 @@ struct ConnmanTestMsg : public CConnman {
         m_peer_connect_timeout = timeout;
     }
 
+    bool InactivityCheckPublic(const CNode& node) const { return InactivityCheck(node); }
+
     //! The send buffer a connection may fill before its sending is paused (-maxsendbuffer); 0 by default here.
     void SetSendBufferMaxSize(unsigned int size) { nSendBufferMaxSize = size; }
 
