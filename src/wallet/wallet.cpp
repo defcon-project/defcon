@@ -1077,8 +1077,16 @@ bool CWallet::LoadToWallet(const uint256& hash, const UpdateWalletTxFn& fill_wtx
 {
     const auto& ins = mapWallet.emplace(std::piecewise_construct, std::forward_as_tuple(hash), std::forward_as_tuple(this, nullptr));
     CWalletTx& wtx = ins.first->second;
-    if (!fill_wtx(wtx, ins.second)) {
-        return false;
+    // A record whose transaction cannot be read throws before the entry made for it has a transaction. Such an entry
+    // does not stay: code that walks mapWallet reads each entry's transaction, and the walk that follows the loading
+    // of a wallet crashed on it. Any other entry stays as it always did: one that was there before the call, one whose
+    // record holds another transaction than its hash names, and one whose record failed after its transaction was
+    // read, with what was read of the record.
+    try {
+        if (!fill_wtx(wtx, ins.second)) return false;
+    } catch (...) {
+        if (ins.second && !wtx.tx) mapWallet.erase(ins.first);
+        throw;
     }
     // If wallet doesn't have a chain (e.g when using dash-wallet tool),
     // don't bother to update txn.
