@@ -8,6 +8,7 @@
 #include <crypto/common.h>
 #include <uint256.h>
 #include <clientversion.h>
+#include <llmq/dkgsessionhandler.h>
 #include <random.h>
 #include <span.h>
 #include <streams.h>
@@ -18,6 +19,9 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <future>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -1004,6 +1008,224 @@ void SchemeGiven(const bool legacy)
     CheckBatch("the global switch set to the other scheme", items, {4, 5, 6}, {3}, {3}, legacy);
 }
 
+// The batch of DKG messages (llmq/dkgsessionhandler.cpp): an item's source is its sender, and its key the operator key
+// of the member that signed it. A batch is checked against each message verified alone, and against the judgement of
+// the batch before the weights, which is what a node without them makes.
+
+//! The senders that the batch of DKG messages punished before the weights: it summed the signatures and keys as they
+//! came; if that failed, the only sender, or else the senders of the messages that fail alone; with a hash twice, the
+//! senders of the messages that fail alone
+std::set<uint32_t> DKGBeforeTheWeights(const std::vector<Item>& items, const bool legacy)
+{
+    std::set<uint32_t> bad;
+    if (items.empty()) return bad;
+    std::set<uint256> hashes;
+    bool alone{false};
+    for (const Item& item : items) alone |= !hashes.insert(item.hash).second;
+    if (!alone) {
+        CBLSSignature sum{items.front().sig};
+        std::vector<CBLSPublicKey> keys;
+        std::vector<uint256> sum_hashes;
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (i != 0) sum.AggregateInsecure(items[i].sig);
+            keys.push_back(items[i].key);
+            sum_hashes.push_back(items[i].hash);
+        }
+        if (sum.VerifyInsecureAggregated(keys, sum_hashes, legacy)) return bad;
+        if (std::all_of(items.begin(), items.end(), [&](const Item& item) { return item.source == items.front().source; })) {
+            return {items.front().source};
+        }
+    }
+    for (const Item& item : items) {
+        if (!item.sig.VerifyInsecure(item.key, item.hash, legacy)) bad.insert(item.source);
+    }
+    return bad;
+}
+
+//! Judges the items as a batch of DKG messages, twice (each time with new weights), and checks the senders it names
+//! bad, whose messages are dropped, and those of them it punishes. The sender of a message that fails alone is to be
+//! named bad (checked here), and a sender is punished exactly when it is bad and the batch before the weights punished
+//! it too.
+void CheckDKG(const std::string& what, const std::vector<Item>& items, const std::set<uint32_t>& bad,
+              const std::set<uint32_t>& punished, const bool legacy)
+{
+    std::vector<llmq::DKGMessageSig> sigs;
+    for (const Item& item : items) {
+        sigs.push_back(llmq::DKGMessageSig{NodeId{item.source}, item.hash, item.sig, item.key});
+        if (!item.sig.VerifyInsecure(item.key, item.hash, legacy)) {
+            BOOST_REQUIRE_MESSAGE(bad.count(item.source) == 1, what << ": a message fails alone, and its sender is not named");
+        }
+    }
+    const std::set<uint32_t> before{DKGBeforeTheWeights(items, legacy)};
+    const std::string label{what + (legacy ? " (legacy)" : " (basic)")};
+    for (int run = 0; run < 2; ++run) {
+        const llmq::DKGMessageSigVerdict verdict{llmq::VerifyDKGMessageSigs(sigs, legacy)};
+        const std::set<uint32_t> got_bad(verdict.bad.begin(), verdict.bad.end());
+        const std::set<uint32_t> got_punished(verdict.punished.begin(), verdict.punished.end());
+        BOOST_CHECK_MESSAGE(got_bad == bad, label << ": bad senders");
+        BOOST_CHECK_MESSAGE(got_punished == punished, label << ": punished senders");
+        std::set<uint32_t> bad_and_before;
+        std::set_intersection(got_bad.begin(), got_bad.end(), before.begin(), before.end(),
+                              std::inserter(bad_and_before, bad_and_before.end()));
+        BOOST_CHECK_MESSAGE(got_punished == bad_and_before,
+                            label << ": a sender is punished exactly when it is bad and was punished before the weights");
+    }
+}
+
+// Right messages pass. Errors that cancel out in a sum, all in the prime-order subgroup, are dropped, and their senders
+// punished only where the batch before the weights punished them. With a hash twice, each message alone.
+void DKGMessages(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    const CBLSSignature x{SecretOne().Sign(HashOf(900), legacy)}, minus_x{SecretMinusOne().Sign(HashOf(900), legacy)};
+    const auto pair{[&](const uint32_t sender_a, const uint32_t sender_b) {
+        return std::vector<Item>{Moved(Right(sender_a, 1, HashOf(10), legacy), x),
+                                 Moved(Right(sender_b, 2, HashOf(11), legacy), minus_x)};
+    }};
+
+    CheckDKG("no message", {}, {}, {}, legacy);
+    for (const uint32_t count : {1U, 8U}) {
+        std::vector<Item> items;
+        for (uint32_t i = 1; i <= count; ++i) items.push_back(Right(i % 3, i, HashOf(100 + i), legacy));
+        CheckDKG(std::to_string(count) + " right messages", items, {}, {}, legacy);
+    }
+
+    // The pair: both messages are dropped, and the sum before the weights takes them, so nobody is punished
+    CheckDKG("a pair from two senders", pair(1, 2), {1, 2}, {}, legacy);
+    CheckDKG("a pair from one sender", pair(1, 1), {1}, {}, legacy);
+    {
+        std::vector<Item> items{pair(1, 2)};
+        items.push_back(Right(3, 3, HashOf(12), legacy));
+        items.push_back(Right(3, 4, HashOf(13), legacy));
+        CheckDKG("a pair from two senders among right messages", items, {1, 2}, {}, legacy);
+    }
+
+    // A signature wrong by itself: its sender is punished
+    CheckDKG("a wrong signature from the only sender", {Wrong(1, 1, HashOf(10), legacy)}, {1}, {1}, legacy);
+    CheckDKG("a wrong signature and a right one from two senders",
+             {Wrong(1, 1, HashOf(10), legacy), Right(2, 2, HashOf(11), legacy)}, {1}, {1}, legacy);
+    {
+        // the sum fails, and the batch before the weights then verified each message alone: the pair's too
+        std::vector<Item> items{pair(1, 1)};
+        items.push_back(Wrong(2, 3, HashOf(12), legacy));
+        items.push_back(Right(3, 4, HashOf(13), legacy));
+        CheckDKG("a pair from one sender, a wrong signature from another", items, {1, 2}, {1, 2}, legacy);
+    }
+
+    // A hash twice: each message alone, as before the weights
+    const Item right{Right(1, 1, HashOf(20), legacy)};
+    CheckDKG("two right messages over one hash", {right, Right(2, 2, HashOf(20), legacy)}, {}, {}, legacy);
+    CheckDKG("two right messages over one hash from one sender", {right, Right(1, 2, HashOf(20), legacy)}, {}, {}, legacy);
+    CheckDKG("a right and a wrong message over one hash", {right, Wrong(2, 2, HashOf(20), legacy)}, {2}, {2}, legacy);
+    // the keys P and -P with X and -X: the keys add up to nothing, and so do the signatures
+    const auto minus_key{Decoded<CBLSPublicKey>(Point(right.key, legacy).Negate(), legacy)};
+    BOOST_REQUIRE(minus_key.has_value());
+    CheckDKG("the keys P and -P over one hash with X and -X",
+             {Item{1, 1, HashOf(20), x, right.key}, Item{1, 2, HashOf(20), minus_x, *minus_key}}, {1}, {1}, legacy);
+}
+
+// Elements outside the prime-order subgroup and off the curve, which only the legacy scheme reads. The operator key is
+// the one its owner registered, so it can be any of them; the weights say nothing about such elements, so their
+// messages are verified alone.
+void DKGOutsideTheSubgroup()
+{
+    const bool legacy{true};
+    const SchemeGuard guard{legacy};
+
+    // T among the keys: the signature of P is right under the key P+T too, so the message passes, as it does alone
+    const auto outside_key{OutsidePoint<bls::G1Element>()};
+    BOOST_REQUIRE(outside_key.has_value());
+    const bls::G1Element t_key{TimesOrder(*outside_key)};
+    BOOST_REQUIRE(!(t_key == bls::G1Element()));
+    Item moved{Right(1, 1, HashOf(40), legacy)};
+    const auto moved_key{Decoded<CBLSPublicKey>(Point(moved.key, legacy) + t_key, legacy)};
+    BOOST_REQUIRE(moved_key.has_value());
+    BOOST_REQUIRE(!moved_key->IsInSubgroup());
+    moved.key = *moved_key;
+    BOOST_REQUIRE(moved.sig.VerifyInsecure(moved.key, moved.hash, legacy));
+    CheckDKG("a key moved by T", {moved}, {}, {}, legacy);
+    CheckDKG("a key moved by T among right messages",
+             {moved, Right(1, 2, HashOf(41), legacy), Right(2, 3, HashOf(42), legacy)}, {}, {}, legacy);
+
+    // T among the signatures: two signatures moved by T and by -T fail alone, and add up to the sum of the right ones
+    const auto outside_sig{OutsidePoint<bls::G2Element>()};
+    BOOST_REQUIRE(outside_sig.has_value());
+    const bls::G2Element t_sig{TimesOrder(*outside_sig)};
+    BOOST_REQUIRE(!(t_sig == bls::G2Element()));
+    {
+        Item a{Right(1, 1, HashOf(30), legacy)}, b{Right(2, 2, HashOf(31), legacy)};
+        const auto plus{Decoded<CBLSSignature>(Point(a.sig, legacy) + t_sig, legacy)};
+        const auto minus{Decoded<CBLSSignature>(Point(b.sig, legacy) + t_sig.Negate(), legacy)};
+        BOOST_REQUIRE(plus.has_value() && minus.has_value());
+        BOOST_REQUIRE(!plus->IsInSubgroup() && !minus->IsInSubgroup());
+        a.sig = *plus;
+        b.sig = *minus;
+        CheckDKG("signatures moved by T and -T from two senders, and a right message",
+                 {a, b, Right(3, 3, HashOf(32), legacy)}, {1, 2}, {}, legacy);
+    }
+
+    // A signature moved by a point of order 13: a weight takes that part to nothing about one time in 13. Verified
+    // alone, the message fails each time: here with new weights, two hundred times.
+    const auto t13{PointOfOrder13()};
+    BOOST_REQUIRE(t13.has_value());
+    Item order13{Right(1, 1, HashOf(60), legacy)};
+    const auto moved13{Decoded<CBLSSignature>(Point(order13.sig, legacy) + *t13, legacy)};
+    BOOST_REQUIRE(moved13.has_value());
+    BOOST_REQUIRE(!moved13->IsInSubgroup());
+    BOOST_REQUIRE(!moved13->VerifyInsecure(order13.key, order13.hash, legacy));
+    order13.sig = *moved13;
+    const std::vector<llmq::DKGMessageSig> lone{llmq::DKGMessageSig{NodeId{1}, order13.hash, order13.sig, order13.key}};
+    for (int i = 0; i < 200; ++i) {
+        BOOST_REQUIRE_MESSAGE(llmq::VerifyDKGMessageSigs(lone, legacy).bad.count(1) == 1,
+                              "DKG batch: with the weights of round " << i << " the wrong signature passed");
+    }
+
+    // Off the curve: the signature and the key twice, over two hashes, add up to nothing in the sum before the weights
+    const auto off_sig{OffCurve<CBLSSignature, bls::G2Element>()};
+    const auto off_key{OffCurve<CBLSPublicKey, bls::G1Element>()};
+    BOOST_REQUIRE(off_sig.has_value() && off_key.has_value());
+    BOOST_REQUIRE(!off_sig->IsInSubgroup() && !off_key->IsInSubgroup());
+    CheckDKG("a signature and a key off the curve twice, over two hashes",
+             {Item{1, 1, HashOf(50), *off_sig, *off_key}, Item{1, 2, HashOf(51), *off_sig, *off_key}}, {1}, {}, legacy);
+    CheckDKG("a signature and a key off the curve from two senders, over two hashes",
+             {Item{1, 1, HashOf(50), *off_sig, *off_key}, Item{2, 2, HashOf(51), *off_sig, *off_key}}, {1, 2}, {}, legacy);
+    CheckDKG("a signature off the curve, and a right message",
+             {Item{1, 1, HashOf(50), *off_sig, Right(1, 1, HashOf(50), legacy).key}, Right(2, 2, HashOf(51), legacy)}, {1},
+             {1}, legacy);
+}
+
+// The worker's signature queue verifies each signature alone: a pair whose errors cancel out in a sum fails, in a
+// batch of eight with right signatures. The first signature holds the worker until the eight are queued, so that
+// they go as one batch.
+void SignatureQueue(const bool legacy)
+{
+    const SchemeGuard guard{legacy};
+    const CBLSSignature x{SecretOne().Sign(HashOf(900), legacy)}, minus_x{SecretMinusOne().Sign(HashOf(900), legacy)};
+    std::vector<Item> items{Moved(Right(1, 1, HashOf(10), legacy), x), Moved(Right(1, 2, HashOf(11), legacy), minus_x)};
+    for (uint32_t i = 3; i <= 8; ++i) items.push_back(Right(1, i, HashOf(10 + i), legacy));
+
+    CBLSWorker worker;
+    worker.Start();
+    std::promise<void> release;
+    const std::shared_future<void> released{release.get_future()};
+    const Item first{Right(1, 0, HashOf(9), legacy)};
+    auto first_result{worker.AsyncVerifySig(first.sig, first.key, first.hash, [released] {
+        released.wait_for(std::chrono::seconds{60});
+        return false;
+    })};
+    std::vector<std::future<bool>> results;
+    for (const Item& item : items) results.push_back(worker.AsyncVerifySig(item.sig, item.key, item.hash));
+    release.set_value();
+
+    BOOST_CHECK(first_result.get());
+    for (size_t i = 0; i < items.size(); ++i) {
+        const bool expected{items[i].id > 2};
+        BOOST_CHECK_MESSAGE(results[i].get() == expected, "signature queue: message " << items[i].id << " expected "
+                                                                                     << expected << (legacy ? " (legacy)" : " (basic)"));
+    }
+    worker.Stop();
+}
+
 } // namespace weighted_batch
 
 void FuncThresholdSignature(const bool legacy_scheme)
@@ -1161,6 +1383,23 @@ BOOST_AUTO_TEST_CASE(weighted_batch_verifies_with_the_scheme_given)
     weighted_batch::SchemeGiven(false);
 }
 
+BOOST_AUTO_TEST_CASE(dkg_message_batch_drops_and_punishes)
+{
+    weighted_batch::DKGMessages(true);
+    weighted_batch::DKGMessages(false);
+}
+
+BOOST_AUTO_TEST_CASE(dkg_message_batch_verifies_elements_outside_the_subgroup_alone)
+{
+    weighted_batch::DKGOutsideTheSubgroup();
+}
+
+BOOST_AUTO_TEST_CASE(bls_worker_verifies_queued_signatures_alone)
+{
+    weighted_batch::SignatureQueue(true);
+    weighted_batch::SignatureQueue(false);
+}
+
 BOOST_AUTO_TEST_CASE(bls_threshold_signature_tests)
 {
     FuncThresholdSignature(true);
@@ -1173,8 +1412,7 @@ BOOST_AUTO_TEST_CASE(bls_threshold_signature_tests)
 // In production that throw escapes VerifyPendingContributions on the DKG
 // phase-handler thread, which only catches AbortPhaseException, and
 // std::terminate aborts defcond.
-// Contract: return an empty result vector, on both the aggregated and the
-// one-by-one path.
+// Contract: return an empty result vector, in parallel and not.
 void FuncVerifyContributionSharesEmptyVvecs(const bool legacy_scheme)
 {
     bls::bls_legacy_scheme.store(legacy_scheme);
@@ -1192,10 +1430,9 @@ void FuncVerifyContributionSharesEmptyVvecs(const bool legacy_scheme)
     const auto result = worker.VerifyContributionShares(id, vvecs, skShares);
     BOOST_CHECK(result.empty());
 
-    const auto result_no_agg = worker.VerifyContributionShares(id, vvecs, skShares,
-                                                               /*parallel=*/true,
-                                                               /*aggregated=*/false);
-    BOOST_CHECK(result_no_agg.empty());
+    const auto result_serial = worker.VerifyContributionShares(id, vvecs, skShares,
+                                                               /*parallel=*/false);
+    BOOST_CHECK(result_serial.empty());
 
     worker.Stop();
 }
@@ -1212,16 +1449,15 @@ BOOST_AUTO_TEST_CASE(bls_verify_contribution_shares_empty_vvecs_tests)
 // was previously only covered by src/bench/bls_dkg.cpp, which does not run under
 // `make check`.
 //
-// QUORUM_SIZE exceeds CONTRIBUTION_VERIFY_BATCH_SIZE so the aggregated path
-// builds more than one batch. Corrupting a share in the first batch must then
-// fail that batch, fall back to per-contribution verification, blame exactly the
-// corrupted index, and leave the second batch accepted wholesale - an invalid
-// share must never be masked by the valid shares it is aggregated with.
+// Corrupting a share must blame exactly the corrupted index - an invalid share
+// must never be masked by the valid shares verified with it. Two dealers' shares
+// swapped must both be blamed, though the two still add up to the sum of the
+// right ones: each contribution is verified on its own.
 void FuncVerifyContributionSharesHonest(const bool legacy_scheme)
 {
     bls::bls_legacy_scheme.store(legacy_scheme);
 
-    constexpr size_t QUORUM_SIZE{CBLSWorker::CONTRIBUTION_VERIFY_BATCH_SIZE + 2};
+    constexpr size_t QUORUM_SIZE{10};
     constexpr int THRESHOLD{6};
 
     CBLSWorker worker;
@@ -1254,37 +1490,47 @@ void FuncVerifyContributionSharesHonest(const bool legacy_scheme)
 
     const CBLSId& myId = ids[0];
 
-    // 1. All-honest input must be accepted in full, on both code paths.
-    for (const bool aggregated : {true, false}) {
-        const auto result = worker.VerifyContributionShares(myId, vvecs, skContributions,
-                                                            /*parallel=*/true, aggregated);
+    // 1. All-honest input must be accepted in full, in parallel and not.
+    for (const bool parallel : {true, false}) {
+        const auto result = worker.VerifyContributionShares(myId, vvecs, skContributions, parallel);
         BOOST_REQUIRE_EQUAL(result.size(), QUORUM_SIZE);
         for (const size_t i : irange::range(QUORUM_SIZE)) {
-            BOOST_CHECK_MESSAGE(result[i], "honest contribution " << i << " rejected (aggregated="
-                                                                  << aggregated << ")");
+            BOOST_CHECK_MESSAGE(result[i], "honest contribution " << i << " rejected (parallel="
+                                                                  << parallel << ")");
         }
     }
 
     // 2. Corrupt one share and expect exactly that index to be blamed, nobody else.
-    //    With aggregated=true the corrupted index sits in the first batch, so that
-    //    batch must fail and fall back to per-contribution verification while the
-    //    second batch stays accepted wholesale. With aggregated=false there is a
-    //    single batch verified one-by-one, so only the blame-exactness holds.
     constexpr size_t BAD_IDX{3};
-    static_assert(BAD_IDX < CBLSWorker::CONTRIBUTION_VERIFY_BATCH_SIZE,
-                  "corrupted index must land in the first batch");
     auto corrupted = skContributions;
     corrupted[BAD_IDX].MakeNewKey(); // valid key, wrong value -> pk mismatch
 
-    for (const bool aggregated : {true, false}) {
-        const auto result = worker.VerifyContributionShares(myId, vvecs, corrupted,
-                                                            /*parallel=*/true, aggregated);
+    for (const bool parallel : {true, false}) {
+        const auto result = worker.VerifyContributionShares(myId, vvecs, corrupted, parallel);
         BOOST_REQUIRE_EQUAL(result.size(), QUORUM_SIZE);
         for (const size_t i : irange::range(QUORUM_SIZE)) {
             const bool expected{i != BAD_IDX};
             BOOST_CHECK_MESSAGE(result[i] == expected,
                                 "index " << i << " expected " << expected << " got " << result[i]
-                                         << " (aggregated=" << aggregated << ")");
+                                         << " (parallel=" << parallel << ")");
+        }
+    }
+
+    // 3. Swap the shares of two dealers: both are blamed, nobody else. Their sum
+    //    is the sum of the right ones, and so is that of the two verification
+    //    vectors: a sum of the contributions would take them.
+    auto swapped = skContributions;
+    std::swap(swapped[1], swapped[2]);
+    BOOST_REQUIRE(swapped[1] != skContributions[1] && swapped[2] != skContributions[2]);
+
+    for (const bool parallel : {true, false}) {
+        const auto result = worker.VerifyContributionShares(myId, vvecs, swapped, parallel);
+        BOOST_REQUIRE_EQUAL(result.size(), QUORUM_SIZE);
+        for (const size_t i : irange::range(QUORUM_SIZE)) {
+            const bool expected{i != 1 && i != 2};
+            BOOST_CHECK_MESSAGE(result[i] == expected,
+                                "swapped shares: index " << i << " expected " << expected << " got " << result[i]
+                                                         << " (parallel=" << parallel << ")");
         }
     }
 
@@ -1336,7 +1582,7 @@ void FuncAggregateInvalidOperand(const bool legacy_scheme)
         }
     }
 
-    constexpr size_t QUORUM_SIZE{CBLSWorker::CONTRIBUTION_VERIFY_BATCH_SIZE + 2};
+    constexpr size_t QUORUM_SIZE{10};
     constexpr int THRESHOLD{6};
     std::vector<CBLSId> ids;
     ids.reserve(QUORUM_SIZE);
@@ -1354,17 +1600,17 @@ void FuncAggregateInvalidOperand(const bool legacy_scheme)
         vvecs.emplace_back(std::move(vvec));
         skContributions.emplace_back(skShares[0]);
     }
-    // the invalid share first in its batch (the first operand of the aggregation) and further in it
+    // the invalid share first and further on
     for (const size_t bad_idx : {size_t{0}, size_t{3}}) {
         std::vector<CBLSSecretKey> shares{skContributions};
         shares[bad_idx] = CBLSSecretKey{};
-        for (const bool aggregated : {true, false}) {
-            const auto result = worker.VerifyContributionShares(ids[0], vvecs, shares, /*parallel=*/true, aggregated);
+        for (const bool parallel : {true, false}) {
+            const auto result = worker.VerifyContributionShares(ids[0], vvecs, shares, parallel);
             BOOST_REQUIRE_EQUAL(result.size(), QUORUM_SIZE);
             for (const size_t i : irange::range(QUORUM_SIZE)) {
                 BOOST_CHECK_MESSAGE(result[i] == (i != bad_idx), "index " << i << " got " << (result[i] ? "true" : "false")
                                                                            << " (bad " << bad_idx
-                                                                           << (aggregated ? ", aggregated)" : ", one by one)"));
+                                                                           << (parallel ? ", parallel)" : ", not parallel)"));
             }
         }
     }

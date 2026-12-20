@@ -389,188 +389,60 @@ struct VectorAggregator : public std::enable_shared_from_this<VectorAggregator<T
 // See comment of AsyncVerifyContributionShares for a description on what this does
 // Same rules as in Aggregator apply for the inputs
 struct ContributionVerifier : public std::enable_shared_from_this<ContributionVerifier> {
-    struct BatchState {
-        size_t start;
-        size_t count;
-
-        BLSVerificationVectorPtr vvec;
-        CBLSSecretKey skShare;
-
-        // starts with 0 and is incremented if either vvec or skShare aggregation finishes. If it reaches 2, we know
-        // that aggregation for this batch is fully done. We can then start verification.
-        std::unique_ptr<std::atomic<int> > aggDone;
-
-        // we can't directly update a vector<bool> in parallel
-        // as vector<bool> is not thread safe (uses bitsets internally)
-        // so we must use vector<char> temporarily and concatenate/convert
-        // each batch result into a final vector<bool>
-        std::vector<char> verifyResults;
-    };
-
     CBLSId forId;
     Span<BLSVerificationVectorPtr> vvecs;
     Span<CBLSSecretKey> skShares;
-    size_t batchSize;
     bool parallel;
-    bool aggregated;
 
     ctpl::thread_pool& workerPool;
 
-    size_t batchCount{1};
-    size_t verifyCount;
-
-    std::vector<BatchState> batchStates;
+    // we can't directly update a vector<bool> in parallel
+    // as vector<bool> is not thread safe (uses bitsets internally)
+    // so we must use vector<char> temporarily and convert
+    // the results into a final vector<bool>
+    std::vector<char> verifyResults;
     std::atomic<size_t> verifyDoneCount{0};
     std::function<void(const std::vector<bool>&)> doneCallback;
 
     ContributionVerifier(CBLSId _forId, Span<BLSVerificationVectorPtr> _vvecs,
-                         Span<CBLSSecretKey> _skShares, size_t _batchSize,
-                         bool _parallel, bool _aggregated, ctpl::thread_pool& _workerPool,
+                         Span<CBLSSecretKey> _skShares, bool _parallel, ctpl::thread_pool& _workerPool,
                          std::function<void(const std::vector<bool>&)> _doneCallback) :
         forId(std::move(_forId)),
         vvecs(_vvecs),
         skShares(_skShares),
-        batchSize(_batchSize),
         parallel(_parallel),
-        aggregated(_aggregated),
         workerPool(_workerPool),
-        verifyCount(_vvecs.size()),
+        verifyResults(_vvecs.size(), 0),
         doneCallback(std::move(_doneCallback))
     {
     }
 
     void Start()
     {
-        if (!aggregated) {
-            // treat all inputs as one large batch
-            batchSize = vvecs.size();
-        } else {
-            batchCount = (vvecs.size() + batchSize - 1) / batchSize;
-        }
-
-        batchStates.resize(batchCount);
-        for (size_t i = 0; i < batchCount; i++) {
-            auto& batchState = batchStates[i];
-
-            batchState.aggDone = std::make_unique<std::atomic<int>>(0);
-            batchState.start = i * batchSize;
-            batchState.count = std::min(batchSize, vvecs.size() - batchState.start);
-            batchState.verifyResults.assign(batchState.count, 0);
-        }
-
-        if (aggregated) {
-            size_t batchCount2 = batchCount; // 'this' might get deleted while we're still looping
-            for (size_t i = 0; i < batchCount2; i++) {
-                AsyncAggregate(i);
-            }
-        } else {
-            // treat all inputs as a single batch and verify one-by-one
-            AsyncVerifyBatchOneByOne(0);
+        const size_t count = verifyResults.size();
+        for (size_t i = 0; i < count; i++) {
+            auto self(this->shared_from_this());
+            auto f = [this, self, i](int threadId) {
+                verifyResults[i] = Verify(vvecs[i], skShares[i]);
+                HandleVerifyDone();
+            };
+            PushOrDoWork(std::move(f));
         }
     }
 
     void Finish()
     {
-        size_t batchIdx = 0;
-        std::vector<bool> result(vvecs.size());
-        for (size_t i = 0; i < vvecs.size(); i += batchSize) {
-            const auto& batchState = batchStates[batchIdx++];
-            for (size_t j = 0; j < batchState.count; j++) {
-                result[batchState.start + j] = batchState.verifyResults[j] != 0;
-            }
+        std::vector<bool> result(verifyResults.size());
+        for (size_t i = 0; i < verifyResults.size(); i++) {
+            result[i] = verifyResults[i] != 0;
         }
         doneCallback(result);
     }
 
-    void AsyncAggregate(size_t batchIdx)
+    void HandleVerifyDone()
     {
-        auto& batchState = batchStates[batchIdx];
-
-        // aggregate vvecs and skShares of batch in parallel
-        auto self(this->shared_from_this());
-        auto vvecAgg = std::make_shared<VectorAggregator<CBLSPublicKey>>(vvecs.subspan(batchState.start, batchState.count), parallel, workerPool, [this, self, batchIdx] (const BLSVerificationVectorPtr& vvec) {HandleAggVvecDone(batchIdx, vvec);});
-        auto skShareAgg = std::make_shared<Aggregator<CBLSSecretKey>>(Span{skShares}.subspan(batchState.start, batchState.count), parallel, workerPool, [this, self, batchIdx] (const CBLSSecretKey& skShare) {HandleAggSkShareDone(batchIdx, skShare);});
-
-        vvecAgg->Start();
-        skShareAgg->Start();
-    }
-
-    void HandleAggVvecDone(size_t batchIdx, const BLSVerificationVectorPtr& vvec)
-    {
-        auto& batchState = batchStates[batchIdx];
-        batchState.vvec = vvec;
-        if (++(*batchState.aggDone) == 2) {
-            HandleAggDone(batchIdx);
-        }
-    }
-    void HandleAggSkShareDone(size_t batchIdx, const CBLSSecretKey& skShare)
-    {
-        auto& batchState = batchStates[batchIdx];
-        batchState.skShare = skShare;
-        if (++(*batchState.aggDone) == 2) {
-            HandleAggDone(batchIdx);
-        }
-    }
-
-    void HandleVerifyDone(size_t count)
-    {
-        size_t c = verifyDoneCount += count;
-        if (c == verifyCount) {
+        if (++verifyDoneCount == verifyResults.size()) {
             Finish();
-        }
-    }
-
-    void HandleAggDone(size_t batchIdx)
-    {
-        auto& batchState = batchStates[batchIdx];
-
-        if (batchState.vvec == nullptr || batchState.vvec->empty()) {
-            // something went wrong while aggregating and there is nothing we can do now except mark the whole batch as failed
-            // this can only happen if inputs were invalid in some way
-            batchState.verifyResults.assign(batchState.count, 0);
-            HandleVerifyDone(batchState.count);
-            return;
-        }
-        if (!batchState.skShare.IsValid()) {
-            // a share in the batch is not a valid key (one from a peer, such as a decrypted DKG share), so the
-            // aggregate is not either: verify the batch one contribution at a time, so that only that share is blamed
-            AsyncVerifyBatchOneByOne(batchIdx);
-            return;
-        }
-
-        AsyncAggregatedVerifyBatch(batchIdx);
-    }
-
-    void AsyncAggregatedVerifyBatch(size_t batchIdx)
-    {
-        auto self(this->shared_from_this());
-        auto f = [this, self, batchIdx](int threadId) {
-            auto& batchState = batchStates[batchIdx];
-            bool result = Verify(batchState.vvec, batchState.skShare);
-            if (result) {
-                // whole batch is valid
-                batchState.verifyResults.assign(batchState.count, 1);
-                HandleVerifyDone(batchState.count);
-            } else {
-                // at least one entry in the batch is invalid, revert to per-contribution verification (but parallelized)
-                AsyncVerifyBatchOneByOne(batchIdx);
-            }
-        };
-        PushOrDoWork(std::move(f));
-    }
-
-    void AsyncVerifyBatchOneByOne(size_t batchIdx)
-    {
-        size_t count = batchStates[batchIdx].count;
-        batchStates[batchIdx].verifyResults.assign(count, 0);
-        for (size_t i = 0; i < count; i++) {
-            auto self(this->shared_from_this());
-            auto f = [this, self, i, batchIdx](int threadId) {
-                auto& batchState = batchStates[batchIdx];
-                batchState.verifyResults[i] = Verify(vvecs[batchState.start + i], skShares[batchState.start + i]);
-                HandleVerifyDone(1);
-            };
-            PushOrDoWork(std::move(f));
         }
     }
 
@@ -693,11 +565,11 @@ CBLSPublicKey CBLSWorker::BuildPubKeyShare(const BLSVerificationVectorPtr& vvec,
 }
 
 void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                               bool parallel, bool aggregated, std::function<void(const std::vector<bool>&)> doneCallback)
+                                               bool parallel, std::function<void(const std::vector<bool>&)> doneCallback)
 {
     // Empty input is degenerate: VerifyVerificationVectors() returns true for an
     // empty span (its loop body never runs), and ContributionVerifier::Start then
-    // schedules zero work (batchCount==0 or zero-length one-by-one batch). Nothing
+    // schedules zero work (no contribution to verify one-by-one). Nothing
     // ever invokes doneCallback, so the promise held by the future-based wrappers
     // is destroyed without set_value and .get() throws std::future_error
     // (broken_promise). CDKGSession::VerifyPendingContributions can reach this
@@ -716,22 +588,22 @@ void CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVeri
         return;
     }
 
-    auto verifier = std::make_shared<ContributionVerifier>(forId, vvecs, skShares, CONTRIBUTION_VERIFY_BATCH_SIZE, parallel, aggregated, workerPool, std::move(doneCallback));
+    auto verifier = std::make_shared<ContributionVerifier>(forId, vvecs, skShares, parallel, workerPool, std::move(doneCallback));
     verifier->Start();
 }
 
 std::future<std::vector<bool> > CBLSWorker::AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                                                          bool parallel, bool aggregated)
+                                                                          bool parallel)
 {
     auto p = BuildFutureDoneCallback<std::vector<bool> >();
-    AsyncVerifyContributionShares(forId, vvecs, skShares, parallel, aggregated, std::move(p.first));
+    AsyncVerifyContributionShares(forId, vvecs, skShares, parallel, std::move(p.first));
     return std::move(p.second);
 }
 
 std::vector<bool> CBLSWorker::VerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                                       bool parallel, bool aggregated)
+                                                       bool parallel)
 {
-    return AsyncVerifyContributionShares(forId, vvecs, skShares, parallel, aggregated).get();
+    return AsyncVerifyContributionShares(forId, vvecs, skShares, parallel).get();
 }
 
 std::future<bool> CBLSWorker::AsyncVerifyContributionShare(const CBLSId& forId,
@@ -806,16 +678,6 @@ void CBLSWorker::AsyncVerifySig(const CBLSSignature& sig, const CBLSPublicKey& p
 
     std::unique_lock<std::mutex> l(sigVerifyMutex);
 
-    bool foundDuplicate = ranges::any_of(sigVerifyQueue, [&msgHash](const auto& job){
-        return job.msgHash == msgHash;
-    });
-
-    if (foundDuplicate) {
-        // batched/aggregated verification does not allow duplicate hashes, so we push what we currently have and start
-        // with a fresh batch
-        PushSigVerifyBatch();
-    }
-
     sigVerifyQueue.emplace_back(std::move(doneCallback), std::move(cancelCond), sig, pubKey, msgHash);
     if (sigVerifyBatchesInProgress == 0 || sigVerifyQueue.size() >= SIG_VERIFY_BATCH_SIZE) {
         PushSigVerifyBatch();
@@ -839,57 +701,11 @@ bool CBLSWorker::IsAsyncVerifyInProgress()
 void CBLSWorker::PushSigVerifyBatch()
 {
     auto f = [this](int threadId, const std::shared_ptr<std::vector<SigVerifyJob> >& _jobs) {
-        auto& jobs = *_jobs;
-        if (jobs.size() == 1) {
-            const auto& job = jobs[0];
+        // Each signature is verified alone: the sum of the signatures as they came would let signatures whose errors
+        // cancel out pass
+        for (const auto& job : *_jobs) {
             if (!job.cancelCond()) {
-                bool valid = job.sig.VerifyInsecure(job.pubKey, job.msgHash);
-                job.doneCallback(valid);
-            }
-            std::unique_lock<std::mutex> l(sigVerifyMutex);
-            sigVerifyBatchesInProgress--;
-            if (!sigVerifyQueue.empty()) {
-                PushSigVerifyBatch();
-            }
-            return;
-        }
-
-        CBLSSignature aggSig;
-        std::vector<size_t> indexes;
-        std::vector<CBLSPublicKey> pubKeys;
-        std::vector<uint256> msgHashes;
-        indexes.reserve(jobs.size());
-        pubKeys.reserve(jobs.size());
-        msgHashes.reserve(jobs.size());
-        for (size_t i = 0; i < jobs.size(); i++) {
-            auto& job = jobs[i];
-            if (job.cancelCond()) {
-                continue;
-            }
-            if (pubKeys.empty()) {
-                aggSig = job.sig;
-            } else {
-                aggSig.AggregateInsecure(job.sig);
-            }
-            indexes.emplace_back(i);
-            pubKeys.emplace_back(job.pubKey);
-            msgHashes.emplace_back(job.msgHash);
-        }
-
-        if (!pubKeys.empty()) {
-            bool allValid = aggSig.VerifyInsecureAggregated(pubKeys, msgHashes);
-            if (allValid) {
-                for (size_t i = 0; i < pubKeys.size(); i++) {
-                    jobs[indexes[i]].doneCallback(true);
-                }
-            } else {
-                // one or more sigs were not valid, revert to per-sig verification
-                // TODO this could be improved if we would cache pairing results in some way as the previous aggregated verification already calculated all the pairings for the hashes
-                for (size_t i = 0; i < pubKeys.size(); i++) {
-                    const auto& job = jobs[indexes[i]];
-                    bool valid = job.sig.VerifyInsecure(job.pubKey, job.msgHash);
-                    job.doneCallback(valid);
-                }
+                job.doneCallback(job.sig.VerifyInsecure(job.pubKey, job.msgHash));
             }
         }
 

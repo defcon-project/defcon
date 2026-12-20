@@ -96,21 +96,17 @@ public:
     // Calculate public key share from public key vector and id. Not parallelized
     static CBLSPublicKey BuildPubKeyShare(const BLSVerificationVectorPtr& vvec, const CBLSId& id);
 
-    // Number of contributions aggregated into one batch by AsyncVerifyContributionShares
-    static constexpr size_t CONTRIBUTION_VERIFY_BATCH_SIZE{8};
-
     // The following functions verify multiple verification vectors and contributions for the same id
-    // This is parallelized by performing batched verification. The verification vectors and the contributions of
-    // a batch are aggregated (in parallel, see AsyncBuildQuorumVerificationVector and AsyncBuildSecretKeyShare). The
-    // result per batch is a single aggregated verification vector and a single aggregated contribution, which are then
-    // verified with VerifyContributionShare. If verification of the aggregated inputs is successful, the whole batch
-    // is marked as valid. If the batch verification fails, the individual entries are verified in a non-aggregated manner
+    // Each contribution is verified on its own, in parallel on the worker pool with `parallel`. A sum of the
+    // contributions would let contributions whose errors cancel out pass; the weights that keep them apart
+    // (bls/bls_batchverifier.h) are exact only in the prime-order subgroup, which the legacy scheme does not keep a
+    // verification vector in.
     void AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                       bool parallel, bool aggregated, std::function<void(const std::vector<bool>&)> doneCallback);
+                                       bool parallel, std::function<void(const std::vector<bool>&)> doneCallback);
     std::future<std::vector<bool> > AsyncVerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                                                  bool parallel, bool aggregated);
+                                                                  bool parallel);
     std::vector<bool> VerifyContributionShares(const CBLSId& forId, Span<BLSVerificationVectorPtr> vvecs, Span<CBLSSecretKey> skShares,
-                                               bool parallel = true, bool aggregated = true);
+                                               bool parallel = true);
 
     std::future<bool> AsyncVerifyContributionShare(const CBLSId& forId, const BLSVerificationVectorPtr& vvec, const CBLSSecretKey& skContribution);
 
@@ -118,7 +114,7 @@ public:
     static bool VerifyVerificationVector(Span<CBLSPublicKey> vvec);
     static bool VerifyVerificationVectors(Span<BLSVerificationVectorPtr> vvecs);
 
-    // Internally batched signature signing and verification
+    // Signature signing and verification on the worker pool; queued signatures are verified one by one
     void AsyncSign(const CBLSSecretKey& secKey, const uint256& msgHash, const SignDoneCallback& doneCallback);
     void AsyncVerifySig(const CBLSSignature& sig, const CBLSPublicKey& pubKey, const uint256& msgHash, SigVerifyDoneCallback doneCallback, CancelCond cancelCond = [] { return false; });
     std::future<bool> AsyncVerifySig(const CBLSSignature& sig, const CBLSPublicKey& pubKey, const uint256& msgHash, CancelCond cancelCond = [] { return false; });

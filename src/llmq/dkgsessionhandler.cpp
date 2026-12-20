@@ -7,6 +7,7 @@
 #include <evo/cbtx.h>
 
 #include <bls/bls.h>
+#include <bls/bls_batchverifier.h>
 #include <llmq/commitment.h>
 #include <llmq/dkgsession.h>
 #include <llmq/blockprocessor.h>
@@ -24,6 +25,8 @@
 #include <util/thread.h>
 #include <util/underlying.h>
 
+#include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <exception>
 #include <thread>
@@ -613,29 +616,122 @@ void CDKGSessionHandler::HandlePhase(QuorumPhase curPhase,
     LogPrint(BCLog::LLMQ_DKG, "CDKGSessionManager::%s -- %s qi[%d] - done, curPhase=%d, nextPhase=%d\n", __func__, params.name, quorumIndex, ToUnderlying(curPhase), ToUnderlying(nextPhase));
 }
 
-// returns a set of NodeIds which sent invalid messages
-template<typename Message>
-std::set<NodeId> BatchVerifyMessageSigs(CDKGSession& session, const std::vector<std::pair<NodeId, std::shared_ptr<Message>>>& messages)
+//! The senders of the items whose signature fails verified alone
+static std::set<NodeId> SendersFailingAlone(const std::vector<DKGMessageSig>& items, bool legacyScheme)
 {
-    if (messages.empty()) {
-        return {};
+    std::set<NodeId> ret;
+    for (const auto& item : items) {
+        if (ret.count(item.from) == 0 && !item.sig.VerifyInsecure(item.key, item.hash, legacyScheme)) {
+            ret.emplace(item.from);
+        }
+    }
+    return ret;
+}
+
+DKGMessageSigVerdict VerifyDKGMessageSigs(const std::vector<DKGMessageSig>& items, bool legacyScheme)
+{
+    DKGMessageSigVerdict verdict;
+    if (items.empty()) {
+        return verdict;
     }
 
-    std::set<NodeId> ret;
-    bool revertToSingleVerification = false;
+    std::set<uint256> hashes;
+    for (const auto& item : items) {
+        // AggregateInsecure() asserts that both operands are valid; the caller leaves out what is not
+        assert(item.sig.IsValid() && item.key.IsValid());
+        if (!hashes.emplace(item.hash).second) {
+            // can only happen in 2 cases:
+            // 1. Someone sent us the same message twice but with differing signature, meaning that at least one of them
+            //    must be invalid. In this case, we'd have to revert to single message verification nevertheless
+            // 2. Someone managed to find a way to create two different binary representations of a message that deserializes
+            //    to the same object representation. This would be some form of malleability. However, this shouldn't be
+            //    possible as only deterministic/unique BLS signatures and very simple data types are involved
+            verdict.bad = SendersFailingAlone(items, legacyScheme);
+            verdict.punished = verdict.bad;
+            return verdict;
+        }
+    }
 
-    CBLSSignature aggSig;
-    std::vector<CBLSPublicKey> pubKeys;
-    std::vector<uint256> messageHashes;
-    std::set<uint256> messageHashesSet;
-    pubKeys.reserve(messages.size());
-    messageHashes.reserve(messages.size());
-    bool first = true;
+    // This node's judgement: an item outside the subgroup alone, the others in a sum in which each has its own weight
+    bool valid{true};
+    {
+        FastRandomContext rng;
+        CBLSSignature weightedSig;
+        std::vector<CBLSPublicKey> weightedKeys;
+        std::vector<uint256> weightedHashes;
+        for (const auto& item : items) {
+            if (!item.sig.IsInSubgroup() || !item.key.IsInSubgroup()) {
+                if (!item.sig.VerifyInsecure(item.key, item.hash, legacyScheme)) {
+                    valid = false;
+                    break;
+                }
+                continue;
+            }
+            const CBLSSecretKey weight{MakeBatchVerificationWeight(rng)};
+            CBLSSignature sig{item.sig};
+            sig.MulInsecure(weight);
+            CBLSPublicKey key{item.key};
+            key.MulInsecure(weight);
+            if (weightedKeys.empty()) {
+                weightedSig = sig;
+            } else {
+                weightedSig.AggregateInsecure(sig);
+            }
+            weightedKeys.emplace_back(key);
+            weightedHashes.emplace_back(item.hash);
+        }
+        if (valid && !weightedKeys.empty()) {
+            valid = weightedSig.VerifyInsecureAggregated(weightedKeys, weightedHashes, legacyScheme);
+        }
+    }
+    if (valid) {
+        return verdict;
+    }
+
+    // are all messages from the same node? if yes, take a short path: only him
+    const bool oneSender{std::all_of(items.begin(), items.end(), [&](const auto& item) { return item.from == items.front().from; })};
+    verdict.bad = oneSender ? std::set<NodeId>{items.front().from} : SendersFailingAlone(items, legacyScheme);
+    if (verdict.bad.empty()) {
+        return verdict;
+    }
+
+    // The judgement of a node without the weights: the signatures and keys summed as they came
+    CBLSSignature sum{items.front().sig};
+    std::vector<CBLSPublicKey> keys;
+    std::vector<uint256> sumHashes;
+    keys.reserve(items.size());
+    sumHashes.reserve(items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i != 0) {
+            sum.AggregateInsecure(items[i].sig);
+        }
+        keys.emplace_back(items[i].key);
+        sumHashes.emplace_back(items[i].hash);
+    }
+    if (sum.VerifyInsecureAggregated(keys, sumHashes, legacyScheme)) {
+        // Not seen among honest nodes: somebody built signatures whose errors cancel out
+        LogPrint(BCLog::LLMQ, "%s -- %d bad senders pass the unweighted sum of the batch (%d messages): dropped, not punished\n",
+                 __func__, verdict.bad.size(), items.size());
+    } else {
+        verdict.punished = verdict.bad;
+    }
+    return verdict;
+}
+
+// The senders whose messages are dropped, and those of them to punish (VerifyDKGMessageSigs). A message from an unknown
+// member or with an invalid signature makes its sender bad and punished.
+template<typename Message>
+DKGMessageSigVerdict BatchVerifyMessageSigs(CDKGSession& session, const std::vector<std::pair<NodeId, std::shared_ptr<Message>>>& messages)
+{
+    DKGMessageSigVerdict verdict;
+    std::vector<DKGMessageSig> items;
+    items.reserve(messages.size());
     for (const auto& [nodeId, msg] : messages) {
         auto member = session.GetMember(msg->proTxHash);
         if (!member) {
             // should not happen as it was verified before
-            ret.emplace(nodeId);
+            verdict.bad.emplace(nodeId);
+            verdict.punished.emplace(nodeId);
             continue;
         }
 
@@ -644,79 +740,21 @@ std::set<NodeId> BatchVerifyMessageSigs(CDKGSession& session, const std::vector<
         // aggregating it. This guard is mandatory: it covers every
         // message type the batch verifier is instantiated for, including those whose
         // per-message PreVerifyMessage does not (yet) reject invalid signatures.
-        // Note: 'first' below tracks the first *accumulated* (valid) signature, not
-        // the first *examined* message, so skipping leading invalid sigs is safe.
-        if (!msg->sig.IsValid()) {
-            ret.emplace(nodeId);
+        // A registered operator key is valid (the ProTx is checked); the key is guarded the same way all the same.
+        const CBLSPublicKey& key{member->dmn->pdmnState->pubKeyOperator.Get()};
+        if (!msg->sig.IsValid() || !key.IsValid()) {
+            verdict.bad.emplace(nodeId);
+            verdict.punished.emplace(nodeId);
             continue;
         }
 
-        if (first) {
-            aggSig = msg->sig;
-        } else {
-            aggSig.AggregateInsecure(msg->sig);
-        }
-        first = false;
-
-        auto msgHash = msg->GetSignHash();
-        if (!messageHashesSet.emplace(msgHash).second) {
-            // can only happen in 2 cases:
-            // 1. Someone sent us the same message twice but with differing signature, meaning that at least one of them
-            //    must be invalid. In this case, we'd have to revert to single message verification nevertheless
-            // 2. Someone managed to find a way to create two different binary representations of a message that deserializes
-            //    to the same object representation. This would be some form of malleability. However, this shouldn't be
-            //    possible as only deterministic/unique BLS signatures and very simple data types are involved
-            revertToSingleVerification = true;
-            break;
-        }
-
-        pubKeys.emplace_back(member->dmn->pdmnState->pubKeyOperator.Get());
-        messageHashes.emplace_back(msgHash);
-    }
-    if (!revertToSingleVerification) {
-        if (pubKeys.empty()) {
-            // Every message had an unknown member or invalid signature; all such
-            // senders are already in ret. VerifyInsecureAggregated() asserts that
-            // the pubkey/hash spans are non-empty, so bail out here.
-            return ret;
-        }
-        if (aggSig.VerifyInsecureAggregated(pubKeys, messageHashes)) {
-            // all good
-            return ret;
-        }
-
-        // are all messages from the same node?
-        bool nodeIdsAllSame = std::adjacent_find( messages.begin(), messages.end(), [](const auto& first, const auto& second){
-            return first.first != second.first;
-        }) == messages.end();
-
-        // if yes, take a short path and return a set with only him
-        if (nodeIdsAllSame) {
-            ret.emplace(messages[0].first);
-            return ret;
-        }
-        // different nodes, let's figure out who are the bad ones
+        items.push_back(DKGMessageSig{nodeId, msg->GetSignHash(), msg->sig, key});
     }
 
-    for (const auto& [nodeId, msg] : messages) {
-        if (ret.count(nodeId)) {
-            continue;
-        }
-
-        auto member = session.GetMember(msg->proTxHash);
-        if (member == nullptr || !msg->sig.IsValid()) {
-            // Examined messages with these properties are already in ret, but the
-            // early break on a duplicate hash above can leave some unexamined.
-            // Stay defensive: never dereference a null member or verify an invalid sig.
-            ret.emplace(nodeId);
-            continue;
-        }
-        bool valid = msg->sig.VerifyInsecure(member->dmn->pdmnState->pubKeyOperator.Get(), msg->GetSignHash());
-        if (!valid) {
-            ret.emplace(nodeId);
-        }
-    }
-    return ret;
+    const DKGMessageSigVerdict sigs{VerifyDKGMessageSigs(items, bls::bls_legacy_scheme.load())};
+    verdict.bad.insert(sigs.bad.begin(), sigs.bad.end());
+    verdict.punished.insert(sigs.punished.begin(), sigs.punished.end());
+    return verdict;
 }
 
 static void RelayInvToParticipants(const CDKGSession& session, const CConnman& connman, PeerManager& peerman,
@@ -790,17 +828,19 @@ bool ProcessPendingMessageBatch(const CConnman& connman, CDKGSession& session, C
         return true;
     }
 
-    auto badNodes = BatchVerifyMessageSigs(session, preverifiedMessages);
-    if (!badNodes.empty()) {
-        for (auto nodeId : badNodes) {
+    const DKGMessageSigVerdict verdict{BatchVerifyMessageSigs(session, preverifiedMessages)};
+    for (const NodeId nodeId : verdict.bad) {
+        if (verdict.punished.count(nodeId) != 0) {
             LogPrint(BCLog::LLMQ_DKG, "%s -- failed to verify signature, peer=%d\n", __func__, nodeId);
             pendingMessages.Misbehaving(nodeId, 100, peerman);
+        } else {
+            LogPrint(BCLog::LLMQ_DKG, "%s -- failed to verify signature, dropped without a penalty, peer=%d\n", __func__, nodeId);
         }
     }
 
     for (const auto& p : preverifiedMessages) {
         const NodeId &nodeId = p.first;
-        if (badNodes.count(nodeId)) {
+        if (verdict.bad.count(nodeId)) {
             continue;
         }
         const std::optional<CInv> inv = session.ReceiveMessage(*p.second);
