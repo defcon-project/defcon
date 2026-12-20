@@ -14,6 +14,7 @@ from io import BytesIO
 
 from test_framework.authproxy import JSONRPCException
 from test_framework.messages import CBlock, CCbTx
+from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync
 
@@ -148,6 +149,8 @@ class LLMQChainLocksTest(DashTestFramework):
         self.test_coinbase_best_cl(self.nodes[0])
 
         self.log.info("Isolate node, mine on another, reconnect and submit CL via RPC")
+        # Cache a template, so the refusal below cannot come from CreateNewBlock alone
+        self.nodes[0].getblocktemplate()
         self.isolate_node(0)
         self.generate(self.nodes[1], 1, sync_fun=self.no_op)
         self.wait_for_chainlocked_block(self.nodes[1], self.nodes[1].getbestblockhash())
@@ -166,6 +169,19 @@ class LLMQChainLocksTest(DashTestFramework):
         assert_equal(best_0['height'], best_1['height'])
         assert_equal(best_0['signature'], best_1['signature'])
         assert_equal(best_0['known_block'], False)
+
+        self.log.info("Refuse to build blocks while the best ChainLock is above the tip")
+        node = self.nodes[0]
+        tip = node.getbestblockhash()
+        assert best_0['height'] > node.getblockcount()
+        # A peer of its own and no other node: getblocktemplate answers only with a peer
+        self.set_mn_threads_active(False)
+        node.setnetworkactive(True)
+        node.add_p2p_connection(P2PInterface())
+        assert_raises_rpc_error(-10, "waiting for the ChainLocked block", node.getblocktemplate)
+        assert_raises_rpc_error(-1, "would conflict with", self.generate, node, 1, sync_fun=self.no_op)
+        assert_equal(node.getbestblockhash(), tip)
+        node.disconnect_p2ps()
         self.reconnect_isolated_node(0, 1)
         self.sync_all()
 

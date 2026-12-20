@@ -148,6 +148,17 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     LOCK2(cs_main, m_mempool.cs);
     CBlockIndex* pindexPrev = m_chainstate.m_chain.Tip();
     assert(pindexPrev != nullptr);
+    // A block the best ChainLock does not build on is orphaned as soon as the locked block arrives.
+    if (!m_clhandler.CanBuildOn(*pindexPrev)) {
+        const std::string why{strprintf("%s: a block on %s would conflict with %s", __func__,
+                                        pindexPrev->GetBlockHash().ToString(), m_clhandler.GetBestChainLock().ToString())};
+        if (fProofOfStake) {
+            // The minter takes no template as nothing to stake on yet, and looks again shortly.
+            LogPrint(BCLog::POS, "%s\n", why);
+            return nullptr;
+        }
+        throw std::runtime_error(why);
+    }
     nHeight = pindexPrev->nHeight + 1;
 
     const bool fDIP0001Active_context{DeploymentActiveAfter(pindexPrev, chainparams.GetConsensus(), Consensus::DEPLOYMENT_DIP0001)};

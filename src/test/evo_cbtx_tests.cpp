@@ -2,6 +2,7 @@
 // Distributed under the MIT/X11 software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <test/util/llmq_chainlocks.h>
 #include <test/util/setup_common.h>
 
 #include <bls/bls.h>
@@ -263,6 +264,66 @@ BOOST_AUTO_TEST_CASE(malformed_historical_chainlock_is_not_absence)
         file << previous;
     }
     BOOST_CHECK_THROW(GetNonNullCoinbaseChainlock(&index), CoinbaseChainlockReadError);
+}
+
+// Only a ChainLock on the new block's own chain goes into its coinbase. One above the parent, its block not
+// connected yet, made bestCLHeightDiff wrap, and the template failed its own validity check; one on another branch
+// does not verify against this chain (after dash#8095). Either way the previous coinbase's lock goes in, here null.
+BOOST_AUTO_TEST_CASE(a_coinbase_takes_only_a_chainlock_on_its_own_chain)
+{
+    auto& clhandler = *Assert(m_node.llmq_ctx)->clhandler;
+    LOCK(cs_main);
+    CBlock previous;
+    BOOST_REQUIRE(ReadBlockFromDisk(previous, m_node.chainman->ActiveChain().Tip(), Params().GetConsensus()));
+    const uint256 parent_hash = previous.GetHash();
+    CCbTx previous_cbtx;
+    previous_cbtx.nVersion = CCbTx::Version::CLSIG_AND_BALANCE;
+    previous.vtx[0] = BlockWithCbTx(previous_cbtx).vtx[0];
+    {
+        CAutoFile file(OpenBlockFile(FlatFilePos{999, 0}), SER_DISK, CLIENT_VERSION);
+        BOOST_REQUIRE(!file.IsNull());
+        file << previous;
+    }
+    const uint256 grandparent_hash{uint256::ONE};
+    CBlockIndex grandparent;
+    grandparent.phashBlock = &grandparent_hash;
+    grandparent.nHeight = Params().GetConsensus().DIP0003Height - 1;
+    CBlockIndex parent;
+    parent.phashBlock = &parent_hash;
+    parent.pprev = &grandparent;
+    parent.nHeight = grandparent.nHeight + 1;
+    parent.nFile = 999;
+    parent.nStatus = BLOCK_HAVE_DATA;
+    BOOST_REQUIRE(!GetNonNullCoinbaseChainlock(&parent).has_value());
+
+    CBLSSecretKey sk;
+    sk.MakeNewKey();
+    const CBLSSignature lock_sig{sk.Sign(parent_hash, false)};
+    const auto take = [&](int height, const uint256& block_hash) {
+        const llmq::CChainLockSig best{height, block_hash, lock_sig};
+        llmq::ChainLocksTestAccess::SetBest(clhandler, best, ::SerializeHash(best));
+        uint32_t diff{42};
+        CBLSSignature sig{sk.Sign(uint256::ONE, false)};
+        const bool found{CalcCbTxBestChainlock(clhandler, &parent, diff, sig)};
+        return std::make_tuple(found, diff, sig);
+    };
+
+    {
+        const auto [found, diff, sig] = take(parent.nHeight + 1, uint256::ONE);
+        BOOST_CHECK_MESSAGE(!found && diff == 0 && !sig.IsValid(), "a ChainLock above the parent goes into the coinbase, diff " << diff);
+    }
+    {
+        const auto [found, diff, sig] = take(grandparent.nHeight, parent_hash);
+        BOOST_CHECK_MESSAGE(!found && diff == 0 && !sig.IsValid(), "a ChainLock on another branch goes into the coinbase");
+    }
+    {
+        const auto [found, diff, sig] = take(parent.nHeight, parent_hash);
+        BOOST_CHECK(found && diff == 0 && sig == lock_sig);
+    }
+    {
+        const auto [found, diff, sig] = take(grandparent.nHeight, grandparent_hash);
+        BOOST_CHECK(found && diff == 1 && sig == lock_sig);
+    }
 }
 
 BOOST_FIXTURE_TEST_CASE(storage_failure_is_not_a_consensus_rejection, QuorumHistoryReadSetup)
