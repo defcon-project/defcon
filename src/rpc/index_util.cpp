@@ -29,6 +29,17 @@ bool GetAddressIndex(CBlockTreeDB& block_tree_db, const uint160& addressHash, co
     return block_tree_db.ReadAddressIndex(addressHash, type, addressIndex, start, end);
 }
 
+bool GetAddressIndexPage(CBlockTreeDB& block_tree_db, const uint160& addressHash, const AddressType type,
+                         const int32_t start, const int32_t end, const std::optional<CAddressIndexKey>& after,
+                         const bool reverse, const bool group_by_tx, const size_t limit,
+                         std::vector<CAddressIndexEntry>& page, bool& more)
+{
+    AssertLockHeld(::cs_main);
+    EnsureAddressIndexAvailable();
+
+    return block_tree_db.ReadAddressIndexPage(addressHash, type, start, end, after, reverse, group_by_tx, limit, page, more);
+}
+
 bool GetAddressUnspentIndex(CBlockTreeDB& block_tree_db, const uint160& addressHash, const AddressType type,
                             std::vector<CAddressUnspentIndexEntry>& unspentOutputs, const bool height_sort)
 {

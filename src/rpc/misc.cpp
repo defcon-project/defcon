@@ -37,10 +37,12 @@
 #include <masternode/sync.h>
 #include <spork.h>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <set>
 #include <stdint.h>
+#include <tuple>
 #ifdef HAVE_MALLOC_INFO
 #include <malloc.h>
 #endif
@@ -698,10 +700,82 @@ static RPCHelpMan getaddressmempool()
     };
 }
 
+namespace {
+/** The paging of the address index calls, from the object form of their parameter: limit, reverse and after */
+struct AddressPaging {
+    //! The most items of a page; zero is no paging, and the call answers as it always did
+    size_t limit{0};
+    //! The newest first
+    bool reverse{false};
+    //! The next of the previous page, where this one starts; null for the first page
+    UniValue after;
+};
+
+AddressPaging ParseAddressPaging(const UniValue& param, const size_t address_count)
+{
+    AddressPaging paging;
+    if (!param.isObject()) return paging;
+    const UniValue& limit = find_value(param.get_obj(), "limit");
+    const UniValue& reverse = find_value(param.get_obj(), "reverse");
+    const UniValue& after = find_value(param.get_obj(), "after");
+    if (limit.isNull()) {
+        if (!reverse.isNull() || !after.isNull()) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "reverse and after go with limit");
+        }
+        return paging;
+    }
+    int64_t value{0};
+    if (!limit.isNum() || !ParseInt64(limit.getValStr(), &value) || value < 1) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "limit must be a whole number above zero");
+    }
+    if (address_count != 1) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "limit takes exactly one address");
+    }
+    if (!reverse.isNull() && !reverse.isBool()) {
+        throw JSONRPCError(RPC_TYPE_ERROR, "reverse must be true or false");
+    }
+    if (!after.isNull() && !after.isObject()) {
+        throw JSONRPCError(RPC_TYPE_ERROR, "after must be an object");
+    }
+    // No page holds more than an index can: a limit beyond what a size can hold is no limit
+    const uint64_t wanted{static_cast<uint64_t>(value)};
+    paging.limit = wanted > std::numeric_limits<size_t>::max() ? std::numeric_limits<size_t>::max() : static_cast<size_t>(wanted);
+    paging.reverse = reverse.isTrue();
+    paging.after = after;
+    return paging;
+}
+
+/** A field of after: a JSON number, whole, from zero to max */
+int64_t AfterNumber(const UniValue& after, const std::string& name, const int64_t max)
+{
+    const UniValue& field = find_value(after.get_obj(), name);
+    int64_t value{0};
+    if (!field.isNum() || !ParseInt64(field.getValStr(), &value) || value < 0 || value > max) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("after.%s must be a whole number from 0 to %d", name, max));
+    }
+    return value;
+}
+
+const RPCArg PAGING_LIMIT{"limit", RPCArg::Type::NUM, RPCArg::Optional::OMITTED,
+    "Pages the answer: the most items of a page, a whole number above zero. It takes exactly one address, and the answer is an object"};
+const RPCArg PAGING_REVERSE{"reverse", RPCArg::Type::BOOL, RPCArg::Default{false}, "With limit: the newest first"};
+} // namespace
+
 static RPCHelpMan getaddressutxos()
 {
+    const RPCResult utxo{RPCResult::Type::OBJ, "", "",
+                {
+                    {RPCResult::Type::STR, "address", "The address base58check encoded"},
+                    {RPCResult::Type::STR_HEX, "txid", "The output txid"},
+                    {RPCResult::Type::NUM, "outputIndex", "The output index"},
+                    {RPCResult::Type::STR_HEX, "script", "The script hex-encoded"},
+                    {RPCResult::Type::NUM, "satoshis", "The number of duffs of the output"},
+                    {RPCResult::Type::NUM, "height", "The block height"},
+                }};
     return RPCHelpMan{"getaddressutxos",
-        "\nReturns all unspent outputs for an address (requires addressindex to be enabled).\n",
+        "\nReturns all unspent outputs for an address (requires addressindex to be enabled).\n"
+        "With limit the outputs come in pages, by height and then in a fixed order within a height, the newest first with\n"
+        "reverse; the node reads all of the address's unspent outputs for every page (the index keeps them by txid).\n",
         {
             {"addresses", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED_NAMED_ARG, "",
                 {
@@ -710,24 +784,34 @@ static RPCHelpMan getaddressutxos()
                             {"address", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The base58check encoded address"},
                         },
                     },
+                    PAGING_LIMIT,
+                    PAGING_REVERSE,
+                    {"after", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED, "With limit: the next of the previous page, where this page starts",
+                        {
+                            {"height", RPCArg::Type::NUM, RPCArg::Optional::NO, ""},
+                            {"txid", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, ""},
+                            {"index", RPCArg::Type::NUM, RPCArg::Optional::NO, ""},
+                        },
+                    },
                 },
             },
         },
-        RPCResult{
-            RPCResult::Type::ARR, "", "",
-            {
-                {RPCResult::Type::OBJ, "", "",
+        RPCResults{
+            {"without limit", RPCResult::Type::ARR, "", "", {utxo}},
+            {"with limit", RPCResult::Type::OBJ, "", "",
                 {
-                    {RPCResult::Type::STR, "address", "The address base58check encoded"},
-                    {RPCResult::Type::STR_HEX, "txid", "The output txid"},
-                    {RPCResult::Type::NUM, "outputIndex", "The output index"},
-                    {RPCResult::Type::STR_HEX, "script", "The script hex-encoded"},
-                    {RPCResult::Type::NUM, "satoshis", "The number of duffs of the output"},
-                    {RPCResult::Type::NUM, "height", "The block height"},
+                    {RPCResult::Type::ARR, "utxos", "The page", {utxo}},
+                    {RPCResult::Type::OBJ, "next", /* optional */ true, "Only if more outputs follow: the after of the next page",
+                        {
+                            {RPCResult::Type::NUM, "height", "The block height of the page's last output"},
+                            {RPCResult::Type::STR_HEX, "txid", "Its txid"},
+                            {RPCResult::Type::NUM, "index", "Its output index"},
+                        }},
                 }},
-            }},
+        },
         RPCExamples{
             HelpExampleCli("getaddressutxos", "'{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"]}'")
+    + HelpExampleCli("getaddressutxos", "'{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"], \"limit\": 100, \"reverse\": true}'")
     + HelpExampleRpc("getaddressutxos", "{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"]}")
         },
     [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -737,6 +821,20 @@ static RPCHelpMan getaddressutxos()
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
     }
 
+    const AddressPaging paging{ParseAddressPaging(request.params[0], addresses.size())};
+    std::optional<std::tuple<int, uint256, uint32_t>> after;
+    if (!paging.after.isNull()) {
+        RPCTypeCheckObj(paging.after,
+            {
+                {"height", UniValueType(UniValue::VNUM)},
+                {"txid", UniValueType(UniValue::VSTR)},
+                {"index", UniValueType(UniValue::VNUM)},
+            }, /* fAllowNull = */ false, /* fStrict = */ true);
+        after.emplace(static_cast<int>(AfterNumber(paging.after, "height", std::numeric_limits<int32_t>::max())),
+                      ParseHashO(paging.after, "txid"),
+                      static_cast<uint32_t>(AfterNumber(paging.after, "index", std::numeric_limits<uint32_t>::max())));
+    }
+
     std::vector<CAddressUnspentIndexEntry> unspentOutputs;
 
     ChainstateManager& chainman = EnsureAnyChainman(request.context);
@@ -744,15 +842,14 @@ static RPCHelpMan getaddressutxos()
         LOCK(::cs_main);
         for (const auto& address : addresses) {
             if (!GetAddressUnspentIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second, unspentOutputs,
-                                        /* height_sort = */ true)) {
+                                        /* height_sort = */ paging.limit == 0)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
             }
         }
     }
 
-    UniValue result(UniValue::VARR);
-
-    for (const auto& [unspentKey, unspentValue] : unspentOutputs) {
+    const auto to_json = [](const CAddressUnspentIndexEntry& entry) {
+        const auto& [unspentKey, unspentValue] = entry;
         UniValue output(UniValue::VOBJ);
         std::string address;
         if (!getAddressFromIndex(unspentKey.m_address_type, unspentKey.m_address_bytes, address)) {
@@ -765,9 +862,46 @@ static RPCHelpMan getaddressutxos()
         output.pushKV("script", HexStr(unspentValue.m_tx_script));
         output.pushKV("satoshis", unspentValue.m_amount);
         output.pushKV("height", unspentValue.m_block_height);
-        result.push_back(output);
+        return output;
+    };
+
+    if (paging.limit == 0) {
+        UniValue result(UniValue::VARR);
+        for (const auto& entry : unspentOutputs) {
+            result.push_back(to_json(entry));
+        }
+        return result;
     }
 
+    // A page: by height, then by txid and output index, which no two outputs share; backwards with reverse
+    const auto position = [](const CAddressUnspentIndexEntry& entry) {
+        return std::make_tuple(entry.second.m_block_height, entry.first.m_tx_hash, entry.first.m_tx_index);
+    };
+    const auto before = [&](const CAddressUnspentIndexEntry& a, const CAddressUnspentIndexEntry& b) {
+        return paging.reverse ? position(b) < position(a) : position(a) < position(b);
+    };
+    std::sort(unspentOutputs.begin(), unspentOutputs.end(), before);
+    auto it = unspentOutputs.begin();
+    if (after) {
+        it = std::find_if(unspentOutputs.begin(), unspentOutputs.end(), [&](const CAddressUnspentIndexEntry& entry) {
+            return paging.reverse ? position(entry) < *after : *after < position(entry);
+        });
+    }
+    UniValue utxos(UniValue::VARR);
+    const CAddressUnspentIndexEntry* last{nullptr};
+    for (size_t taken{0}; it != unspentOutputs.end() && taken < paging.limit; ++it, ++taken) {
+        utxos.push_back(to_json(*it));
+        last = &*it;
+    }
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("utxos", utxos);
+    if (it != unspentOutputs.end() && last != nullptr) {
+        UniValue next(UniValue::VOBJ);
+        next.pushKV("height", last->second.m_block_height);
+        next.pushKV("txid", last->first.m_tx_hash.GetHex());
+        next.pushKV("index", static_cast<int64_t>(last->first.m_tx_index));
+        result.pushKV("next", next);
+    }
     return result;
 },
     };
@@ -775,8 +909,19 @@ static RPCHelpMan getaddressutxos()
 
 static RPCHelpMan getaddressdeltas()
 {
+    const RPCResult delta{RPCResult::Type::OBJ, "", "",
+                {
+                    {RPCResult::Type::NUM, "satoshis", "The difference of duffs"},
+                    {RPCResult::Type::STR_HEX, "txid", "The related txid"},
+                    {RPCResult::Type::NUM, "index", "The related input or output index"},
+                    {RPCResult::Type::NUM, "blockindex", "The related block index"},
+                    {RPCResult::Type::NUM, "height", "The block height"},
+                    {RPCResult::Type::STR, "address", "The base58check encoded address"},
+                }};
     return RPCHelpMan{"getaddressdeltas",
-        "\nReturns all changes for an address (requires addressindex to be enabled).\n",
+        "\nReturns all changes for an address (requires addressindex to be enabled).\n"
+        "With limit the changes come in pages, in the order of the index (by height and position in the block), the\n"
+        "newest first with reverse.\n",
         {
             {"addresses", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED_NAMED_ARG, "",
                 {
@@ -787,24 +932,38 @@ static RPCHelpMan getaddressdeltas()
                     },
                     {"start", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "The start block height (used together with end)"},
                     {"end", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "The end block height (used together with start)"},
+                    PAGING_LIMIT,
+                    PAGING_REVERSE,
+                    {"after", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED, "With limit: the next of the previous page, where this page starts",
+                        {
+                            {"height", RPCArg::Type::NUM, RPCArg::Optional::NO, ""},
+                            {"blockindex", RPCArg::Type::NUM, RPCArg::Optional::NO, ""},
+                            {"txid", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, ""},
+                            {"index", RPCArg::Type::NUM, RPCArg::Optional::NO, ""},
+                            {"spending", RPCArg::Type::BOOL, RPCArg::Optional::NO, ""},
+                        },
+                    },
                 },
             },
         },
-        RPCResult{
-            RPCResult::Type::ARR, "", "",
-            {
-                {RPCResult::Type::OBJ, "", "",
+        RPCResults{
+            {"without limit", RPCResult::Type::ARR, "", "", {delta}},
+            {"with limit", RPCResult::Type::OBJ, "", "",
                 {
-                    {RPCResult::Type::NUM, "satoshis", "The difference of duffs"},
-                    {RPCResult::Type::STR_HEX, "txid", "The related txid"},
-                    {RPCResult::Type::NUM, "index", "The related input or output index"},
-                    {RPCResult::Type::NUM, "blockindex", "The related block index"},
-                    {RPCResult::Type::NUM, "height", "The block height"},
-                    {RPCResult::Type::STR, "address", "The base58check encoded address"},
+                    {RPCResult::Type::ARR, "deltas", "The page", {delta}},
+                    {RPCResult::Type::OBJ, "next", /* optional */ true, "Only if more changes follow: the after of the next page",
+                        {
+                            {RPCResult::Type::NUM, "height", "The block height of the page's last change"},
+                            {RPCResult::Type::NUM, "blockindex", "Its block index"},
+                            {RPCResult::Type::STR_HEX, "txid", "Its txid"},
+                            {RPCResult::Type::NUM, "index", "Its input or output index"},
+                            {RPCResult::Type::BOOL, "spending", "Whether it is an input"},
+                        }},
                 }},
-            }},
+        },
         RPCExamples{
             HelpExampleCli("getaddressdeltas", "'{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"]}'")
+    + HelpExampleCli("getaddressdeltas", "'{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"], \"limit\": 100, \"reverse\": true}'")
     + HelpExampleRpc("getaddressdeltas", "{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"]}")
         },
     [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -829,18 +988,48 @@ static RPCHelpMan getaddressdeltas()
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
     }
 
+    const AddressPaging paging{ParseAddressPaging(request.params[0], addresses.size())};
+    std::optional<CAddressIndexKey> after;
+    if (!paging.after.isNull()) {
+        RPCTypeCheckObj(paging.after,
+            {
+                {"height", UniValueType(UniValue::VNUM)},
+                {"blockindex", UniValueType(UniValue::VNUM)},
+                {"txid", UniValueType(UniValue::VSTR)},
+                {"index", UniValueType(UniValue::VNUM)},
+                {"spending", UniValueType(UniValue::VBOOL)},
+            }, /* fAllowNull = */ false, /* fStrict = */ true);
+        const auto& [hash, type] = addresses.front();
+        after.emplace(type, hash,
+                      static_cast<int32_t>(AfterNumber(paging.after, "height", std::numeric_limits<int32_t>::max())),
+                      static_cast<uint32_t>(AfterNumber(paging.after, "blockindex", std::numeric_limits<uint32_t>::max())),
+                      ParseHashO(paging.after, "txid"),
+                      static_cast<uint32_t>(AfterNumber(paging.after, "index", std::numeric_limits<uint32_t>::max())),
+                      find_value(paging.after.get_obj(), "spending").get_bool());
+    }
+
     std::vector<CAddressIndexEntry> addressIndex;
+    bool more{false};
 
     ChainstateManager& chainman = EnsureAnyChainman(request.context);
     {
         LOCK(::cs_main);
-        for (const auto& address : addresses) {
-            // The range as it was given: with start 0 the index is read from the address's first entry up to
-            // end, and with no end (0) to its last (CBlockTreeDB::ReadAddressIndex)
-            if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
-                                 addressIndex, start, end))
-            {
+        if (paging.limit > 0) {
+            // One address; the page is read from the index in the range as it was given (below)
+            const auto& [hash, type] = addresses.front();
+            if (!GetAddressIndexPage(*chainman.m_blockman.m_block_tree_db, hash, type, start, end, after,
+                                     paging.reverse, /* group_by_tx = */ false, paging.limit, addressIndex, more)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
+            }
+        } else {
+            for (const auto& address : addresses) {
+                // The range as it was given: with start 0 the index is read from the address's first entry up to
+                // end, and with no end (0) to its last (CBlockTreeDB::ReadAddressIndex)
+                if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
+                                     addressIndex, start, end))
+                {
+                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
+                }
             }
         }
     }
@@ -863,7 +1052,21 @@ static RPCHelpMan getaddressdeltas()
         result.push_back(delta);
     }
 
-    return result;
+    if (paging.limit == 0) return result;
+
+    UniValue page(UniValue::VOBJ);
+    page.pushKV("deltas", result);
+    if (more && !addressIndex.empty()) {
+        const CAddressIndexKey& last{addressIndex.back().first};
+        UniValue next(UniValue::VOBJ);
+        next.pushKV("height", last.m_block_height);
+        next.pushKV("blockindex", static_cast<int64_t>(last.m_block_tx_pos));
+        next.pushKV("txid", last.m_tx_hash.GetHex());
+        next.pushKV("index", static_cast<int64_t>(last.m_tx_index));
+        next.pushKV("spending", last.m_tx_spent);
+        page.pushKV("next", next);
+    }
+    return page;
 },
     };
 }
@@ -1032,7 +1235,8 @@ static RPCHelpMan getaddressbalance()
 static RPCHelpMan getaddresstxids()
 {
     return RPCHelpMan{"getaddresstxids",
-        "\nReturns the txids for an address(es) (requires addressindex to be enabled).\n",
+        "\nReturns the txids for an address(es) (requires addressindex to be enabled).\n"
+        "With limit the txids come in pages, by height and position in the block, the newest first with reverse.\n",
         {
             {"addresses", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED_NAMED_ARG, "",
                 {
@@ -1043,15 +1247,34 @@ static RPCHelpMan getaddresstxids()
                     },
                     {"start", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "The start block height (used together with end)"},
                     {"end", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "The end block height (used together with start)"},
+                    PAGING_LIMIT,
+                    PAGING_REVERSE,
+                    {"after", RPCArg::Type::OBJ, RPCArg::Optional::OMITTED, "With limit: the next of the previous page, where this page starts",
+                        {
+                            {"height", RPCArg::Type::NUM, RPCArg::Optional::NO, ""},
+                            {"blockindex", RPCArg::Type::NUM, RPCArg::Optional::NO, ""},
+                        },
+                    },
                 },
             },
         },
-        RPCResult{
-            RPCResult::Type::ARR, "", "",
-            {{RPCResult::Type::STR_HEX, "transactionid", "The transaction id"}}
+        RPCResults{
+            {"without limit", RPCResult::Type::ARR, "", "",
+                {{RPCResult::Type::STR_HEX, "transactionid", "The transaction id"}}},
+            {"with limit", RPCResult::Type::OBJ, "", "",
+                {
+                    {RPCResult::Type::ARR, "txids", "The page",
+                        {{RPCResult::Type::STR_HEX, "transactionid", "The transaction id"}}},
+                    {RPCResult::Type::OBJ, "next", /* optional */ true, "Only if more transactions follow: the after of the next page",
+                        {
+                            {RPCResult::Type::NUM, "height", "The block height of the page's last transaction"},
+                            {RPCResult::Type::NUM, "blockindex", "Its position in the block"},
+                        }},
+                }},
         },
         RPCExamples{
             HelpExampleCli("getaddresstxids", "'{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"]}'")
+    + HelpExampleCli("getaddresstxids", "'{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"], \"limit\": 100, \"reverse\": true}'")
     + HelpExampleRpc("getaddresstxids", "{\"addresses\": [\"" + EXAMPLE_ADDRESS[0] + "\"]}")
         },
     [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
@@ -1073,18 +1296,64 @@ static RPCHelpMan getaddresstxids()
         }
     }
 
+    const AddressPaging paging{ParseAddressPaging(request.params[0], addresses.size())};
+    std::optional<CAddressIndexKey> after;
+    if (!paging.after.isNull()) {
+        RPCTypeCheckObj(paging.after,
+            {
+                {"height", UniValueType(UniValue::VNUM)},
+                {"blockindex", UniValueType(UniValue::VNUM)},
+            }, /* fAllowNull = */ false, /* fStrict = */ true);
+        // The transaction's key with the lowest txid, index and kind: each of its entries sorts at or above it
+        const auto& [hash, type] = addresses.front();
+        after.emplace(type, hash,
+                      static_cast<int32_t>(AfterNumber(paging.after, "height", std::numeric_limits<int32_t>::max())),
+                      static_cast<uint32_t>(AfterNumber(paging.after, "blockindex", std::numeric_limits<uint32_t>::max())),
+                      uint256{}, 0, false);
+    }
+
     std::vector<CAddressIndexEntry> addressIndex;
+    bool more{false};
 
     ChainstateManager& chainman = EnsureAnyChainman(request.context);
     {
         LOCK(::cs_main);
-        for (const auto& address : addresses) {
-            // The range as it was given (see getaddressdeltas)
-            if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
-                                 addressIndex, start, end)) {
+        if (paging.limit > 0) {
+            // One address; the entries of a transaction are adjacent, and the page counts transactions
+            const auto& [hash, type] = addresses.front();
+            if (!GetAddressIndexPage(*chainman.m_blockman.m_block_tree_db, hash, type, start, end, after,
+                                     paging.reverse, /* group_by_tx = */ true, paging.limit, addressIndex, more)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
             }
+        } else {
+            for (const auto& address : addresses) {
+                // The range as it was given (see getaddressdeltas)
+                if (!GetAddressIndex(*chainman.m_blockman.m_block_tree_db, address.first, address.second,
+                                     addressIndex, start, end)) {
+                    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for address");
+                }
+            }
         }
+    }
+
+    if (paging.limit > 0) {
+        UniValue txids(UniValue::VARR);
+        for (size_t i{0}; i < addressIndex.size(); ++i) {
+            const CAddressIndexKey& key{addressIndex[i].first};
+            const bool first_of_tx{i == 0 || addressIndex[i - 1].first.m_block_height != key.m_block_height ||
+                                   addressIndex[i - 1].first.m_block_tx_pos != key.m_block_tx_pos};
+            if (first_of_tx) txids.push_back(key.m_tx_hash.GetHex());
+        }
+        UniValue page(UniValue::VOBJ);
+        page.pushKV("txids", txids);
+        if (more && !addressIndex.empty()) {
+            const CAddressIndexKey& last{addressIndex.back().first};
+            UniValue next(UniValue::VOBJ);
+            next.pushKV("height", last.m_block_height);
+            next.pushKV("blockindex", static_cast<int64_t>(last.m_block_tx_pos));
+            page.pushKV("next", next);
+        }
+        return page;
     }
 
     std::set<std::pair<int, std::string> > txids;

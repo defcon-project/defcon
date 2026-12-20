@@ -168,6 +168,8 @@ public:
 
     void SeekToFirst();
 
+    void SeekToLast();
+
     template<typename K> void Seek(const K& key) {
         CDataStream ssKey(SER_DISK, CLIENT_VERSION);
         ssKey.reserve(DBWRAPPER_PREALLOC_KEY_SIZE);
@@ -182,6 +184,8 @@ public:
     }
 
     void Next();
+
+    void Prev();
 
     template<typename K> bool GetKey(K& key) {
         try {

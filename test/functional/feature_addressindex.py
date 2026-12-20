@@ -419,6 +419,7 @@ class AddressIndexTest(BitcoinTestFramework):
         assert_equal(len(mempool_deltas), 2)
 
         self.test_address_summary(mining_address, balance_mining)
+        self.test_address_paging(mining_address)
 
         self.log.info("Passed")
 
@@ -513,6 +514,181 @@ class AddressIndexTest(BitcoinTestFramework):
             assert_raises_rpc_error(-8, "height must be a whole number from 0 to the height of the tip",
                                     node.getaddressbalance, {"addresses": [address], "height": bad})
         assert "A block height of the active chain" in node.help("getaddressbalance")
+
+    def test_address_paging(self, mining_address):
+        self.log.info("Testing pages of the address calls...")
+        sender = self.nodes[0]
+        node = self.nodes[1]
+        address = node.getnewaddress()
+
+        def mine():
+            self.sync_all()
+            self.generate(sender, 1)
+            return node.getblockcount()
+
+        # Block A: two transactions in one block
+        sender.sendtoaddress(address, 3)
+        sender.sendtoaddress(address, 4)
+        h_a = mine()
+        # Block B: one transaction with two outputs to the address
+        script = bytes.fromhex(node.getaddressinfo(address)["scriptPubKey"])
+        tx = CTransaction()
+        tx.vout = [CTxOut(2 * COIN, script), CTxOut(5 * COIN, script)]
+        funded = sender.fundrawtransaction(tx.serialize().hex())
+        sender.sendrawtransaction(sender.signrawtransactionwithwallet(funded["hex"])["hex"], 0)
+        h_b = mine()
+        # Both of block B's outputs are unspent here: a page that ends between them, and the rest
+        unspent_b = sorted(node.getaddressutxos({"addresses": [address]}), key=lambda u: (u["height"], bytes.fromhex(u["txid"])[::-1], u["outputIndex"]))
+        assert_equal([u["height"] for u in unspent_b], [h_a, h_a, h_b, h_b])
+        first_b = node.getaddressutxos({"addresses": [address], "limit": 3})
+        rest_b = node.getaddressutxos({"addresses": [address], "limit": 3, "after": first_b["next"]})
+        assert_equal(first_b["utxos"] + rest_b["utxos"], unspent_b)
+        assert "next" not in rest_b
+        # Block C: a spend from the address back to it, its input and its output both with index 0; it spends one of
+        # block B's outputs, so block A's two outputs, of two transactions, stay unspent at one height
+        coin = next(u for u in node.getaddressutxos({"addresses": [address]}) if u["satoshis"] == 5 * COIN)
+        raw = node.createrawtransaction([{"txid": coin["txid"], "vout": coin["outputIndex"]}], {address: Decimal("4.999")})
+        node.sendrawtransaction(node.signrawtransactionwithwallet(raw)["hex"], 0)
+        h_c = mine()
+        # Block D: one more payment
+        sender.sendtoaddress(address, 1)
+        h_d = mine()
+
+        def read(method, key, request):
+            # All the pages of a request, the next of one page as the after of the next one
+            request = dict(request)
+            items = []
+            while True:
+                answer = method(request)
+                page = answer[key]
+                # a next is given only while items follow: with the index unchanged between the requests it never
+                # leads to an empty page
+                assert page or "after" not in request, f"a next led to an empty page: {request}"
+                items += page
+                if "next" not in answer:
+                    assert len(page) <= request["limit"]
+                    return items
+                assert_equal(len(page), request["limit"])
+                assert answer["next"] != request.get("after"), f"a next repeated the after: {request}"
+                request["after"] = answer["next"]
+
+        deltas = node.getaddressdeltas({"addresses": [address]})
+        txids = node.getaddresstxids({"addresses": [address]})
+        utxos = node.getaddressutxos({"addresses": [address]})
+        assert_equal(len(deltas), 7)
+        assert_equal(len(txids), 5)
+        assert_equal(len(utxos), 5)
+        assert_equal([d["height"] for d in deltas], [h_a, h_a, h_b, h_b, h_c, h_c, h_d])
+        spend = [d for d in deltas if d["height"] == h_c]
+        assert_equal(sorted((d["index"], d["satoshis"] < 0) for d in spend), [(0, False), (0, True)])
+        # Outputs by height, then by txid as the node orders it (its bytes from the last one) and output index
+        utxo_order = sorted(utxos, key=lambda u: (u["height"], bytes.fromhex(u["txid"])[::-1], u["outputIndex"]))
+
+        self.log.info("Pages joined are the answer without pages, at every page size, both ways")
+        one = {"addresses": [address]}
+        for limit in range(1, 9):
+            for reverse in (False, True):
+                request = {**one, "limit": limit, "reverse": reverse}
+                order = (lambda items: items[::-1]) if reverse else (lambda items: items)
+                assert_equal(read(node.getaddressdeltas, "deltas", request), order(deltas))
+                assert_equal(read(node.getaddresstxids, "txids", request), order(txids))
+                assert_equal(read(node.getaddressutxos, "utxos", request), order(utxo_order))
+
+        self.log.info("A page ends inside a transaction: the next names the entry, its kind too")
+        first = node.getaddressdeltas({**one, "limit": 5})
+        assert_equal(first["deltas"], deltas[:5])
+        assert_equal(first["next"]["height"], h_c)
+        assert_equal(first["next"]["spending"], deltas[4]["satoshis"] < 0)
+        assert_equal(first["next"]["txid"], deltas[4]["txid"])
+        assert_equal(first["next"]["index"], 0)
+        assert_equal(node.getaddressdeltas({**one, "limit": 1, "after": first["next"]})["deltas"], [deltas[5]])
+        # A transaction's entries are one item of the txids pages
+        three = node.getaddresstxids({**one, "limit": 3})
+        assert_equal(three["txids"], txids[:3])
+        assert_equal(three["next"], {"height": h_b, "blockindex": deltas[2]["blockindex"]})
+
+        self.log.info("Within a range of heights")
+        for start, end in ((h_a, h_c), (h_b, h_b), (h_b, h_d)):
+            ranged = {**one, "start": start, "end": end}
+            for limit in (1, 2, 3):
+                for reverse in (False, True):
+                    order = (lambda items: items[::-1]) if reverse else (lambda items: items)
+                    request = {**ranged, "limit": limit, "reverse": reverse}
+                    assert_equal(read(node.getaddressdeltas, "deltas", request), order(node.getaddressdeltas(ranged)))
+                    assert_equal(read(node.getaddresstxids, "txids", request), order(node.getaddresstxids(ranged)))
+        # An after beyond the range in the direction the walk comes from: the walk starts at the bound
+        early = {"height": 0, "blockindex": 0}
+        assert_equal(node.getaddresstxids({**one, "start": h_b, "end": h_c, "limit": 10, "after": early})["txids"],
+                     node.getaddresstxids({**one, "start": h_b, "end": h_c}))
+        late = {"height": h_d + 1000, "blockindex": 0}
+        assert_equal(node.getaddresstxids({**one, "start": h_b, "end": h_c, "limit": 10, "reverse": True, "after": late})["txids"],
+                     node.getaddresstxids({**one, "start": h_b, "end": h_c})[::-1])
+
+        self.log.info("A long history: the newest first without reading it all")
+        mining = {"addresses": [mining_address]}
+        history = node.getaddressdeltas(mining)
+        # 105 generated outputs at least: the pages of 64 below are more than one
+        assert len(history) > 105
+        assert_equal(node.getaddressdeltas({**mining, "limit": 5, "reverse": True})["deltas"], history[-5:][::-1])
+        assert_equal(read(node.getaddressdeltas, "deltas", {**mining, "limit": 64}), history)
+        assert_equal(read(node.getaddresstxids, "txids", {**mining, "limit": 64, "reverse": True}),
+                     node.getaddresstxids(mining)[::-1])
+
+        self.log.info("The next of a page holds while blocks come")
+        start_page = node.getaddressdeltas({**one, "limit": 4})
+        sender.sendtoaddress(address, 2)
+        mine()
+        rest = read(node.getaddressdeltas, "deltas", {**one, "limit": 4, "after": start_page["next"]})
+        assert_equal(start_page["deltas"] + rest, node.getaddressdeltas(one))
+
+        self.log.info("An address with no entries: an empty page and no next")
+        empty = {"addresses": [node.getnewaddress()], "limit": 3}
+        assert_equal(node.getaddressdeltas(empty), {"deltas": []})
+        assert_equal(node.getaddresstxids(empty), {"txids": []})
+        assert_equal(node.getaddressutxos(empty), {"utxos": []})
+
+        self.log.info("Without limit the answers are the arrays they were")
+        assert_equal(node.getaddressdeltas(one), node.getaddressdeltas({**one, "limit": 1000})["deltas"])
+        assert isinstance(node.getaddresstxids(address), list)
+        assert isinstance(node.getaddressutxos(one), list)
+        # a field given as null is one left out
+        assert_equal(node.getaddressdeltas({**one, "limit": None}), node.getaddressdeltas(one))
+        assert_equal(node.getaddressdeltas({**one, "limit": 3, "reverse": None, "after": None}), node.getaddressdeltas({**one, "limit": 3}))
+
+        self.log.info("Wrong paging is refused")
+        for method in (node.getaddressdeltas, node.getaddresstxids, node.getaddressutxos):
+            for bad in (0, -1, 1.5, 5.0, 1e16, "2", True):
+                assert_raises_rpc_error(-8, "limit must be a whole number above zero", method, {**one, "limit": bad})
+            assert_raises_rpc_error(-8, "limit takes exactly one address", method,
+                                    {"addresses": [address, mining_address], "limit": 2})
+            assert_raises_rpc_error(-8, "limit takes exactly one address", method, {"addresses": [address, address], "limit": 2})
+            assert_raises_rpc_error(-8, "reverse and after go with limit", method, {**one, "reverse": True})
+            assert_raises_rpc_error(-8, "reverse and after go with limit", method, {**one, "after": {}})
+            assert_raises_rpc_error(-3, "reverse must be true or false", method, {**one, "limit": 2, "reverse": 1})
+            assert_raises_rpc_error(-3, "after must be an object", method, {**one, "limit": 2, "after": [1]})
+        full_after = {"height": h_a, "blockindex": 1, "txid": "00" * 32, "index": 0, "spending": False}
+        # every field of after is required, each call's own
+        for name, after in (("getaddressdeltas", full_after), ("getaddresstxids", {"height": h_a, "blockindex": 1}),
+                            ("getaddressutxos", {"height": h_a, "txid": "00" * 32, "index": 0})):
+            for key in after:
+                assert_raises_rpc_error(-3, f"Missing {key}", getattr(node, name),
+                                        {**one, "limit": 2, "after": {k: v for k, v in after.items() if k != key}})
+        assert_raises_rpc_error(-3, "Unexpected key extra", node.getaddressdeltas,
+                                {**one, "limit": 2, "after": {**full_after, "extra": 1}})
+        for field, bad in (("height", -1), ("height", 2**31), ("blockindex", 2**32), ("index", -1), ("height", 1.5)):
+            assert_raises_rpc_error(-8, f"after.{field} must be a whole number from 0 to", node.getaddressdeltas,
+                                    {**one, "limit": 2, "after": {**full_after, field: bad}})
+        assert_raises_rpc_error(-8, "txid must be of length 64", node.getaddressdeltas,
+                                {**one, "limit": 2, "after": {**full_after, "txid": "ab"}})
+        assert_raises_rpc_error(-3, "Expected type bool for spending", node.getaddressdeltas,
+                                {**one, "limit": 2, "after": {**full_after, "spending": 0}})
+        assert_raises_rpc_error(-8, "after.index must be a whole number from 0 to", node.getaddressutxos,
+                                {**one, "limit": 2, "after": {"height": 1, "txid": "00" * 32, "index": 2**32}})
+        for name in ("getaddressdeltas", "getaddresstxids", "getaddressutxos"):
+            text = node.help(name)
+            assert "the most items of a page" in text, name
+            # the summary line shows the fields of after
+            assert '"after":{"height":n,' in text.splitlines()[0], name
 
 
 if __name__ == '__main__':
