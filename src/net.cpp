@@ -4844,7 +4844,7 @@ bool CConnman::TryMarkVerified(NodeId id, const uint256& proregtx_hash, const ui
             }
         }
         if (verified_inbound >= MAX_VERIFIED_INBOUND_PER_PROTX) {
-            LogPrint(BCLog::NET_NETCONN,
+            LogPrint(BCLog::NET_NETCONN, /* Continued */
                      "CConnman::%s -- refusing to verify masternode %s: already %d verified inbound connections, peer=%d\n",
                      __func__, proregtx_hash.ToString(), verified_inbound, id);
             return false;

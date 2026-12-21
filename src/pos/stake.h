@@ -10,7 +10,6 @@
 #include <index/txindex.h>
 #include <node/miner.h>
 #include <pos/kernel.h>
-#include <index/txindex.h>
 #include <wallet/coincontrol.h>
 #include <wallet/wallet.h>
 

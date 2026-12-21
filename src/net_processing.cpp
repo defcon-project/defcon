@@ -7016,7 +7016,7 @@ bool PeerManagerImpl::ChargeDSLMessageBudget(const CNode& pfrom, Peer& peer)
         const uint64_t dropped{++peer.m_dsl_rate_limited};
         if (peer.m_dsl_rate_limited_logged != height) {
             peer.m_dsl_rate_limited_logged = height;
-            LogPrint(BCLog::NET, "DSL -- message from peer=%d dropped unread, per-peer budget exhausted "
+            LogPrint(BCLog::NET, "DSL -- message from peer=%d dropped unread, per-peer budget exhausted " /* Continued */
                                  "(%d dropped in all; cap %d, %f returned per block)\n",
                      pfrom.GetId(), dropped, static_cast<int64_t>(budget), per_block);
         }
@@ -8067,7 +8067,7 @@ try
                     untrusted.insert(held.departed.begin(), held.departed.end());
                 }
             }
-            LogPrint(BCLog::NET, "DSL -- %d of %d held announcement(s) for epoch %d accepted once its base block connected "
+            LogPrint(BCLog::NET, "DSL -- %d of %d held announcement(s) for epoch %d accepted once its base block connected " /* Continued */
                                  "(%d refused for a bad signature, %d skipped: vouched for only by peers that delivered one)\n",
                      accepted_count, early.size(), epoch, refused_count, skipped_count);
         }
