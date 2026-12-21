@@ -5294,7 +5294,7 @@ static RPCHelpMan listblsaddresses()
     UniValue obj(UniValue::VOBJ);
     std::map<unsigned int, std::string> addresses = pwallet->GetBLSAddresses();
     for (const auto& address : addresses) {
-        obj.pushKV(std::to_string(address.first), address.second);
+        obj.pushKV(ToString(address.first), address.second);
     }
     return obj;
 },

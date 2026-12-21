@@ -18,6 +18,7 @@
 #include <llmq/utils.h>
 #include <random.h>
 #include <sync.h>
+#include <util/string.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
@@ -150,7 +151,7 @@ BOOST_FIXTURE_TEST_CASE(short_commitment_debug_logging_is_safe, RegTestingSetup)
                 BOOST_REQUIRE_EQUAL(log_lines.size(), 1U);
                 std::string expected = "validMembers[";
                 for (size_t i = 0; i < std::min(size, size_t(params.size)); ++i) {
-                    expected += "v[" + std::to_string(i) + "]=0";
+                    expected += "v[" + ToString(i) + "]=0";
                 }
                 expected += "] signers[]";
                 BOOST_CHECK(log_lines.front().find(expected) != std::string::npos);

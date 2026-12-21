@@ -20,6 +20,7 @@
 #include <script/standard.h>
 #include <spork.h>
 #include <test/util/setup_common.h>
+#include <util/string.h>
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
@@ -78,7 +79,7 @@ BOOST_FIXTURE_TEST_CASE(the_bundle_retires_superblocks_at_its_height, MainNetSet
     dormant.nSuperblocksRetiredHeight = UNSET;
     for (const int height : {1, 1000, 100000, 10000000}) {
         BOOST_CHECK_MESSAGE(AreSuperblocksEnabled(sporkman, height, dormant) == spork,
-                            "the answer at " + std::to_string(height) + " is not the spork's, with no height set");
+                            "the answer at " + ToString(height) + " is not the spork's, with no height set");
     }
 
     // Scheduled by hand at another height, as the bundle does: the spork still
@@ -203,9 +204,9 @@ BOOST_FIXTURE_TEST_CASE(superblock_schedule_vs_gate_heights_on_devnet, DevNetSet
     if (first % cycle != 0) first += cycle - first % cycle;
     BOOST_REQUIRE(CSuperblock::IsValidBlockHeight(first));
     BOOST_CHECK_MESSAGE(first >= c.nPosCoinbaseBoundActivationHeight,
-                        "devnet: first scheduled height " + std::to_string(first) + ", nSuperblocksRetiredHeight " +
-                            std::to_string(c.nSuperblocksRetiredHeight) + ", nPosCoinbaseBoundActivationHeight " +
-                            std::to_string(c.nPosCoinbaseBoundActivationHeight));
+                        "devnet: first scheduled height " + ToString(first) + ", nSuperblocksRetiredHeight " +
+                            ToString(c.nSuperblocksRetiredHeight) + ", nPosCoinbaseBoundActivationHeight " +
+                            ToString(c.nPosCoinbaseBoundActivationHeight));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

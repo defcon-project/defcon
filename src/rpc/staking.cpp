@@ -19,6 +19,7 @@
 #include <rpc/util.h>
 #include <univalue.h>
 #include <util/strencodings.h>
+#include <util/string.h>
 #include <validation.h>
 #include <warnings.h>
 
@@ -237,7 +238,7 @@ static RPCHelpMan getstakinginfo()
             obj2.pushKV("excluded", excluded);
         }
 
-        obj.pushKV(std::to_string(y), obj2);
+        obj.pushKV(ToString(y), obj2);
     }
 
     return obj;
@@ -298,7 +299,7 @@ static RPCHelpMan liststakingwallets()
         obj2.pushKV("name", this_wallet->GetName());
         obj2.pushKV("enabled", wallets_snapshot[y].CanStake());
         obj2.pushKV("balance", FormatMoney(this_wallet->GetAvailableBalance() - this_wallet->nReserveBalance));
-        obj.pushKV(std::to_string(y), obj2);
+        obj.pushKV(ToString(y), obj2);
     }
 
     return obj;

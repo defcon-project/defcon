@@ -9,6 +9,7 @@
 #include <pos/kernel.h>
 #include <pow.h>
 #include <primitives/transaction.h>
+#include <util/string.h>
 #include <util/system.h>
 #include <validation.h>
 
@@ -727,7 +728,7 @@ BOOST_AUTO_TEST_CASE(every_genesis_satisfies_its_own_pow)
         const CBlock& genesis = params->GenesisBlock();
         BOOST_CHECK_MESSAGE(CheckProofOfWork(genesis.GetHash(), genesis.nBits, params->GetConsensus()),
                             chain + ": the genesis block does not satisfy its own nBits (nonce " +
-                                std::to_string(genesis.nNonce) + ", hash " + genesis.GetHash().ToString() + ")");
+                                ToString(genesis.nNonce) + ", hash " + genesis.GetHash().ToString() + ")");
     }
 
     gArgs.SoftSetBoolArg("-devnet", true);
@@ -736,7 +737,7 @@ BOOST_AUTO_TEST_CASE(every_genesis_satisfies_its_own_pow)
         for (const CBlock* genesis : {&params->GenesisBlock(), &params->DevNetGenesisBlock()}) {
             BOOST_CHECK_MESSAGE(CheckProofOfWork(genesis->GetHash(), genesis->nBits, params->GetConsensus()),
                                 "devnet: a genesis block does not satisfy its own nBits (nonce " +
-                                    std::to_string(genesis->nNonce) + ", hash " + genesis->GetHash().ToString() + ")");
+                                    ToString(genesis->nNonce) + ", hash " + genesis->GetHash().ToString() + ")");
         }
     }
     gArgs.ForceRemoveArg("devnet");

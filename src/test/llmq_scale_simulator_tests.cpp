@@ -21,6 +21,7 @@
 #include <hash.h>
 #include <pubkey.h>
 #include <test/util/setup_common.h>
+#include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -64,17 +65,9 @@ uint64_t ReadEnvU64(const char* name, uint64_t fallback)
 {
     const char* value = std::getenv(name);
     if (value == nullptr || *value == '\0') return fallback;
-    try {
-        size_t consumed{0};
-        const uint64_t parsed = std::stoull(value, &consumed, 10);
-        if (consumed != std::string(value).size()) {
-            BOOST_FAIL(std::string{name} + " contains trailing characters");
-        }
-        return parsed;
-    } catch (const std::exception& e) {
-        BOOST_FAIL(std::string{"Invalid "} + name + ": " + e.what());
-    }
-    return fallback;
+    const auto parsed{ToIntegral<uint64_t>(value)};
+    if (!parsed) BOOST_FAIL(std::string{"Invalid "} + name + ": not an unsigned decimal number");
+    return parsed.value_or(fallback);
 }
 
 std::vector<size_t> ReadPopulations()
@@ -86,7 +79,9 @@ std::vector<size_t> ReadPopulations()
     std::string token;
     while (std::getline(stream, token, ',')) {
         if (token.empty()) continue;
-        const size_t population = std::stoull(token);
+        const auto parsed{ToIntegral<size_t>(token)};
+        if (!parsed) BOOST_FAIL("Population is not an unsigned decimal number: " + token);
+        const size_t population = parsed.value_or(0);
         if (population < 60 || population > 15000) {
             BOOST_FAIL("Population must be between 60 and 15000");
         }

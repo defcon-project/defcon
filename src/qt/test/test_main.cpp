@@ -18,6 +18,7 @@
 #include <qt/test/uritests.h>
 #include <qt/test/trafficgraphdatatests.h>
 #include <test/util/setup_common.h>
+#include <tinyformat.h>
 
 #ifdef ENABLE_WALLET
 #include <qt/test/abysstests.h>
@@ -29,8 +30,8 @@
 #include <QApplication>
 #include <QObject>
 #include <QTest>
-#include <cstdio>
 #include <functional>
+#include <iostream>
 #include <string>
 
 #if defined(QT_STATIC)
@@ -61,7 +62,7 @@ int main(int argc, char* argv[])
         const std::string arg{argv[i]};
         if (arg.compare(0, 8, "--suite=") != 0) continue;
         if (!suite.empty() || arg.size() == 8) {
-            std::fprintf(stderr, "Use one non-empty --suite=ClassName selector\n");
+            tfm::format(std::cerr, "Use one non-empty --suite=ClassName selector\n");
             return 1;
         }
         suite = arg.substr(8);
@@ -142,7 +143,7 @@ int main(int argc, char* argv[])
     TrafficGraphDataTests test7;
     run(test7);
     if (!matched) {
-        std::fprintf(stderr, "Unknown or unavailable Qt test suite: %s\n", suite.c_str());
+        tfm::format(std::cerr, "Unknown or unavailable Qt test suite: %s\n", suite);
         return 1;
     }
     return fInvalid;

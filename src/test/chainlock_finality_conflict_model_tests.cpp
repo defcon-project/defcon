@@ -9,6 +9,8 @@
  * behavior without changing production consensus or chain selection.
  */
 
+#include <util/string.h>
+
 #include <boost/test/unit_test.hpp>
 
 #include <cstdint>
@@ -155,7 +157,7 @@ BOOST_AUTO_TEST_CASE(invalid_flood_does_not_create_conflict)
     TestFinalityConflictStore store;
     for (int i = 0; i < 1000; ++i) {
         BOOST_CHECK(!store.Add(TestEvidence{
-            100, "invalid-" + std::to_string(i), "bad", false}));
+            100, "invalid-" + ToString(i), "bad", false}));
     }
     BOOST_CHECK(store.State() == TestFinalityState::NORMAL);
     BOOST_CHECK(store.SigningAllowed());

@@ -14,6 +14,7 @@
 #include <streams.h>
 #include <util/irange.h>
 #include <util/strencodings.h>
+#include <util/string.h>
 #include <version.h>
 
 #include <boost/test/unit_test.hpp>
@@ -683,7 +684,7 @@ void RightMessages(const bool legacy)
     for (const uint32_t count : {1U, 8U, 32U}) {
         std::vector<Item> items;
         for (uint32_t i = 1; i <= count; ++i) items.push_back(Right(i % 3, i, HashOf(100 + i), legacy));
-        CheckBatch(std::to_string(count) + " right messages over as many hashes", items, {}, {}, {}, legacy);
+        CheckBatch(ToString(count) + " right messages over as many hashes", items, {}, {}, {}, legacy);
     }
     std::vector<Item> items;
     for (uint32_t i = 1; i <= 8; ++i) items.push_back(Right(i % 3, i, HashOf(1), legacy));
@@ -884,7 +885,7 @@ void OffTheCurve()
     // The signature with the key, alone: bad every time. Each run draws its weights anew, and none is to reach these
     // elements: a number times such an element is not what the weights are for.
     for (int i = 0; i < 16; ++i) {
-        CheckBatch("a signature and a key off the curve, run " + std::to_string(i),
+        CheckBatch("a signature and a key off the curve, run " + ToString(i),
                    {Item{1, 1, HashOf(50), *off_sig, *off_key}}, {1}, {}, {}, legacy);
     }
 }
@@ -1088,7 +1089,7 @@ void DKGMessages(const bool legacy)
     for (const uint32_t count : {1U, 8U}) {
         std::vector<Item> items;
         for (uint32_t i = 1; i <= count; ++i) items.push_back(Right(i % 3, i, HashOf(100 + i), legacy));
-        CheckDKG(std::to_string(count) + " right messages", items, {}, {}, legacy);
+        CheckDKG(ToString(count) + " right messages", items, {}, {}, legacy);
     }
 
     // The pair: both messages are dropped, and the sum before the weights takes them, so nobody is punished

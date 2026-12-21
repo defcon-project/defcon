@@ -3020,13 +3020,13 @@ void BitcoinGUI::setStakingStatus()
     };
     int active_wallets = ReturnActiveStakingWallets();
     if (active_wallets > 0) {
-        char walletMessage[32];
-        memset(walletMessage, 0, sizeof(walletMessage));
-        sprintf(walletMessage, "Staking on %d wallets", active_wallets);
+        // Shown as it is, as before: tr() was handed the text with the number already in it, and no catalog that is
+        // shipped has such a text.
+        const QString wallet_message{QString("Staking on %1 wallets").arg(active_wallets)};
         if (fIsStaking && !fTryToSync) {
             labelStakingIcon->show();
             icon("staking_active", "leaf", GUIUtil::ThemedColor::GREEN);
-            labelStakingIcon->setToolTip(tr(walletMessage));
+            labelStakingIcon->setToolTip(wallet_message);
         } else if (!fIsStaking && fTryToSync) {
             labelStakingIcon->show();
             icon("staking_stalled", "clock-pause", GUIUtil::ThemedColor::ORANGE);
