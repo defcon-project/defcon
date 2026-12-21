@@ -4772,7 +4772,7 @@ bool CChainState::LoadChainTip()
 
     if (tip && tip->GetBlockHash() == coins_cache.GetBestBlock()) {
         if (!IsForkRecoveryAnchorValid(tip, tip->nHeight, m_params.GetConsensus())) {
-            LogPrintf("ERROR: Loaded chain tip %s at height %d does not contain the canonical fork-recovery anchor. "
+            LogPrintf("ERROR: Loaded chain tip %s at height %d does not contain the canonical fork-recovery anchor. " /* Continued */
                       "Restart with -reindex and canonical peers.\n",
                       tip->GetBlockHash().ToString(), tip->nHeight);
             return false;
@@ -4786,7 +4786,7 @@ bool CChainState::LoadChainTip()
         return false;
     }
     if (!IsForkRecoveryAnchorValid(pindex, pindex->nHeight, m_params.GetConsensus())) {
-        LogPrintf("ERROR: Stored chain tip %s at height %d does not contain the canonical fork-recovery anchor. "
+        LogPrintf("ERROR: Stored chain tip %s at height %d does not contain the canonical fork-recovery anchor. " /* Continued */
                   "Restart with -reindex and canonical peers.\n",
                   pindex->GetBlockHash().ToString(), pindex->nHeight);
         return false;
@@ -4813,7 +4813,7 @@ bool CChainState::NeedsV231Revalidation() const
     const int activation_height{m_params.GetConsensus().nV231ActivationHeight};
     for (const CBlockIndex* block{m_chain.Tip()}; block != nullptr && block->nHeight >= activation_height; block = block->pprev) {
         if (!(block->nStatus & BLOCK_V231_RULES)) {
-            LogPrintf("ERROR: The active chain holds block %s at height %d, at or above the v23.1 activation height %d, "
+            LogPrintf("ERROR: The active chain holds block %s at height %d, at or above the v23.1 activation height %d, " /* Continued */
                       "which a version from before v23.1 connected without the rules of that height. "
                       "Restart with -reindex.\n",
                       block->GetBlockHash().ToString(), block->nHeight, activation_height);
@@ -4842,7 +4842,7 @@ bool CChainState::NeedsTxVersionRevalidation()
         CBlockIndex* block{*it};
         CBlock stored;
         if (!ReadBlockFromDisk(stored, block, consensus_params)) {
-            LogPrintf("ERROR: Block %s at height %d of the active chain cannot be read to check its transaction "
+            LogPrintf("ERROR: Block %s at height %d of the active chain cannot be read to check its transaction " /* Continued */
                       "versions. Restart with -reindex.\n",
                       block->GetBlockHash().ToString(), block->nHeight);
             return true;
@@ -4851,21 +4851,21 @@ bool CChainState::NeedsTxVersionRevalidation()
         // where they are as many as the node counted when it took the block (nTx), and pass the check of the merkle
         // root of its header. The count is needed too: a merkle root alone does not fix the depth of its tree.
         if (stored.vtx.size() != block->nTx) {
-            LogPrintf("ERROR: Block %s at height %d of the active chain was read with %u transactions, where the node "
+            LogPrintf("ERROR: Block %s at height %d of the active chain was read with %u transactions, where the node " /* Continued */
                       "took it with %u. Restart with -reindex.\n",
                       block->GetBlockHash().ToString(), block->nHeight, stored.vtx.size(), block->nTx);
             return true;
         }
         BlockValidationState merkle_state;
         if (!CheckMerkleRoot(stored, merkle_state)) {
-            LogPrintf("ERROR: The transactions read for block %s at height %d of the active chain do not pass the "
+            LogPrintf("ERROR: The transactions read for block %s at height %d of the active chain do not pass the " /* Continued */
                       "check of its merkle root (%s). Restart with -reindex.\n",
                       block->GetBlockHash().ToString(), block->nHeight, merkle_state.ToString());
             return true;
         }
         for (const auto& stored_tx : stored.vtx) {
             if (stored_tx->nVersion < 0) {
-                LogPrintf("ERROR: The active chain holds block %s at height %d, at or above the DIP3 height %d, with "
+                LogPrintf("ERROR: The active chain holds block %s at height %d, at or above the DIP3 height %d, with " /* Continued */
                           "transaction %s of a negative version, which an earlier version accepted. Restart with "
                           "-reindex.\n",
                           block->GetBlockHash().ToString(), block->nHeight, consensus_params.DIP0003Height,

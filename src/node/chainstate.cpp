@@ -102,14 +102,14 @@ static bool ReconcileEvoDBToTip(ChainstateManager& chainman,
         // CDeterministicMNManager::MigrationAlreadyDone (deterministicmns.cpp:1341).
         for (const std::string& older_marker : {std::string{"b_b3"}, std::string{"b_b4"}, std::string{"b_b5"}}) {
             if (evodb.GetRawDB().Exists(older_marker)) {
-                LogPrintf("%s -- evodb carries the older marker %s and no %s: this database is not migrated, "
+                LogPrintf("%s -- evodb carries the older marker %s and no %s: this database is not migrated, " /* Continued */
                           "not stranded; leaving it to the migration gates\n",
                           __func__, older_marker, EVODB_BEST_BLOCK);
                 return true;
             }
         }
         if (!evodb.IsEmpty()) {
-            LogPrintf("%s -- evodb has no %s marker but is not empty; not replaying, because the quorum "
+            LogPrintf("%s -- evodb has no %s marker but is not empty; not replaying, because the quorum " /* Continued */
                       "commitment writer would reject entries that are already on disk\n",
                       __func__, EVODB_BEST_BLOCK);
             return true;
@@ -288,7 +288,7 @@ static bool HoldsRefusalFromBeforeV231(const BlockMap& block_map, const Consensu
         if (refused == nullptr && (block_index.nStatus & BLOCK_FAILED_VALID)) refused = &block_index;
     }
     if (refused == nullptr) return false;
-    LogPrintf("ERROR: The block index holds block %s at height %d, at or above the v23.1 activation height %d, "
+    LogPrintf("ERROR: The block index holds block %s at height %d, at or above the v23.1 activation height %d, " /* Continued */
               "as refused, and no block there that this version connected: the refusal may be an earlier "
               "version's. Restart with -reindex.\n",
               refused->GetBlockHash().ToString(), refused->nHeight, activation_height);
@@ -549,7 +549,7 @@ std::optional<ChainstateLoadingError> LoadChainstate(bool fReset,
         }
         if (check.outcome == Outcome::UNRELIABLE) {
             // As for a verification without a repair: not fatal, not marked repaired.
-            LogPrintf("%s -- masternode list diffs still do not reproduce the stored snapshots after the "
+            LogPrintf("%s -- masternode list diffs still do not reproduce the stored snapshots after the " /* Continued */
                       "repair; run `evodb repair` or restart with -evodbrepair to try again, or -reindex to "
                       "rebuild\n", __func__);
         }

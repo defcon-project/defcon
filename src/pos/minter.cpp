@@ -115,9 +115,9 @@ void MaybeWarnAboutExcludedValue(const std::string& name, const CStakeWallet& wa
     const StakeSkipReport report = wallet.ExplainExcludedCoins(candidate_time, height);
     if (!ShouldWarnAboutExcludedValue(report, min_stake_value)) return;
 
-    // LogPrintf, not LogPrint(BCLog::POS, ...). The point of the warning is to
+    // Logged without a category, not under BCLog::POS. The point of the warning is to
     // reach an operator who did not know to turn staking debug logging on.
-    LogPrintf("Staking: wallet %s holds %s that the staking rules will not release (%s). "
+    LogPrintf("Staking: wallet %s holds %s that the staking rules will not release (%s). " /* Continued */
               "This does not clear on its own; the coins have to be spent into a stakeable shape.\n",
               name, FormatMoney(PermanentlyExcluded(report)), DescribePermanentExclusions(report));
 }
@@ -129,7 +129,7 @@ bool CheckStake(ChainstateManager& chainman, CBlock *pblock)
     uint256 hashBlock = pblock->GetHash();
 
     if (!pblock->IsProofOfStake()) {
-        LogPrint(BCLog::POS, "%s: %s is not a proof-of-stake block.", __func__, hashBlock.GetHex());
+        LogPrint(BCLog::POS, "%s: %s is not a proof-of-stake block.\n", __func__, hashBlock.GetHex());
         return false;
     }
 
@@ -142,24 +142,24 @@ bool CheckStake(ChainstateManager& chainman, CBlock *pblock)
         LOCK(cs_main);
         BlockMap::iterator mi{chainman.m_blockman.m_block_index.find(pblock->hashPrevBlock)};
         if (mi == chainman.m_blockman.m_block_index.end()) {
-            LogPrint(BCLog::POS, "%s: %s prev block not found: %s.", __func__, hashBlock.GetHex(), pblock->hashPrevBlock.GetHex());
+            LogPrint(BCLog::POS, "%s: %s prev block not found: %s.\n", __func__, hashBlock.GetHex(), pblock->hashPrevBlock.GetHex());
             return false;
         }
 
         if (!chainman.ActiveChain().Contains(&mi->second)) {
-            LogPrint(BCLog::POS, "%s: %s prev block in active chain: %s.", __func__, hashBlock.GetHex(), pblock->hashPrevBlock.GetHex());
+            LogPrint(BCLog::POS, "%s: %s prev block in active chain: %s.\n", __func__, hashBlock.GetHex(), pblock->hashPrevBlock.GetHex());
             return false;
         }
 
         BlockValidationState state;
         if (!CheckProofOfStake(chainman.ActiveChainstate(), chainman.ActiveChainstate().CoinsTip(), state, &mi->second, *pblock->vtx[1], pblock->nTime, pblock->nBits, proofHash, hashTarget)) {
-            LogPrint(BCLog::POS, "%s: proof-of-stake checking failed.", __func__);
+            LogPrint(BCLog::POS, "%s: proof-of-stake checking failed.\n", __func__);
             return false;
         }
 
         CBlockIndex* active_chain_tip = chainman.ActiveChain().Tip();
         if (pblock->hashPrevBlock != active_chain_tip->GetBlockHash()) {
-            LogPrint(BCLog::POS, "%s: Generated block is stale.", __func__);
+            LogPrint(BCLog::POS, "%s: Generated block is stale.\n", __func__);
             return false;
         }
     }
@@ -168,7 +168,7 @@ bool CheckStake(ChainstateManager& chainman, CBlock *pblock)
 
     std::shared_ptr<const CBlock> shared_pblock = std::make_shared<const CBlock>(*pblock);
     if (!chainman.ProcessNewBlock(Params(), shared_pblock, true, nullptr)) {
-        LogPrint(BCLog::POS, "%s: Block not accepted.", __func__);
+        LogPrint(BCLog::POS, "%s: Block not accepted.\n", __func__);
         return false;
     }
 

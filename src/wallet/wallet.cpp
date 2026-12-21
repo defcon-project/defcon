@@ -951,7 +951,7 @@ void CWallet::TxWriteFailed(const uint256& hash)
     // What the wallet holds in memory is now ahead of its database. The recorded best block stays where it is
     // (chainStateFlushed), so the next start rescans from it and finds the transaction again, and a rescan in
     // progress reports the block as failed (ScanForWalletTransactions).
-    WalletLogPrintf("Error: transaction %s could not be written to the wallet database (is the disk full or failing?). "
+    WalletLogPrintf("Error: transaction %s could not be written to the wallet database (is the disk full or failing?). " /* Continued */
                     "It is kept in memory only; the wallet will rescan from its last recorded block at the next start.\n",
                     hash.ToString());
     m_block_processing_failed = true;

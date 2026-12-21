@@ -617,7 +617,7 @@ void CSigSharesManager::ProcessMessageSigShare(NodeId fromId, PeerManager& peerm
         LOCK(cs);
 
         if (alreadyRecovered) {
-            LogPrint(BCLog::LLMQ_SIGS,
+            LogPrint(BCLog::LLMQ_SIGS, /* Continued */
                      "CSigSharesManager::%s -- dropping sigShare for recovered session. signHash=%s, id=%s, "
                      "msgHash=%s, member=%d, node=%d\n",
                      __func__, signHash.ToString(), sigShare.getId().ToString(), sigShare.getMsgHash().ToString(),

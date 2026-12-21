@@ -912,7 +912,7 @@ StakeAttempt CStakeWallet::CreateCoinStake(CChainState& chain_state, CBlockIndex
 
             } else if (whichType == TxoutType::BLSPUBKEY) {
 
-                LogPrint(BCLog::POS, "%s: staking on BLS kernels is forbidden", __func__);
+                LogPrint(BCLog::POS, "%s: staking on BLS kernels is forbidden\n", __func__);
                 continue;
 
             } else {
@@ -1030,7 +1030,7 @@ StakeAttempt CStakeWallet::SignBlock(CChainState& chain_state, CBlockTemplate* p
     CBlock* pblock = &pblocktemplate->block;
     assert(pblock);
     if (pblock->vtx.size() < 1) {
-        LogPrint(BCLog::POS, "%s: Malformed block.", __func__);
+        LogPrint(BCLog::POS, "%s: Malformed block.\n", __func__);
         return StakeAttempt::Error;
     }
 

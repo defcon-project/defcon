@@ -2430,7 +2430,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
                     // list from blocks rather than from these diffs, so it runs correctly while
                     // they disagree. Say so once, plainly, and leave the decision to rewrite
                     // history to whoever is watching.
-                    LogPrintf("Masternode list diffs do not reproduce the stored snapshots. The node is "
+                    LogPrintf("Masternode list diffs do not reproduce the stored snapshots. The node is " /* Continued */
                               "unaffected -- its list is built from blocks -- but historical diffs are "
                               "unreliable. Run `evodb repair`, or restart with -evodbrepair, to attempt "
                               "a rewrite.\n");

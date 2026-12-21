@@ -135,7 +135,7 @@ bool CheckStakeKernelHash(const CBlockIndex* pindexPrev, const Consensus::Params
     bool fPrintProofOfStake)
 {
     if (nTime < nBlockFromTime) {
-        LogPrint(BCLog::POS, "%s: nTime violation", __func__);
+        LogPrint(BCLog::POS, "%s: nTime violation\n", __func__);
         return false;
     }
 
@@ -145,7 +145,7 @@ bool CheckStakeKernelHash(const CBlockIndex* pindexPrev, const Consensus::Params
 
     bnTarget.SetCompact(nBits, &fNegative, &fOverflow);
     if (fNegative || fOverflow || bnTarget == 0) {
-        LogPrint(BCLog::POS, "%s: SetCompact failed.", __func__);
+        LogPrint(BCLog::POS, "%s: SetCompact failed.\n", __func__);
         return false;
     }
 
@@ -167,7 +167,7 @@ bool CheckStakeKernelHash(const CBlockIndex* pindexPrev, const Consensus::Params
     if (kernel_v2 && bnWeight == 0) {
         // Reachable only where stakeValueRange admits a zero-value output, as
         // it does on testnet and regtest.
-        LogPrint(BCLog::POS, "%s: zero-value kernel.", __func__);
+        LogPrint(BCLog::POS, "%s: zero-value kernel.\n", __func__);
         return false;
     }
     if (!kernel_v2) {
