@@ -446,8 +446,13 @@ ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
 
                 return true;
             };
-            if (!pwallet->LoadToWallet(hash, fill_wtx)) {
-                return false;
+            // A record whose transaction cannot be read leaves no entry (see CWallet::LoadToWallet). It is reported as
+            // corruption, as a second record of a transaction is.
+            try {
+                if (!pwallet->LoadToWallet(hash, fill_wtx)) return false;
+            } catch (...) {
+                if (!pwallet->mapWallet.count(hash)) wss.tx_corrupt = true;
+                throw;
             }
         } else if (strType == DBKeys::WATCHS) {
             wss.nWatchKeys++;
