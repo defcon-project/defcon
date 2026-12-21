@@ -16,6 +16,7 @@
 #include <util/system.h>
 #include <util/time.h>
 #include <util/translation.h>
+#include <wallet/crypter.h>
 #include <wallet/hdchain.h>
 #include <wallet/test/wallet_test_fixture.h>
 #include <wallet/wallet.h>
@@ -641,6 +642,188 @@ BOOST_AUTO_TEST_CASE(a_new_hd_chains_arguments_are_read_in_sizes_secure_memory_t
         BOOST_CHECK_MESSAGE(read(args, ret), "a mnemonic over secure memory's largest allocation throws");
         BOOST_CHECK(ret.mnemonic.empty());
         BOOST_CHECK_EQUAL(ret.Error().value_or("none"), "Invalid mnemonic");
+    }
+}
+
+// A wrong passphrase leaves the unlock mode as it is, a full unlock too. Before, a fully unlocked wallet took any
+// passphrase, so walletpassphrase extended its unlock without the passphrase. The right passphrase asking for mixing
+// only unlocks a locked wallet for mixing only, and leaves an unlocked wallet as it is, for mixing only or fully.
+BOOST_AUTO_TEST_CASE(a_wrong_passphrase_leaves_the_unlock_mode)
+{
+    enum Mode { LOCKED, MIXING_ONLY, FULL };
+    const SecureString passphrase{PASSPHRASE};
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "wrong-passphrase-test", CreateDummyWalletDatabase());
+    WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+    BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+    const auto mode = [&] { return wallet.IsLocked(/*fForMixing=*/true) ? LOCKED : wallet.IsLocked() ? MIXING_ONLY : FULL; };
+    for (const Mode start : {LOCKED, MIXING_ONLY, FULL}) {
+        BOOST_REQUIRE(wallet.Lock());
+        if (start != LOCKED) BOOST_REQUIRE(wallet.Unlock(passphrase, /*fForMixingOnly=*/start == MIXING_ONLY));
+        BOOST_REQUIRE_EQUAL(mode(), start);
+        for (const bool for_mixing_only : {false, true}) {
+            BOOST_CHECK_MESSAGE(!wallet.Unlock(SecureString{"not the passphrase"}, for_mixing_only),
+                                "a wrong passphrase unlocks: mode " << start << " for mixing only " << for_mixing_only);
+            BOOST_CHECK_EQUAL(mode(), start);
+        }
+        BOOST_CHECK(wallet.Unlock(passphrase, /*fForMixingOnly=*/true));
+        BOOST_CHECK_EQUAL(mode(), start == FULL ? FULL : MIXING_ONLY);
+        BOOST_CHECK(wallet.Unlock(passphrase));
+        BOOST_CHECK_EQUAL(mode(), FULL);
+    }
+}
+
+// A master key is WALLET_CRYPTO_KEY_SIZE bytes: a passphrase that decrypts a master key record to another size unlocks
+// nothing, in neither mode, and changes no passphrase; a fully unlocked wallet stays unlocked with its own key. That is what
+// a wrong passphrase gives when its decryption passes the padding check (about one time in 256). Before, a wallet with no
+// encrypted key took such a key, for mixing only too, and a passphrase change stored it.
+BOOST_AUTO_TEST_CASE(a_master_key_of_another_size_unlocks_nothing)
+{
+    const SecureString passphrase{PASSPHRASE};
+    const SecureString other{"another passphrase"};
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "master-key-size-test", CreateDummyWalletDatabase());
+    WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+    // blank: no key is made, and no chain
+    wallet.SetWalletFlag(WALLET_FLAG_BLANK_WALLET);
+    BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+    BOOST_REQUIRE(wallet.Lock());
+    for (const size_t size : {size_t{WALLET_CRYPTO_KEY_SIZE - 1}, size_t{WALLET_CRYPTO_KEY_SIZE + 15}}) {
+        // a record, tried first, that the other passphrase decrypts to a key of this size
+        CMasterKey record;
+        record.vchSalt.assign(WALLET_CRYPTO_SALT_SIZE, 0x11);
+        CCrypter crypter;
+        BOOST_REQUIRE(crypter.SetKeyFromPassphrase(other, record.vchSalt, record.nDeriveIterations, record.nDerivationMethod));
+        BOOST_REQUIRE(crypter.Encrypt(CKeyingMaterial(size, 0x5a), record.vchCryptedKey));
+        WITH_LOCK(wallet.cs_wallet, wallet.mapMasterKeys[0] = record);
+        for (const bool for_mixing_only : {true, false}) {
+            BOOST_CHECK_MESSAGE(!wallet.Unlock(other, for_mixing_only),
+                                "a master key of " << size << " bytes unlocks: for mixing only " << for_mixing_only);
+            BOOST_CHECK(wallet.IsLocked(/*fForMixing=*/true));
+        }
+        BOOST_CHECK_MESSAGE(!wallet.ChangeWalletPassphrase(other, SecureString{"a new passphrase"}),
+                            "a master key of " << size << " bytes changes the passphrase");
+        BOOST_CHECK(WITH_LOCK(wallet.cs_wallet, return wallet.mapMasterKeys[0].vchCryptedKey == record.vchCryptedKey));
+        BOOST_CHECK(wallet.Unlock(passphrase));
+        BOOST_CHECK(!wallet.IsLocked());
+        // fully unlocked, the wallet keeps its own key: the other passphrase's key is not the one it is unlocked with
+        for (const bool for_mixing_only : {true, false}) {
+            BOOST_CHECK_MESSAGE(!wallet.Unlock(other, for_mixing_only),
+                                "fully unlocked, a master key of " << size << " bytes is taken: for mixing only " << for_mixing_only);
+            BOOST_CHECK(!wallet.IsLocked());
+        }
+        BOOST_REQUIRE(wallet.Lock());
+        BOOST_CHECK(wallet.Unlock(passphrase));
+        BOOST_REQUIRE(wallet.Lock());
+    }
+}
+
+// The same of an encrypted HD wallet with no other encrypted key: its keys are derived from the chain, none is kept as
+// an encrypted key, and the key manager's check of a master key does not try the encrypted chain, so a wrong
+// passphrase's key of another size unlocked it for mixing.
+BOOST_AUTO_TEST_CASE(a_master_key_of_another_size_unlocks_no_encrypted_hd_wallet)
+{
+    gArgs.ForceSetArg("-keypool", "2");
+    const SecureString passphrase{PASSPHRASE};
+    const SecureString other{"another passphrase"};
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "hd-master-key-size-test", CreateDummyWalletDatabase());
+    WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+    // HD before it is encrypted
+    bilingual_str error;
+    BOOST_REQUIRE(wallet.UpgradeToHD("", "", "", error));
+    BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+    BOOST_REQUIRE(wallet.Lock());
+    // a record, tried first, that the other passphrase decrypts to a key of 47 bytes
+    const size_t size{WALLET_CRYPTO_KEY_SIZE + 15};
+    CMasterKey record;
+    record.vchSalt.assign(WALLET_CRYPTO_SALT_SIZE, 0x11);
+    CCrypter crypter;
+    BOOST_REQUIRE(crypter.SetKeyFromPassphrase(other, record.vchSalt, record.nDeriveIterations, record.nDerivationMethod));
+    BOOST_REQUIRE(crypter.Encrypt(CKeyingMaterial(size, 0x5a), record.vchCryptedKey));
+    WITH_LOCK(wallet.cs_wallet, wallet.mapMasterKeys[0] = record);
+    BOOST_CHECK_MESSAGE(!wallet.Unlock(other, /*fForMixingOnly=*/true),
+                        "a master key of " << size << " bytes unlocks an encrypted HD wallet for mixing");
+    BOOST_CHECK(wallet.IsLocked(/*fForMixing=*/true));
+    BOOST_CHECK(wallet.Unlock(passphrase));
+    BOOST_CHECK(!wallet.IsLocked());
+}
+
+// Unlocked for mixing only with a key that no check could refuse (a wallet with no encrypted key, and another master key
+// record that a passphrase decrypts to a key of the right size), the wallet takes the right passphrase's key and is fully
+// unlocked, as before; fully unlocked, it keeps its own key. Compared for an unlock for mixing only too (as Dash #7838
+// does), the key the wallet is unlocked with would refuse the right passphrase until a lock.
+BOOST_AUTO_TEST_CASE(a_mixing_unlock_with_another_key_gives_way_to_the_right_passphrase)
+{
+    enum Mode { LOCKED, MIXING_ONLY, FULL };
+    const SecureString passphrase{PASSPHRASE};
+    const SecureString other{"another passphrase"};
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "mixing-key-test", CreateDummyWalletDatabase());
+    WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+    // blank: no key is made, and no chain
+    wallet.SetWalletFlag(WALLET_FLAG_BLANK_WALLET);
+    BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+    BOOST_REQUIRE(wallet.Lock());
+    const auto mode = [&] { return wallet.IsLocked(/*fForMixing=*/true) ? LOCKED : wallet.IsLocked() ? MIXING_ONLY : FULL; };
+    // a record, tried first, that the other passphrase decrypts to another key of the right size
+    CMasterKey record;
+    record.vchSalt.assign(WALLET_CRYPTO_SALT_SIZE, 0x11);
+    CCrypter crypter;
+    BOOST_REQUIRE(crypter.SetKeyFromPassphrase(other, record.vchSalt, record.nDeriveIterations, record.nDerivationMethod));
+    BOOST_REQUIRE(crypter.Encrypt(CKeyingMaterial(WALLET_CRYPTO_KEY_SIZE, 0x5a), record.vchCryptedKey));
+    WITH_LOCK(wallet.cs_wallet, wallet.mapMasterKeys[0] = record);
+    BOOST_REQUIRE(wallet.Unlock(other, /*fForMixingOnly=*/true));
+    BOOST_REQUIRE_EQUAL(mode(), MIXING_ONLY);
+    BOOST_CHECK_MESSAGE(wallet.Unlock(passphrase), "the right passphrase does not replace another key unlocked for mixing only");
+    BOOST_CHECK_EQUAL(mode(), FULL);
+    // fully unlocked, the wallet keeps its own key
+    for (const bool for_mixing_only : {true, false}) {
+        BOOST_CHECK(!wallet.Unlock(other, for_mixing_only));
+        BOOST_CHECK_EQUAL(mode(), FULL);
+    }
+    BOOST_REQUIRE(wallet.Lock());
+    BOOST_CHECK(wallet.Unlock(passphrase));
+}
+
+// A master key record whose ciphertext is not the length of an encrypted master key (the key and one block of padding)
+// is passed over, not decrypted. Decrypting takes secure memory of the record's length, and for a damaged record over
+// secure memory's largest allocation (256 KiB) it throws: a wrong passphrase, which tries every record, got an
+// exception in place of a refusal. A fully unlocked wallet tries the records too, now that it checks the passphrase.
+BOOST_AUTO_TEST_CASE(a_master_key_record_of_another_length_is_passed_over)
+{
+    enum Mode { LOCKED, MIXING_ONLY, FULL };
+    enum Result { REFUSED, ACCEPTED, THREW };
+    const SecureString passphrase{PASSPHRASE};
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "master-key-record-length-test", CreateDummyWalletDatabase());
+    WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+    BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+    BOOST_REQUIRE(wallet.Lock());
+    const auto mode = [&] { return wallet.IsLocked(/*fForMixing=*/true) ? LOCKED : wallet.IsLocked() ? MIXING_ONLY : FULL; };
+    {
+        // a damaged record, tried after the wallet's own: its salt and its rounds, and a ciphertext over 256 KiB
+        LOCK(wallet.cs_wallet);
+        BOOST_REQUIRE_EQUAL(wallet.mapMasterKeys.size(), 1U);
+        CMasterKey damaged{wallet.mapMasterKeys.begin()->second};
+        damaged.vchCryptedKey.assign(256 * 1024 + 16, 0x5a);
+        wallet.mapMasterKeys[wallet.mapMasterKeys.begin()->first + 1] = damaged;
+    }
+    const auto unlock = [&](const SecureString& with, bool for_mixing_only) {
+        try {
+            return wallet.Unlock(with, for_mixing_only) ? ACCEPTED : REFUSED;
+        } catch (const std::exception&) {
+            return THREW;
+        }
+    };
+    for (const Mode start : {LOCKED, MIXING_ONLY, FULL}) {
+        BOOST_REQUIRE(wallet.Lock());
+        if (start != LOCKED) BOOST_REQUIRE(wallet.Unlock(passphrase, /*fForMixingOnly=*/start == MIXING_ONLY));
+        BOOST_REQUIRE_EQUAL(mode(), start);
+        for (const bool for_mixing_only : {false, true}) {
+            const Result result{unlock(SecureString{"not the passphrase"}, for_mixing_only)};
+            BOOST_CHECK_MESSAGE(result == REFUSED,
+                                "a wrong passphrase gives " << result << " (0: refused, 1: accepted, 2: an exception): mode " << start
+                                                            << " for mixing only " << for_mixing_only);
+            BOOST_CHECK_EQUAL(mode(), start);
+        }
+        BOOST_CHECK(unlock(passphrase, /*for_mixing_only=*/false) == ACCEPTED);
+        BOOST_CHECK_EQUAL(mode(), FULL);
     }
 }
 
