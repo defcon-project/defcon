@@ -163,14 +163,16 @@ EXPECTED_CIRCULAR_DEPENDENCIES = (
     "coinjoin/common -> core_io -> evo/cbtx -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> wallet/wallet -> coinjoin/common",
     "consensus/tx_verify -> evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> consensus/tx_verify",
     "evo/deterministicmns -> evo/pose_service -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> evo/specialtxman -> evo/deterministicmns",
-    "evo/deterministicmns -> evo/pose_service -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> masternode/payments -> evo/deterministicmns",
-    "governance/governance -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> masternode/payments -> governance/governance",
+    "evo/deterministicmns -> evo/pose_service -> node/blockstorage -> pos/kernel -> rpc/blockchain -> evo/deterministicmns",
+    "evo/deterministicmns -> evo/pose_service -> node/blockstorage -> pos/kernel -> rpc/blockchain -> masternode/payments -> evo/deterministicmns",
+    "evo/chainhelper -> llmq/chainlocks -> node/blockstorage -> pos/kernel -> rpc/blockchain -> evo/chainhelper",
+    "governance/governance -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> masternode/payments -> governance/governance",
     "banman -> common/bloom -> evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> node/context -> banman",
     "coinjoin/common -> core_io -> evo/cbtx -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> wallet/wallet -> wallet/coinselection -> coinjoin/common",
     "consensus/tx_verify -> evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> consensus/tx_verify",
-    "core_io -> evo/cbtx -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> masternode/payments -> governance/classes -> core_io",
+    "core_io -> evo/cbtx -> node/blockstorage -> pos/kernel -> rpc/blockchain -> masternode/payments -> governance/classes -> core_io",
     "evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> evo/specialtxman -> evo/assetlocktx",
-    "governance/classes -> governance/object -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> masternode/payments -> governance/classes",
+    "governance/classes -> governance/object -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> masternode/payments -> governance/classes",
     "consensus/tx_verify -> evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> wallet/scriptpubkeyman -> psbt -> consensus/tx_verify"
 )
 

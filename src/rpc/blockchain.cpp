@@ -19,6 +19,7 @@
 #include <index/blockfilterindex.h>
 #include <index/coinstatsindex.h>
 #include <index/txindex.h>
+#include <key_io.h>
 #include <llmq/context.h>
 #include <node/blockstorage.h>
 #include <node/coinstats.h>
@@ -26,6 +27,7 @@
 #include <net_processing.h>
 #include <node/context.h>
 #include <node/utxo_snapshot.h>
+#include <masternode/payments.h>
 #include <merkleblock.h>
 #include <pos/kernel.h>
 #include <pos/stake.h>
@@ -51,6 +53,8 @@
 
 #include <evo/assetlocktx.h>
 #include <evo/cbtx.h>
+#include <evo/chainhelper.h>
+#include <evo/deterministicmns.h>
 #include <evo/evodb.h>
 #include <evo/mnhftx.h>
 #include <evo/specialtx.h>
@@ -2265,6 +2269,188 @@ static RPCHelpMan getblockstats()
     };
 }
 
+static RPCHelpMan getblockreward()
+{
+    const std::vector<RPCResult> output_fields{
+        {RPCResult::Type::STR, "address", "Its address, empty if its script has none"},
+        {RPCResult::Type::STR_HEX, "script", "Its scriptPubKey"},
+        {RPCResult::Type::NUM, "amount", "Its amount"},
+    };
+    return RPCHelpMan{"getblockreward",
+        "\nReturns how a block paid out its reward: for a proof-of-stake block the staker, with the inputs it staked and the\n"
+        "outputs its coinstake paid; for a proof-of-work block what its coinbase paid beyond the expected masternode\n"
+        "payment; the expected masternode payment, as \"masternode payments\" computes it; and the block's subsidy and fees.\n"
+        "Amounts are in satoshis. The spent inputs are read from the block's undo data, so no index is needed.\n",
+        {
+            {"hash_or_height", RPCArg::Type::NUM, RPCArg::Optional::NO, "The block hash or height of the target block", "", {"", "string or numeric"}},
+        },
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "height", "The height of the block"},
+                {RPCResult::Type::STR_HEX, "blockhash", "The hash of the block"},
+                {RPCResult::Type::STR, "flags", "proof-of-stake or proof-of-work"},
+                {RPCResult::Type::NUM, "subsidy", "The block subsidy"},
+                {RPCResult::Type::NUM, "fees", "The fees of the block's transactions other than the coinbase and the coinstake"},
+                {RPCResult::Type::OBJ, "staker", /*optional=*/true, "For a proof-of-stake block: its coinstake",
+                {
+                    {RPCResult::Type::STR, "address", "The address of the first staked input, empty if its script has none"},
+                    {RPCResult::Type::NUM, "stake", "The amount of the staked inputs"},
+                    {RPCResult::Type::ARR, "inputs", "The staked inputs, in the coinstake's order",
+                    {
+                        {RPCResult::Type::OBJ, "", "",
+                        {
+                            {RPCResult::Type::STR_HEX, "txid", "The transaction whose output it spends"},
+                            {RPCResult::Type::NUM, "vout", "The index of that output"},
+                            {RPCResult::Type::STR, "address", "The spent output's address, empty if its script has none"},
+                            {RPCResult::Type::STR_HEX, "script", "The spent output's scriptPubKey"},
+                            {RPCResult::Type::NUM, "amount", "The spent output's amount"},
+                        }},
+                    }},
+                    {RPCResult::Type::ARR, "outputs", "The coinstake's outputs after its empty first one", {{RPCResult::Type::OBJ, "", "", output_fields}}},
+                    {RPCResult::Type::NUM, "reward", "What the coinstake's outputs pay beyond the stake"},
+                }},
+                {RPCResult::Type::OBJ, "miner", /*optional=*/true, "For a proof-of-work block",
+                {
+                    {RPCResult::Type::NUM, "reward", "What the coinbase's outputs pay beyond the expected masternode payment"},
+                }},
+                {RPCResult::Type::OBJ, "masternode", /*optional=*/true, "The expected masternode payment, computed as \"masternode payments\" computes it, from the parent's masternode list and the block's subsidy and fees; what a historical block paid can differ from it. Absent if no masternode was payable and no payment output is computed: the platform's share alone makes the entry",
+                {
+                    {RPCResult::Type::STR_HEX, "proTxHash", "The hash of the payable masternode's ProRegTx, empty if no masternode was payable"},
+                    {RPCResult::Type::NUM, "amount", "The amount of the expected payment"},
+                    {RPCResult::Type::ARR, "payees", "The outputs of the expected payment", {{RPCResult::Type::OBJ, "", "", output_fields}}},
+                }},
+            }},
+        RPCExamples{
+            HelpExampleCli("getblockreward", "6000") +
+            HelpExampleCli("getblockreward", R"('"00000000c937983704a73af28acdec37b049d214adbda81d7e2a3dd146f6ed09"')") +
+            HelpExampleRpc("getblockreward", "6000")
+        },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    const NodeContext& node = EnsureAnyNodeContext(request.context);
+    ChainstateManager& chainman = EnsureChainman(node);
+    CHECK_NONFATAL(node.chain_helper);
+    CHECK_NONFATAL(node.dmnman);
+    const CBlockIndex* pindex{ParseHashOrHeight(request.params[0], chainman)};
+    CHECK_NONFATAL(pindex != nullptr);
+
+    CBlock block;
+    CBlockUndo block_undo;
+    {
+        LOCK(cs_main);
+        if (pindex->pprev == nullptr) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "The genesis block pays no reward");
+        }
+        block = GetBlockChecked(chainman.m_blockman, pindex);
+        // A block has undo data once it has been connected, and whatever happened to it since, its parent's
+        // masternode list can then be built (CDeterministicMNManager::ListAvailable): the check masternode
+        // payments makes, which reads no undo data, holds here.
+        block_undo = GetUndoChecked(chainman.m_blockman, pindex);
+        CHECK_NONFATAL(CDeterministicMNManager::ListAvailable(*pindex->pprev, Params().GetConsensus()));
+    }
+    CHECK_NONFATAL(block_undo.vtxundo.size() + 1 == block.vtx.size());
+
+    // The fees, added up as getblockstats adds them: every transaction but the coinbase and the coinstake pays what
+    // it spends minus what it pays out, a platform transfer the fee its payload names. Connecting the block checked
+    // every amount.
+    CAmount fees{0};
+    for (size_t i = 1; i < block.vtx.size(); ++i) {
+        const CTransaction& tx{*block.vtx[i]};
+        if (tx.IsCoinStake()) continue;
+        CAmount fee{0};
+        if (tx.IsPlatformTransfer()) {
+            const auto payload{GetTxPayload<CAssetUnlockPayload>(tx)};
+            CHECK_NONFATAL(payload);
+            fee = payload->getFee();
+        } else {
+            for (const Coin& coin : block_undo.vtxundo[i - 1].vprevout) {
+                fee += coin.out.nValue;
+            }
+            fee -= tx.GetValueOut();
+        }
+        CHECK_NONFATAL(MoneyRange(fee));
+        fees += fee;
+        CHECK_NONFATAL(MoneyRange(fees));
+    }
+
+    const auto output_json = [](const CTxOut& out) {
+        UniValue obj(UniValue::VOBJ);
+        CTxDestination dest;
+        ExtractDestination(out.scriptPubKey, dest);
+        obj.pushKV("address", EncodeDestination(dest));
+        obj.pushKV("script", HexStr(out.scriptPubKey));
+        obj.pushKV("amount", out.nValue);
+        return obj;
+    };
+
+    // The masternode payment as masternode payments computes it: from the parent's list, with the block's fees. It is
+    // the expected payment. What a historical block paid can differ: no payment was enforced before DIP3, and until the
+    // v23.1 height one output satisfied two equal expected ones.
+    const CAmount subsidy{GetBlockSubsidy(pindex, Params().GetConsensus())};
+    std::vector<CTxOut> masternode_outputs, superblock_outputs;
+    CMutableTransaction dummy;
+    node.chain_helper->mn_payments->FillBlockPayments(dummy, pindex->pprev, subsidy, fees, masternode_outputs, superblock_outputs);
+    const auto payee{node.dmnman->GetListForBlock(pindex->pprev).GetMNPayee(pindex->pprev)};
+    UniValue payees(UniValue::VARR);
+    CAmount masternode_amount{0};
+    for (const CTxOut& out : masternode_outputs) {
+        payees.push_back(output_json(out));
+        masternode_amount += out.nValue;
+    }
+
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("height", pindex->nHeight);
+    result.pushKV("blockhash", pindex->GetBlockHash().GetHex());
+    result.pushKV("flags", block.IsProofOfStake() ? "proof-of-stake" : "proof-of-work");
+    result.pushKV("subsidy", subsidy);
+    result.pushKV("fees", fees);
+    if (block.IsProofOfStake()) {
+        // The coinstake is the block's second transaction (CheckBlock), and its first output is empty.
+        const CTransaction& coinstake{*block.vtx[1]};
+        const CTxUndo& spent{block_undo.vtxundo[0]};
+        CHECK_NONFATAL(spent.vprevout.size() == coinstake.vin.size() && !coinstake.vin.empty());
+        UniValue inputs(UniValue::VARR);
+        CAmount stake{0};
+        for (size_t j = 0; j < coinstake.vin.size(); ++j) {
+            const CTxOut& out{spent.vprevout[j].out};
+            UniValue input(UniValue::VOBJ);
+            input.pushKV("txid", coinstake.vin[j].prevout.hash.GetHex());
+            input.pushKV("vout", static_cast<int64_t>(coinstake.vin[j].prevout.n));
+            input.pushKVs(output_json(out));
+            inputs.push_back(input);
+            stake += out.nValue;
+        }
+        UniValue outputs(UniValue::VARR);
+        for (size_t j = 1; j < coinstake.vout.size(); ++j) {
+            outputs.push_back(output_json(coinstake.vout[j]));
+        }
+        UniValue staker(UniValue::VOBJ);
+        staker.pushKV("address", inputs[0]["address"].get_str());
+        staker.pushKV("stake", stake);
+        staker.pushKV("inputs", inputs);
+        staker.pushKV("outputs", outputs);
+        staker.pushKV("reward", coinstake.GetValueOut() - stake);
+        result.pushKV("staker", staker);
+    } else {
+        UniValue miner(UniValue::VOBJ);
+        miner.pushKV("reward", block.vtx[0]->GetValueOut() - masternode_amount);
+        result.pushKV("miner", miner);
+    }
+    // A block with no payable masternode and no computed payment output has no entry, as in masternode payments. The
+    // platform's share is such an output: with no masternode registered it alone makes the entry.
+    if (payee != nullptr || !masternode_outputs.empty()) {
+        UniValue masternode(UniValue::VOBJ);
+        masternode.pushKV("proTxHash", payee == nullptr ? "" : payee->proTxHash.ToString());
+        masternode.pushKV("amount", masternode_amount);
+        masternode.pushKV("payees", payees);
+        result.pushKV("masternode", masternode);
+    }
+    return result;
+},
+    };
+}
+
 static RPCHelpMan getspecialtxes()
 {
     return RPCHelpMan{"getspecialtxes",
@@ -2805,6 +2991,7 @@ static const CRPCCommand commands[] =
     { "blockchain",         &getblockchaininfo,                  },
     { "blockchain",         &getchaintxstats,                    },
     { "blockchain",         &getblockstats,                      },
+    { "blockchain",         &getblockreward,                     },
     { "blockchain",         &getbestblockhash,                   },
     { "blockchain",         &getbestchainlock,                   },
     { "blockchain",         &getblockcount,                      },
