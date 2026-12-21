@@ -7,9 +7,14 @@
 #include <stdlib.h>
 
 #include <chain.h>
+#include <consensus/amount.h>
+#include <primitives/block.h>
 #include <rpc/blockchain.h>
+#include <script/script.h>
+#include <sync.h>
 #include <test/util/setup_common.h>
 #include <util/string.h>
+#include <validation.h>
 
 /* Equality between doubles is imprecise. Comparison should be done
  * with a small threshold of tolerance, rather than exact equality.
@@ -96,6 +101,44 @@ BOOST_AUTO_TEST_CASE(chainlock_age)
 
     chain.SetTip(&blocks[2]);
     BOOST_CHECK_EQUAL(ChainLockAge(chain, blocks[4]), 0); // a lock above the tip covers all of the chain
+}
+
+// The supply read without the coinstatsindex is of one block: the block the cursor was opened at, also when another
+// block is connected and the chain state is flushed while the outputs are read (as another call's flush would do).
+BOOST_FIXTURE_TEST_CASE(unspent_supply_is_of_one_block, TestChain100Setup)
+{
+    CChainState& chainstate{m_node.chainman->ActiveChainstate()};
+    const CScript script{CScript() << ToByteVector(coinbaseKey.GetPubKey()) << OP_CHECKSIG};
+    const CBlockIndex* const tip{WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())};
+    const auto before{ReadUnspentSupply(chainstate, [] {})};
+    BOOST_CHECK(before.first == tip);
+    BOOST_CHECK_GT(before.second, 0);
+
+    // the interruption point runs before each output is read: at the first one a block is connected and flushed
+    int calls{0};
+    CAmount created{0};
+    const auto during{ReadUnspentSupply(chainstate, [&] {
+        if (calls++ != 0) return;
+        const CBlock block{CreateAndProcessBlock({}, script)};
+        for (const CTxOut& out : block.vtx.at(0)->vout) {
+            if (!out.scriptPubKey.IsUnspendable()) created += out.nValue;
+        }
+        chainstate.ForceFlushStateToDisk();
+    })};
+    BOOST_CHECK_GT(calls, 1);
+    const CBlockIndex* const next{WITH_LOCK(::cs_main, return chainstate.m_chain.Tip())};
+    BOOST_REQUIRE(next->pprev == tip);
+    BOOST_CHECK_EQUAL(WITH_LOCK(::cs_main, return chainstate.CoinsDB().GetBestBlock()), next->GetBlockHash());
+    BOOST_REQUIRE(during.first != nullptr);
+    BOOST_CHECK_MESSAGE(during.first == tip, "the supply read while a block was connected is given as of height "
+                                                 << during.first->nHeight << ", it began at " << tip->nHeight);
+    BOOST_CHECK_EQUAL(during.second, before.second);
+
+    // read again, it is of the new block, with what that block created
+    BOOST_CHECK_GT(created, 0);
+    const auto after{ReadUnspentSupply(chainstate, [] {})};
+    BOOST_CHECK(after.first == next);
+    BOOST_CHECK_EQUAL(after.second, before.second + created);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -12,6 +12,8 @@
 #include <validation.h>
 
 #include <stdint.h>
+#include <functional>
+#include <utility>
 #include <vector>
 
 extern RecursiveMutex cs_main;
@@ -63,5 +65,12 @@ void TxToUniv(const CTransaction& tx, const uint256& hashBlock, UniValue& entry,
  * @return a UniValue map containing metadata about the snapshot.
  */
 UniValue CreateUTXOSnapshot(NodeContext& node, CChainState& chainstate, CAutoFile& afile);
+
+/**
+ * The block the coin database holds once the chain state is flushed, and the sum of the unspent outputs at that block.
+ * The flush, the database cursor and the cursor's block are taken under one hold of cs_main, so the outputs, which are
+ * read after it, are that block's. The interruption point is called before each output is read.
+ */
+std::pair<const CBlockIndex*, CAmount> ReadUnspentSupply(CChainState& chainstate, const std::function<void()>& interruption_point);
 
 #endif // BITCOIN_RPC_BLOCKCHAIN_H

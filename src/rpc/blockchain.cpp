@@ -43,6 +43,7 @@
 #include <undo.h>
 #include <univalue.h>
 #include <util/check.h>
+#include <util/overflow.h>
 #include <util/strencodings.h>
 #include <util/system.h>
 #include <util/translation.h>
@@ -70,6 +71,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <limits>
+#include <map>
 #include <mutex>
 
 struct CUpdatedBlock
@@ -2451,6 +2453,157 @@ static RPCHelpMan getblockreward()
     };
 }
 
+std::pair<const CBlockIndex*, CAmount> ReadUnspentSupply(CChainState& chainstate, const std::function<void()>& interruption_point)
+{
+    std::unique_ptr<CCoinsViewCursor> cursor;
+    const CBlockIndex* block;
+    {
+        // The coin database is written under cs_main. Under one hold of it the chain state is flushed, the cursor is
+        // opened and the cursor's block is looked up: the outputs the cursor reads, after the lock, are that block's,
+        // whatever is connected and flushed in the meantime.
+        LOCK(::cs_main);
+        BlockValidationState state;
+        if (!chainstate.FlushStateToDisk(state, FlushStateMode::ALWAYS)) {
+            throw JSONRPCError(RPC_DATABASE_ERROR, strprintf("Unable to flush the chain state: %s", state.ToString()));
+        }
+        cursor = CHECK_NONFATAL(chainstate.CoinsDB().Cursor());
+        block = chainstate.m_blockman.LookupBlockIndex(cursor->GetBestBlock());
+    }
+    if (block == nullptr) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "Unable to read UTXO set");
+    }
+    CAmount amount{0};
+    for (; cursor->Valid(); cursor->Next()) {
+        interruption_point();
+        Coin coin;
+        if (!cursor->GetValue(coin)) {
+            throw JSONRPCError(RPC_INTERNAL_ERROR, "Unable to read UTXO set");
+        }
+        const std::optional<CAmount> sum{CheckedAdd(amount, coin.out.nValue)};
+        CHECK_NONFATAL(sum.has_value());
+        amount = *sum;
+    }
+    return {block, amount};
+}
+
+static RPCHelpMan getsupplyinfo()
+{
+    return RPCHelpMan{"getsupplyinfo",
+        "\nReturns the coin supply at the tip of the active chain: the sum of all unspent transaction outputs, and how much\n"
+        "of it the registered masternodes hold as collateral. Amounts are in satoshis.\n"
+        "With -coinstatsindex the supply is read from the index; without it every unspent output is read through, as\n"
+        "gettxoutsetinfo does, which can take a while.\n",
+        {},
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "height", "The height of the block the answer is of"},
+                {RPCResult::Type::STR_HEX, "bestblock", "The hash of that block"},
+                {RPCResult::Type::NUM, "total_supply", "The sum of all unspent transaction outputs"},
+                {RPCResult::Type::OBJ, "masternode_collateral", "The collaterals of the masternodes registered at that block, banned ones too; they are part of total_supply",
+                {
+                    {RPCResult::Type::NUM, "count", "The number of registered masternodes"},
+                    {RPCResult::Type::NUM, "amount", "The sum of their collaterals"},
+                    {RPCResult::Type::ARR, "types", "The same for each masternode type",
+                    {
+                        {RPCResult::Type::OBJ, "", "",
+                        {
+                            {RPCResult::Type::STR, "type", "The masternode type"},
+                            {RPCResult::Type::NUM, "collateral", "The collateral of one masternode of the type"},
+                            {RPCResult::Type::NUM, "count", "The number of registered masternodes of the type"},
+                            {RPCResult::Type::NUM, "amount", "The sum of their collaterals"},
+                        }},
+                    }},
+                }},
+                {RPCResult::Type::OBJ, "unspendable", /*optional=*/true, "Only with -coinstatsindex: gross counters of the amounts that the blocks of the active chain, up to that block, made provably unspendable",
+                {
+                    {RPCResult::Type::NUM, "genesis_block", "The genesis block's coinbase, which cannot be spent"},
+                    {RPCResult::Type::NUM, "scripts", "The amounts sent to unspendable scripts (for example OP_RETURN outputs). An asset unlock does not lower this sum: what an asset lock sent there stays in it when the unlock pays it out again, and that amount is then in total_supply as well. A reorganization takes the disconnected blocks' part out"},
+                }},
+            }},
+        RPCExamples{
+            HelpExampleCli("getsupplyinfo", "") +
+            HelpExampleRpc("getsupplyinfo", "")
+        },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    const NodeContext& node = EnsureAnyNodeContext(request.context);
+    ChainstateManager& chainman = EnsureChainman(node);
+    CHECK_NONFATAL(node.dmnman);
+    CChainState& active_chainstate = chainman.ActiveChainstate();
+
+    CCoinsStats stats{CoinStatsHashType::NONE};
+    const bool index_used{g_coin_stats_index != nullptr};
+    const CBlockIndex* pindex{nullptr};
+    CAmount total_supply{0};
+    if (index_used) {
+        // The index's numbers of the tip, once the index has got there: the index is asked for that block, no unspent
+        // output is read, no cursor is opened and nothing is flushed.
+        pindex = WITH_LOCK(::cs_main, return active_chainstate.m_chain.Tip());
+        CHECK_NONFATAL(pindex != nullptr);
+        if (!g_coin_stats_index->BlockUntilSyncedToCurrentChain()) {
+            throw JSONRPCError(RPC_INTERNAL_ERROR, strprintf("Unable to get data because coinstatsindex is still syncing. Current height: %d", g_coin_stats_index->GetSummary().best_block_height));
+        }
+        if (!g_coin_stats_index->LookUpStats(pindex, stats)) {
+            throw JSONRPCError(RPC_INTERNAL_ERROR, "Unable to read UTXO set");
+        }
+        CHECK_NONFATAL(stats.total_amount.has_value());
+        total_supply = *stats.total_amount;
+    } else {
+        // Every unspent output is read from the database, and the answer is of the block the database holds once the
+        // chain state is flushed.
+        const auto [block, amount]{ReadUnspentSupply(active_chainstate, node.rpc_interruption_point)};
+        pindex = block;
+        total_supply = amount;
+    }
+    CHECK_NONFATAL(WITH_LOCK(::cs_main, return CDeterministicMNManager::ListAvailable(*pindex, Params().GetConsensus())));
+
+    // The masternode list of the same block. A registration is valid only with exactly its type's collateral in one
+    // output (CheckProRegTx), and the block that spends that output takes the masternode off the list, so the
+    // collaterals are the count of each type times the type's collateral. A banned masternode still holds its own.
+    const CDeterministicMNList mn_list{node.dmnman->GetListForBlock(pindex)};
+    std::map<MnType, uint64_t> counts{{MnType::Regular, 0}, {MnType::Compute, 0}};
+    mn_list.ForEachMN(/*onlyValid=*/false, [&](const CDeterministicMN& dmn) { ++counts[dmn.nType]; });
+    UniValue types(UniValue::VARR);
+    uint64_t count{0};
+    CAmount collateral{0};
+    for (const auto& [type, type_count] : counts) {
+        CHECK_NONFATAL(IsValidMnType(type));
+        const auto mn_type{GetMnType(type)};
+        const CAmount amount{static_cast<CAmount>(type_count) * mn_type.collat_amount};
+        UniValue entry(UniValue::VOBJ);
+        entry.pushKV("type", std::string{mn_type.description});
+        entry.pushKV("collateral", mn_type.collat_amount);
+        entry.pushKV("count", type_count);
+        entry.pushKV("amount", amount);
+        types.push_back(entry);
+        count += type_count;
+        collateral += amount;
+    }
+
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("height", pindex->nHeight);
+    result.pushKV("bestblock", pindex->GetBlockHash().GetHex());
+    result.pushKV("total_supply", total_supply);
+    UniValue masternode_collateral(UniValue::VOBJ);
+    masternode_collateral.pushKV("count", count);
+    masternode_collateral.pushKV("amount", collateral);
+    masternode_collateral.pushKV("types", types);
+    result.pushKV("masternode_collateral", masternode_collateral);
+    if (index_used) {
+        // Of what the index counts as unspendable, the two parts that are counted output by output. Its unclaimed
+        // rewards are not given: they take a block's subsidy for all the block may create, and a staked block's
+        // coinbase pays the masternode on top of that.
+        UniValue unspendable(UniValue::VOBJ);
+        unspendable.pushKV("genesis_block", stats.total_unspendables_genesis_block);
+        unspendable.pushKV("scripts", stats.total_unspendables_scripts);
+        result.pushKV("unspendable", unspendable);
+    }
+    return result;
+},
+    };
+}
+
 static RPCHelpMan getspecialtxes()
 {
     return RPCHelpMan{"getspecialtxes",
@@ -2992,6 +3145,7 @@ static const CRPCCommand commands[] =
     { "blockchain",         &getchaintxstats,                    },
     { "blockchain",         &getblockstats,                      },
     { "blockchain",         &getblockreward,                     },
+    { "blockchain",         &getsupplyinfo,                      },
     { "blockchain",         &getbestblockhash,                   },
     { "blockchain",         &getbestchainlock,                   },
     { "blockchain",         &getblockcount,                      },
