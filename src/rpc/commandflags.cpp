@@ -158,6 +158,7 @@ constexpr CommandFlags ROWS[] = {
     {"getspentinfo", 0},
     {"getstakinginfo", 0},
     {"getsuperblockbudget", 0},
+    {"getsupplyinfo", 0},
 #ifdef ENABLE_WALLET
     {"gettransaction", CMDFLAG_WALLET},
 #endif

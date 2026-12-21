@@ -93,6 +93,7 @@
 215  feature_pos_staking.py                 # real proof-of-stake blocks on regtest; descriptor and legacy wallet
 213  feature_v231_no_payee.py               # from the v23.1 height a staked block with no payable masternode carries no payout at all (#354)
 213  feature_v231_mn_payment_count.py       # from the v23.1 height each expected masternode payment needs a coinbase output of its own: a masternode paid in two equal halves to one address
+210  rpc_getsupplyinfo.py                   # getsupplyinfo on proof-of-work and staked blocks, with the coinstatsindex and without it, held to the unspent outputs read through, to what each block created and to protx list: an OP_RETURN amount, a revoked masternode, a spent collateral
 210  rpc_getblockreward.py                  # getblockreward on proof-of-work and staked blocks, held to what getblock, getrawtransaction and masternode payments show: the staker's inputs and outputs, a fee, a split coinstake, a block with no payable masternode, a block taken off the chain
 182  feature_pos_header_only.py             # headers with no block behind them hold neither masternode sync nor staking
 155  feature_asset_locks.py                 # asset lock and unlock transactions: their limits, in the mempool and in blocks
