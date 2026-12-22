@@ -24,6 +24,7 @@
 #include <consensus/params.h>
 #include <llmq/options.h>
 #include <llmq/params.h>
+#include <util/string.h>
 #include <util/system.h>
 #include <validation.h>
 
@@ -68,8 +69,8 @@ void ExpectAllHeights(const Consensus::Params& c, int expected, const std::strin
 {
     for (const auto& [name, height] : BundleHeights(c)) {
         BOOST_CHECK_MESSAGE(height == expected,
-                            where + ": " + name + " is " + std::to_string(height) + ", expected " +
-                                std::to_string(expected));
+                            where + ": " + name + " is " + ToString(height) + ", expected " +
+                                ToString(expected));
     }
 }
 
@@ -189,7 +190,7 @@ BOOST_AUTO_TEST_CASE(apply_refuses_a_height_off_the_grid_or_not_positive)
         Consensus::Params c = base;
         BOOST_CHECK_THROW(ApplyV23ActivationBundle(c, bad), std::runtime_error);
         // Nothing was written before the refusal.
-        ExpectAllHeights(c, UNSET, "after refusing " + std::to_string(bad));
+        ExpectAllHeights(c, UNSET, "after refusing " + ToString(bad));
         BOOST_CHECK(c.llmqTypeChainLocksV2 == Consensus::LLMQType::LLMQ_NONE);
         BOOST_CHECK_EQUAL(c.nDSLActivationHeight, UNSET);
     }

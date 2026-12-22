@@ -662,7 +662,7 @@ BOOST_AUTO_TEST_CASE(coinsviewdb_failed_write_is_never_marked_consistent)
             }};
             BOOST_CHECK_EXCEPTION(view.BatchWrite(map, new_tip), std::runtime_error, HasReason("injected coin write failure"));
         }
-        gArgs.ForceSetArg("-dbbatchsize", std::to_string(nDefaultDbBatchSize));
+        gArgs.ForceSetArg("-dbbatchsize", ToString(nDefaultDbBatchSize));
         BOOST_CHECK_EQUAL(partial, 2);
         // The first partial batch is down, the second coin is lost, the third is still in the map.
         BOOST_REQUIRE_EQUAL(map.size(), 1u);

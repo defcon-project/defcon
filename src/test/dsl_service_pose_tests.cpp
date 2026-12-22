@@ -30,6 +30,7 @@
 #include <hash.h>
 #include <pubkey.h>
 #include <test/util/setup_common.h>
+#include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -61,7 +62,9 @@ uint64_t ReadEnvU64(const char* name, uint64_t fallback)
 {
     const char* value = std::getenv(name);
     if (value == nullptr || *value == '\0') return fallback;
-    return std::stoull(value);
+    const auto parsed{ToIntegral<uint64_t>(value)};
+    BOOST_REQUIRE_MESSAGE(parsed, std::string{name} + " is not an unsigned decimal number");
+    return *parsed;
 }
 
 std::vector<size_t> ReadPopulations()
@@ -73,7 +76,9 @@ std::vector<size_t> ReadPopulations()
     std::string tok;
     while (std::getline(ss, tok, ',')) {
         if (tok.empty()) continue;
-        const size_t p = std::stoull(tok);
+        const auto parsed{ToIntegral<size_t>(tok)};
+        BOOST_REQUIRE_MESSAGE(parsed, "population is not an unsigned decimal number: " + tok);
+        const size_t p = *parsed;
         BOOST_REQUIRE_MESSAGE(p >= Q60_SIZE && p <= 15000, "population in [60,15000]");
         out.push_back(p);
     }

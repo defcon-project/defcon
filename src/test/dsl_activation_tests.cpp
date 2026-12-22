@@ -31,6 +31,7 @@
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <test/util/validation.h>
+#include <util/string.h>
 #include <validation.h>
 #include <validationinterface.h>
 #include <version.h>
@@ -225,7 +226,7 @@ struct DSLActivationSetup : RegTestingSetup {
             }
             const auto& key = operator_keys[i];
             auto mn = std::make_shared<CDeterministicMN>(i);
-            mn->proTxHash = uint256S(std::to_string(i + 1));
+            mn->proTxHash = uint256S(ToString(i + 1));
             mn->collateralOutpoint = COutPoint{mn->proTxHash, 0};
             auto state = std::make_shared<CDeterministicMNState>();
             state->nRegisteredHeight = 1;
@@ -318,7 +319,7 @@ struct DSLActivationSetup : RegTestingSetup {
     {
         dsl::CPoSeServiceManager sender;
         sender.BeginEpoch(NEXT_EPOCH_HEIGHT / Params().GetConsensus().nDSLEpochInterval, hash);
-        return sender.AnnounceLiveness(uint256S(std::to_string(mn_index + 1)), operator_keys.at(mn_index));
+        return sender.AnnounceLiveness(uint256S(ToString(mn_index + 1)), operator_keys.at(mn_index));
     }
 };
 } // namespace
@@ -423,7 +424,7 @@ BOOST_AUTO_TEST_CASE(activation_burst_exceeds_the_minimum_hold_without_loss)
     dsl::CPoSeServiceManager sender;
     sender.BeginEpoch(ACTIVATION_HEIGHT / Params().GetConsensus().nDSLEpochInterval, base->GetBlockHash());
     for (size_t i = 0; i < count; ++i) {
-        Send(sender.AnnounceLiveness(uint256S(std::to_string(i + 1)), operator_keys[i]));
+        Send(sender.AnnounceLiveness(uint256S(ToString(i + 1)), operator_keys[i]));
     }
     BOOST_CHECK_EQUAL(dslman->CurrentEpoch(), 0U);
     blocked.Release();
@@ -838,7 +839,7 @@ BOOST_AUTO_TEST_CASE(a_held_record_is_the_canonical_form_of_its_announcement)
         BOOST_REQUIRE(attempt < 64);
         CBLSSecretKey key;
         key.MakeNewKey();
-        const auto legacy = key.Sign(uint256S(std::to_string(attempt + 100)), /*specificLegacyScheme=*/false)
+        const auto legacy = key.Sign(uint256S(ToString(attempt + 100)), /*specificLegacyScheme=*/false)
                                 .ToBytes(/*specificLegacyScheme=*/true);
         other_scheme.clear();
         other_scheme << epoch << mn2;
