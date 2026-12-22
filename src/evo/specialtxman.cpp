@@ -281,6 +281,11 @@ bool CSpecialTxProcessor::UndoSpecialTxsInBlock(const CBlock& block, const CBloc
     return true;
 }
 
+void CSpecialTxProcessor::RemoveMineableCommitmentsForBlock(const CBlock& block, const CBlockIndex* pindex)
+{
+    m_qblockman.RemoveMineableCommitmentsForBlock(block, pindex);
+}
+
 bool CSpecialTxProcessor::CheckCreditPoolDiffForBlock(const CBlock& block, const CBlockIndex* pindex, const CAmount blockSubsidy, BlockValidationState& state)
 {
     AssertLockHeld(cs_main);

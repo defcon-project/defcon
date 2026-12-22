@@ -3,8 +3,10 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chain.h>
+#include <chainparams.h>
 #include <consensus/validation.h>
 #include <evo/evodb.h>
+#include <evo/specialtx.h>
 #include <hash.h>
 #include <llmq/blockprocessor.h>
 #include <llmq/commitment.h>
@@ -18,6 +20,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -188,6 +191,65 @@ BOOST_AUTO_TEST_CASE(mineable_commitment_equal_signers_keeps_the_first)
     llmq::CFinalCommitment out;
     BOOST_CHECK(blockprocessor.GetMineableCommitmentByHash(firstHash, out));
     BOOST_CHECK(!blockprocessor.GetMineableCommitmentByHash(secondHash, out));
+}
+
+namespace {
+// A block with one quorum commitment transaction, with the commitment as its payload or with no payload
+CBlock MakeCommitmentBlock(const std::optional<llmq::CFinalCommitment>& commitment)
+{
+    CMutableTransaction tx;
+    tx.nVersion = 3;
+    tx.nType = TRANSACTION_QUORUM_COMMITMENT;
+    if (commitment) {
+        llmq::CFinalCommitmentTxPayload payload;
+        payload.commitment = *commitment;
+        SetTxPayload(tx, payload);
+    }
+    CBlock block;
+    block.vtx.push_back(MakeTransactionRef(tx));
+    return block;
+}
+} // namespace
+
+// A block that has been connected takes the commitment held for its quorum out of the mineable ones, also when that is
+// another one than the block's, and no other quorum's.
+BOOST_AUTO_TEST_CASE(connected_block_removes_the_commitments_of_its_quorums_only)
+{
+    auto& blockprocessor = *Assert(Assert(m_node.llmq_ctx)->quorum_block_processor);
+    const auto mined = MakeCommitment(uint256S("0a"), 5);
+    const auto other_quorum = MakeCommitment(uint256S("0b"), 5);
+    const auto competing_mined = MakeCommitment(uint256S("0c"), 5);
+    const auto competing_held = MakeCommitment(uint256S("0c"), 6);
+    for (const auto& commitment : {mined, other_quorum, competing_held}) {
+        BOOST_REQUIRE(blockprocessor.AddMineableCommitment(commitment).has_value());
+    }
+    CBlockIndex index;
+    index.nHeight = Params().GetConsensus().DIP0003Height;
+
+    for (const auto& commitment : {mined, competing_mined}) {
+        WITH_LOCK(::cs_main, blockprocessor.RemoveMineableCommitmentsForBlock(MakeCommitmentBlock(commitment), &index));
+    }
+    BOOST_CHECK(!blockprocessor.HasMineableCommitment(::SerializeHash(mined)));
+    BOOST_CHECK(!blockprocessor.HasMineableCommitment(::SerializeHash(competing_held)));
+    BOOST_CHECK(blockprocessor.HasMineableCommitment(::SerializeHash(other_quorum)));
+    // The quorums have no commitment any more: one with fewer signers is taken again (UndoBlock)
+    BOOST_CHECK(blockprocessor.AddMineableCommitment(MakeCommitment(uint256S("0a"), 4)).has_value());
+    BOOST_CHECK(blockprocessor.AddMineableCommitment(competing_mined).has_value());
+}
+
+// Before DIP3 the type of a transaction means nothing, and a block that was connected may have one of this type without
+// a payload: nothing is read out of it.
+BOOST_AUTO_TEST_CASE(connected_block_before_dip3_removes_nothing)
+{
+    auto& blockprocessor = *Assert(Assert(m_node.llmq_ctx)->quorum_block_processor);
+    const auto held = MakeCommitment(uint256S("0a"), 5);
+    BOOST_REQUIRE(blockprocessor.AddMineableCommitment(held).has_value());
+    CBlockIndex index;
+    index.nHeight = Params().GetConsensus().DIP0003Height - 1;
+
+    WITH_LOCK(::cs_main, blockprocessor.RemoveMineableCommitmentsForBlock(MakeCommitmentBlock(std::nullopt), &index));
+    WITH_LOCK(::cs_main, blockprocessor.RemoveMineableCommitmentsForBlock(MakeCommitmentBlock(held), &index));
+    BOOST_CHECK(blockprocessor.HasMineableCommitment(::SerializeHash(held)));
 }
 
 // Once a quorum's commitment is mined, the blocks after it must not carry another. A lookup that read "not mined"
