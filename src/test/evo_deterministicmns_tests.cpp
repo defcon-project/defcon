@@ -185,7 +185,8 @@ static CMutableTransaction CreateProUpRegTx(const CChain& active_chain, const CT
     return tx;
 }
 
-static CMutableTransaction CreateProUpRevTx(const CChain& active_chain, const CTxMemPool& mempool, SimpleUTXOMap& utxos, const uint256& proTxHash, const CBLSSecretKey& operatorKey, const CKey& coinbaseKey)
+//! `fee` is paid out of the change.
+static CMutableTransaction CreateProUpRevTx(const CChain& active_chain, const CTxMemPool& mempool, SimpleUTXOMap& utxos, const uint256& proTxHash, const CBLSSecretKey& operatorKey, const CKey& coinbaseKey, CAmount fee = 0)
 {
     CProUpRevTx proTx;
     proTx.nVersion = CProUpRevTx::GetVersion(!bls::bls_legacy_scheme);
@@ -194,7 +195,8 @@ static CMutableTransaction CreateProUpRevTx(const CChain& active_chain, const CT
     CMutableTransaction tx;
     tx.nVersion = 3;
     tx.nType = TRANSACTION_PROVIDER_UPDATE_REVOKE;
-    FundTransaction(active_chain, tx, utxos, GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())), 1 * COIN, coinbaseKey);
+    FundTransaction(active_chain, tx, utxos, GetScriptForDestination(PKHash(coinbaseKey.GetPubKey())), 1 * COIN + fee, coinbaseKey);
+    tx.vout[0].nValue -= fee;
     proTx.inputsHash = CalcTxInputsHash(CTransaction(tx));
     proTx.sig = operatorKey.Sign(::SerializeHash(proTx), bls::bls_legacy_scheme);
     SetTxPayload(tx, proTx);
@@ -736,7 +738,7 @@ void FuncTestMempoolReorg(TestChainSetup& setup)
     BOOST_CHECK_EQUAL(testPool.size(), 0U);
 }
 
-// Regression test: a ProUpRev/ProUpReg invalidates every pending ProTx of the same masternode, and
+// Regression test: a ProUpRev invalidates the pending ProTxs of its masternode (here a ProUpServ and its child), and
 // removeProTxKeyChangedConflicts() collects those into a std::set<uint256> before removing any of
 // them. When one conflicting TX is an in-mempool descendant of another, removeRecursive() on the
 // ancestor also erases the descendant, so the descendant's txid in the snapshot no longer resolves.
@@ -963,6 +965,25 @@ void FuncTestMempoolProRegReplacementUpdateConflict(TestChainSetup& setup)
     auto tx_up_serv = CreateProUpServTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, proTxHash,
                                         operatorKey, /*port=*/2, CScript(), setup.coinbaseKey);
 
+    // The replacement is not the only confirmed transaction that can leave updates of the MN unmineable: so does a
+    // ProUpReg changing the operator key, and a spend of the collateral. A ProUpReg that keeps the key does not.
+    auto tx_up_reg = CreateProUpRegTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, proTxHash, ownerKey,
+                                      operatorKey.GetPublicKey(), ownerKey.GetPubKey().GetID(), scriptPayout,
+                                      setup.coinbaseKey);
+    auto tx_up_reg_new_key = CreateProUpRegTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, proTxHash,
+                                              ownerKey, operatorKey2.GetPublicKey(), ownerKey.GetPubKey().GetID(),
+                                              scriptPayout, setup.coinbaseKey);
+    auto tx_up_rev = CreateProUpRevTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, proTxHash, operatorKey,
+                                      setup.coinbaseKey);
+    // the collateral transaction's other output is its change
+    BOOST_REQUIRE_EQUAL(tx_collateral.vout.size(), 2U);
+    CMutableTransaction tx_spend_other;
+    tx_spend_other.vin.emplace_back(COutPoint(tx_collateral.GetHash(), 1 - collateralOutpoint.n));
+    tx_spend_other.vout.emplace_back(0, CScript() << OP_RETURN);
+    CMutableTransaction tx_spend_collateral;
+    tx_spend_collateral.vin.emplace_back(collateralOutpoint);
+    tx_spend_collateral.vout.emplace_back(0, CScript() << OP_RETURN);
+
     CTxMemPool testPool;
     if (setup.m_node.dmnman) {
         testPool.ConnectManagers(setup.m_node.dmnman.get(), setup.m_node.llmq_ctx->isman.get());
@@ -987,6 +1008,25 @@ void FuncTestMempoolProRegReplacementUpdateConflict(TestChainSetup& setup)
     // update, or it lingers and stalls our own block assembly.
     std::vector<CTransactionRef> connected{MakeTransactionRef(tx_reg_replace)};
     testPool.removeForBlock(connected, chainman.ActiveChain().Height() + 1);
+    BOOST_CHECK_EQUAL(testPool.size(), 0U);
+
+    // ProUpServ and ProUpRev are signed by the operator key, so they stay valid across a confirmed ProUpReg that keeps
+    // it, and across a spend of the collateral transaction's other output.
+    testPool.addUnchecked(entry.FromTx(tx_up_serv));
+    testPool.addUnchecked(entry.FromTx(tx_up_rev));
+    testPool.removeForBlock({MakeTransactionRef(tx_up_reg), MakeTransactionRef(tx_spend_other)},
+                            chainman.ActiveChain().Height() + 1);
+    BOOST_CHECK_EQUAL(testPool.size(), 2U);
+
+    testPool.removeForBlock({MakeTransactionRef(tx_up_reg_new_key)}, chainman.ActiveChain().Height() + 1);
+    BOOST_CHECK_EQUAL(testPool.size(), 0U);
+
+    // Spending the collateral removes the MN, and no update of any kind can be mined after that.
+    testPool.addUnchecked(entry.FromTx(tx_up_serv));
+    testPool.addUnchecked(entry.FromTx(tx_up_reg));
+    testPool.addUnchecked(entry.FromTx(tx_up_rev));
+    BOOST_CHECK_EQUAL(testPool.size(), 3U);
+    testPool.removeForBlock({MakeTransactionRef(tx_spend_collateral)}, chainman.ActiveChain().Height() + 1);
     BOOST_CHECK_EQUAL(testPool.size(), 0U);
 }
 
@@ -2097,6 +2137,228 @@ void FuncTestMempoolReorgRevalidatesProviderTxs(TestChainSetup& setup, bool lega
     BOOST_CHECK_EQUAL(bls::bls_legacy_scheme.load(), legacy);
 }
 
+// Updates the operator signs (ProUpServ, ProUpRev) across a reorg that takes the block changing or revoking the operator
+// key off the chain, and then confirms that change alone. The disconnected block's transactions come back to the mempool
+// checked against the active chain, which has the key from before, while the masternode manager still has the
+// disconnected tip, whose list has the key the block set. An update the new key does not verify cannot be mined once
+// the change is confirmed again, and goes then: block assembly selects such an update without checking its signature,
+// and its template then fails its own validity check.
+void FuncTestMempoolOperatorUpdatesAcrossReorgedKeyChange(TestChainSetup& setup, bool legacy)
+{
+    BOOST_REQUIRE_EQUAL(bls::bls_legacy_scheme.load(), legacy);
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& mempool = *Assert(setup.m_node.mempool.get());
+    auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
+    auto in_mempool = [&](const CMutableTransaction& tx) { return mempool.exists(tx.GetHash()); };
+    auto mine = [&](const std::vector<CMutableTransaction>& txs) {
+        const int height{tip_index()->nHeight};
+        setup.CreateAndProcessBlock(txs, setup.coinbaseKey);
+        BOOST_REQUIRE_EQUAL(tip_index()->nHeight, height + 1);
+        dmnman.UpdatedBlockTip(tip_index());
+        return tip_index();
+    };
+    // As on a node, the manager learns of the new tip after the mempool has taken the transactions back.
+    auto disconnect = [&](CBlockIndex* index) {
+        BlockValidationState state;
+        BOOST_REQUIRE(chainman.ActiveChainstate().InvalidateBlock(state, index));
+        dmnman.UpdatedBlockTip(tip_index());
+    };
+    // CreateNewBlock throws if the template fails its own validity check.
+    auto assemble = [&] {
+        BlockAssembler(chainman.ActiveChainstate(), setup.m_node, mempool, Params())
+            .CreateNewBlock(GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey()));
+    };
+
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    const CScript scriptPayout = GenerateRandomAddress();
+    const CAmount fee{10000};
+    CKey ownerKey1, ownerKey2, ownerKey3;
+    CBLSSecretKey operatorKey1, operatorKey2, operatorKey3;
+    const auto tx_reg1 = CreateProRegTx(chainman.ActiveChain(), mempool, utxos, /*port=*/1, scriptPayout,
+                                        setup.coinbaseKey, ownerKey1, operatorKey1);
+    const auto tx_reg2 = CreateProRegTx(chainman.ActiveChain(), mempool, utxos, /*port=*/2, scriptPayout,
+                                        setup.coinbaseKey, ownerKey2, operatorKey2);
+    const auto tx_reg3 = CreateProRegTx(chainman.ActiveChain(), mempool, utxos, /*port=*/3, scriptPayout,
+                                        setup.coinbaseKey, ownerKey3, operatorKey3);
+    mine({tx_reg1, tx_reg2, tx_reg3});
+
+    // 1. In one block, a ProUpServ before a key change, and a ProUpServ before a revocation; the block goes, and the
+    // change and the revocation come back alone.
+    CBLSSecretKey newOperatorKey1;
+    newOperatorKey1.MakeNewKey();
+    const auto tx_serv1 = CreateProUpServTx(chainman.ActiveChain(), mempool, utxos, tx_reg1.GetHash(), operatorKey1,
+                                            /*port=*/11, CScript(), setup.coinbaseKey, fee);
+    const auto tx_key_change1 = CreateProUpRegTx(chainman.ActiveChain(), mempool, utxos, tx_reg1.GetHash(), ownerKey1,
+                                                 newOperatorKey1.GetPublicKey(), ownerKey1.GetPubKey().GetID(),
+                                                 scriptPayout, setup.coinbaseKey, fee);
+    const auto tx_serv2 = CreateProUpServTx(chainman.ActiveChain(), mempool, utxos, tx_reg2.GetHash(), operatorKey2,
+                                            /*port=*/12, CScript(), setup.coinbaseKey, fee);
+    const auto tx_rev2 = CreateProUpRevTx(chainman.ActiveChain(), mempool, utxos, tx_reg2.GetHash(), operatorKey2,
+                                          setup.coinbaseKey, fee);
+    disconnect(mine({tx_serv1, tx_key_change1, tx_serv2, tx_rev2}));
+    for (const auto& tx : {tx_serv1, tx_key_change1, tx_serv2, tx_rev2}) {
+        BOOST_REQUIRE(in_mempool(tx));
+    }
+    mine({tx_key_change1, tx_rev2});
+    BOOST_CHECK(!in_mempool(tx_serv1));
+    BOOST_CHECK(!in_mempool(tx_serv2));
+
+    // 2. A ProUpRev, and a key change in the next block; both blocks go, and the key change comes back alone.
+    CBLSSecretKey newOperatorKey3;
+    newOperatorKey3.MakeNewKey();
+    const auto tx_rev3 = CreateProUpRevTx(chainman.ActiveChain(), mempool, utxos, tx_reg3.GetHash(), operatorKey3,
+                                          setup.coinbaseKey, fee);
+    CBlockIndex* const rev3_index = mine({tx_rev3});
+    const auto tx_key_change3 = CreateProUpRegTx(chainman.ActiveChain(), mempool, utxos, tx_reg3.GetHash(), ownerKey3,
+                                                 newOperatorKey3.GetPublicKey(), ownerKey3.GetPubKey().GetID(),
+                                                 scriptPayout, setup.coinbaseKey, fee);
+    mine({tx_key_change3});
+    disconnect(rev3_index);
+    BOOST_REQUIRE(in_mempool(tx_rev3));
+    BOOST_REQUIRE(in_mempool(tx_key_change3));
+    mine({tx_key_change3});
+    BOOST_CHECK(!in_mempool(tx_rev3));
+
+    // what is left can be mined
+    BOOST_CHECK_NO_THROW(assemble());
+    BOOST_CHECK_EQUAL(bls::bls_legacy_scheme.load(), legacy);
+}
+
+// With V19 active a registrar update may carry its key in the legacy scheme, and the bytes of one key in the basic
+// scheme can be another key's in the legacy one (masternode_status_tests, the other way round). A ProUpServ stays
+// across a confirmed registrar update if the key that update sets verifies it: not across one that sets the other key
+// with the same bytes, and across one that sets the same key in other bytes.
+void FuncTestMempoolUpServKeyBytes(TestChainSetup& setup)
+{
+    BOOST_REQUIRE(!bls::bls_legacy_scheme.load());
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& mempool = *Assert(setup.m_node.mempool.get());
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    const CScript scriptPayout = GenerateRandomAddress();
+
+    // An operator key whose bytes in the basic scheme the legacy scheme reads as another key: about every second key (the
+    // legacy scheme takes the basic scheme's compression flag for its sign, and reads the others as the same key)
+    CBLSSecretKey operatorKey;
+    CBLSPublicKey same_bytes;
+    for (int tries{0}; tries < 64 && (!same_bytes.IsValid() || same_bytes == operatorKey.GetPublicKey()); ++tries) {
+        operatorKey.MakeNewKey();
+        same_bytes.SetBytes(operatorKey.GetPublicKey().ToByteVector(/*specificLegacyScheme=*/false),
+                            /*specificLegacyScheme=*/true);
+    }
+    BOOST_REQUIRE(same_bytes.IsValid());
+    BOOST_REQUIRE(!(same_bytes == operatorKey.GetPublicKey()));
+
+    CKey ownerKey;
+    CBLSSecretKey unusedKey;
+    auto tx_reg = CreateProRegTx(chainman.ActiveChain(), mempool, utxos, /*port=*/1, scriptPayout, setup.coinbaseKey,
+                                 ownerKey, unusedKey);
+    auto reg = *Assert(GetTxPayload<CProRegTx>(tx_reg));
+    reg.pubKeyOperator.Set(operatorKey.GetPublicKey(), /*specificLegacyScheme=*/false);
+    SetTxPayload(tx_reg, reg);
+    SignTransaction(mempool, tx_reg, setup.coinbaseKey);
+    const uint256 proTxHash = tx_reg.GetHash();
+    setup.CreateAndProcessBlock({tx_reg}, setup.coinbaseKey);
+    dmnman.UpdatedBlockTip(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()));
+    BOOST_REQUIRE(dmnman.GetListAtChainTip().HasMN(proTxHash));
+
+    const auto tx_serv = CreateProUpServTx(chainman.ActiveChain(), mempool, utxos, proTxHash, operatorKey, /*port=*/2,
+                                           CScript(), setup.coinbaseKey);
+    // a registrar update with its key in the legacy scheme
+    auto legacy_up_reg = [&](const CBLSPublicKey& key) {
+        auto tx = CreateProUpRegTx(chainman.ActiveChain(), mempool, utxos, proTxHash, ownerKey, key,
+                                   ownerKey.GetPubKey().GetID(), scriptPayout, setup.coinbaseKey);
+        auto payload = *Assert(GetTxPayload<CProUpRegTx>(tx));
+        payload.nVersion = CProUpRegTx::LEGACY_BLS_VERSION;
+        payload.pubKeyOperator.Set(key, /*specificLegacyScheme=*/true);
+        payload.vchSig.clear();
+        CHashSigner::SignHash(::SerializeHash(payload), ownerKey, payload.vchSig);
+        SetTxPayload(tx, payload);
+        SignTransaction(mempool, tx, setup.coinbaseKey);
+        return tx;
+    };
+    const auto tx_other_key = legacy_up_reg(same_bytes);
+    const auto tx_same_key = legacy_up_reg(operatorKey.GetPublicKey());
+    // the update setting the other key carries the bytes the masternode's key has in the list; the one keeping the key,
+    // other bytes
+    const uint256 list_key_hash{::SerializeHash(dmnman.GetListAtChainTip().GetMN(proTxHash)->pdmnState->pubKeyOperator)};
+    BOOST_REQUIRE(::SerializeHash(Assert(GetTxPayload<CProUpRegTx>(tx_other_key))->pubKeyOperator) == list_key_hash);
+    BOOST_REQUIRE(::SerializeHash(Assert(GetTxPayload<CProUpRegTx>(tx_same_key))->pubKeyOperator) != list_key_hash);
+
+    CTxMemPool testPool;
+    testPool.ConnectManagers(setup.m_node.dmnman.get(), setup.m_node.llmq_ctx->isman.get());
+    TestMemPoolEntryHelper entry;
+    LOCK2(cs_main, testPool.cs);
+    const int height{chainman.ActiveChain().Height() + 1};
+
+    testPool.addUnchecked(entry.FromTx(tx_serv));
+    testPool.removeForBlock({MakeTransactionRef(tx_other_key)}, height);
+    BOOST_CHECK(!testPool.exists(tx_serv.GetHash()));
+
+    testPool.addUnchecked(entry.FromTx(tx_serv));
+    testPool.removeForBlock({MakeTransactionRef(tx_same_key)}, height);
+    BOOST_CHECK(testPool.exists(tx_serv.GetHash()));
+}
+
+// The block before V19's first one switches the scheme (CSpecialTxProcessor::ProcessSpecialTxsInBlock): a ProUpServ
+// signed in the legacy scheme cannot be mined after it. Such a ProUpServ leaves the mempool when a registrar update that
+// keeps the key is confirmed in that block (the key does not verify it in the basic scheme), and when that update is
+// confirmed a block earlier (`before_switch`: a later block can still switch the scheme, so the rule from before
+// applies, which keeps no ProUpServ), as it did before an update keeping the key kept it. Then the block at V19's first
+// height can be assembled.
+void FuncTestMempoolUpServAtV19Boundary(TestChainSetup& setup, bool before_switch)
+{
+    BOOST_REQUIRE(bls::bls_legacy_scheme.load());
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& mempool = *Assert(setup.m_node.mempool.get());
+    const auto& consensus = Params().GetConsensus();
+    auto tip_index = [&] { return WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()); };
+    auto mine = [&](const std::vector<CMutableTransaction>& txs) {
+        const int height{tip_index()->nHeight};
+        setup.CreateAndProcessBlock(txs, setup.coinbaseKey);
+        BOOST_REQUIRE_EQUAL(tip_index()->nHeight, height + 1);
+        dmnman.UpdatedBlockTip(tip_index());
+    };
+    auto in_mempool = [&](const CMutableTransaction& tx) { return mempool.exists(tx.GetHash()); };
+
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    const CScript scriptPayout = GenerateRandomAddress();
+    const CAmount fee{10000};
+    CKey ownerKey;
+    CBLSSecretKey operatorKey;
+    const auto tx_reg = CreateProRegTx(chainman.ActiveChain(), mempool, utxos, /*port=*/1, scriptPayout,
+                                       setup.coinbaseKey, ownerKey, operatorKey);
+    const uint256 proTxHash = tx_reg.GetHash();
+    mine({tx_reg});
+    // to the tip whose next block is the last one in the legacy scheme (before_switch: the one before it)
+    while (tip_index()->nHeight + (before_switch ? 3 : 2) < consensus.V19Height) {
+        mine({});
+    }
+    BOOST_REQUIRE(!DeploymentActiveAfter(tip_index(), consensus, Consensus::DEPLOYMENT_V19));
+
+    const auto tx_serv = CreateProUpServTx(chainman.ActiveChain(), mempool, utxos, proTxHash, operatorKey, /*port=*/2,
+                                           CScript(), setup.coinbaseKey, fee);
+    BOOST_REQUIRE(WITH_LOCK(::cs_main, return chainman.ProcessTransaction(MakeTransactionRef(tx_serv))).m_result_type ==
+                  MempoolAcceptResult::ResultType::VALID);
+    const auto tx_keep_key = CreateProUpRegTx(chainman.ActiveChain(), mempool, utxos, proTxHash, ownerKey,
+                                              operatorKey.GetPublicKey(), ownerKey.GetPubKey().GetID(), scriptPayout,
+                                              setup.coinbaseKey, fee);
+    mine({tx_keep_key});
+    if (before_switch) {
+        BOOST_REQUIRE(bls::bls_legacy_scheme.load());
+        BOOST_CHECK(!in_mempool(tx_serv));
+        // the switching block, from no mempool
+        mine({});
+    }
+    BOOST_REQUIRE(DeploymentActiveAfter(tip_index(), consensus, Consensus::DEPLOYMENT_V19));
+    BOOST_REQUIRE(!bls::bls_legacy_scheme.load());
+    BOOST_CHECK(!in_mempool(tx_serv));
+    BOOST_CHECK_NO_THROW(BlockAssembler(chainman.ActiveChainstate(), setup.m_node, mempool, Params())
+                             .CreateNewBlock(GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey())));
+}
+
 // The daemons of a masternode whose operator key is changed twice, then revoked, on a chain on which DIP3 is enforced
 // (the daemon's Init reads the lists there, and finds the local address): the state machine keeps POSE_BANNED once no
 // masternode has the daemon's key, as before, for a key that was changed and for one that was revoked; `masternode
@@ -2221,6 +2483,14 @@ struct TestChainDIP3Setup : public TestChainDIP3BeforeActivationSetup {
 
 struct TestChainV19BeforeActivationSetup : public TestChainSetup {
     TestChainV19BeforeActivationSetup();
+};
+
+// V19 never activates, as on mainnet: the legacy scheme for good
+struct TestChainV19NeverSetup : public TestChainSetup {
+    TestChainV19NeverSetup() :
+        TestChainSetup(494, {"-testactivationheight=v19@2147483647"})
+    {
+    }
 };
 
 struct TestChainV19Setup : public TestChainV19BeforeActivationSetup {
@@ -2447,6 +2717,36 @@ BOOST_AUTO_TEST_CASE(mempool_reorg_revalidates_provider_txs_basic)
 {
     TestChainV19Setup setup;
     FuncTestMempoolReorgRevalidatesProviderTxs(setup, /*legacy=*/false);
+}
+
+BOOST_AUTO_TEST_CASE(mempool_operator_updates_across_reorged_key_change_legacy)
+{
+    TestChainV19NeverSetup setup;
+    FuncTestMempoolOperatorUpdatesAcrossReorgedKeyChange(setup, /*legacy=*/true);
+}
+
+BOOST_AUTO_TEST_CASE(mempool_operator_updates_across_reorged_key_change_basic)
+{
+    TestChainV19Setup setup;
+    FuncTestMempoolOperatorUpdatesAcrossReorgedKeyChange(setup, /*legacy=*/false);
+}
+
+BOOST_AUTO_TEST_CASE(mempool_upserv_key_bytes)
+{
+    TestChainV19Setup setup;
+    FuncTestMempoolUpServKeyBytes(setup);
+}
+
+BOOST_AUTO_TEST_CASE(mempool_upserv_at_v19_boundary)
+{
+    TestChainV19BeforeActivationSetup setup;
+    FuncTestMempoolUpServAtV19Boundary(setup, /*before_switch=*/false);
+}
+
+BOOST_AUTO_TEST_CASE(mempool_upserv_before_v19_boundary)
+{
+    TestChainV19BeforeActivationSetup setup;
+    FuncTestMempoolUpServAtV19Boundary(setup, /*before_switch=*/true);
 }
 
 //! The lists GetListForBlock can build: genesis and the blocks before DIP0003 always, any other
