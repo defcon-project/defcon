@@ -351,6 +351,73 @@ static RPCHelpMan masternode_winners()
     };
 }
 
+static RPCHelpMan masternode_queue()
+{
+    return RPCHelpMan{"masternode queue",
+        "\nReturns the order in which the masternodes are expected to be paid in the blocks after the chain tip.\n"
+        "Each entry is one payment: a masternode of a type that is paid more than once in a row has as many entries.\n"
+        "This is an estimate made at the tip: a registration, a ban, a revival or an update of a masternode changes\n"
+        "the queue, and so does a payment weight or an activation that changes at a later height.\n"
+        "A banned masternode, and one whose rewards are suspended, is not in it.\n",
+        {},
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "height", "The height of the chain tip the queue starts after"},
+                {RPCResult::Type::STR_HEX, "blockhash", "The hash of that block"},
+                {RPCResult::Type::ARR, "queue", "The payments, in the order they are expected",
+                {
+                    {RPCResult::Type::OBJ, "", "",
+                    {
+                        {RPCResult::Type::NUM, "position", "The place in the queue: 1 for the block after the tip"},
+                        {RPCResult::Type::STR_HEX, "proTxHash", "The hash of the corresponding ProRegTx"},
+                        {RPCResult::Type::STR, "type", "The masternode type"},
+                        {RPCResult::Type::STR, "payee", "The payout address, or \"UNKNOWN\" where the payout script has none"},
+                        {RPCResult::Type::NUM, "lastPaidHeight", "The height of the masternode's last payment, 0 if it has not been paid"},
+                        {RPCResult::Type::NUM, "expectedHeight", "The height of the block expected to make the payment: height plus position"},
+                    }},
+                }},
+            }},
+        RPCExamples{
+            HelpExampleCli("masternode", "queue")
+          + HelpExampleRpc("masternode", "\"queue\"")
+        },
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    const NodeContext& node = EnsureAnyNodeContext(request.context);
+    const ChainstateManager& chainman = EnsureChainman(node);
+    const CBlockIndex* const tip{WITH_LOCK(cs_main, return chainman.ActiveChain().Tip())};
+    CHECK_NONFATAL(tip);
+    // the list the block after the tip pays from; tip and list stay together if the chain moves on meanwhile
+    const auto mn_list = CHECK_NONFATAL(node.dmnman)->GetListForBlock(tip);
+
+    UniValue queue(UniValue::VARR);
+    int position{0};
+    for (const auto& dmn : mn_list.GetProjectedMNPayees(tip)) {
+        // After the reward reallocation the projection keeps a reward-suspended masternode, which GetMNPayee never
+        // picks; before it, such a masternode has no payment weight and is not projected at all.
+        if (dmn->pdmnState->fRewardSuspended) continue;
+        ++position;
+        CTxDestination dest;
+        UniValue entry(UniValue::VOBJ);
+        entry.pushKV("position", position);
+        entry.pushKV("proTxHash", dmn->proTxHash.ToString());
+        entry.pushKV("type", std::string(GetMnType(dmn->nType).description));
+        entry.pushKV("payee", ExtractDestination(dmn->pdmnState->scriptPayout, dest) ? EncodeDestination(dest) : "UNKNOWN");
+        entry.pushKV("lastPaidHeight", dmn->pdmnState->nLastPaidHeight);
+        entry.pushKV("expectedHeight", tip->nHeight + position);
+        queue.push_back(entry);
+    }
+
+    UniValue obj(UniValue::VOBJ);
+    obj.pushKV("height", tip->nHeight);
+    obj.pushKV("blockhash", tip->GetBlockHash().ToString());
+    obj.pushKV("queue", queue);
+    return obj;
+},
+    };
+}
+
 static RPCHelpMan masternode_payments()
 {
     return RPCHelpMan{"masternode payments",
@@ -565,6 +632,7 @@ static RPCHelpMan masternode_help()
         "  status       - Print masternode status information\n"
         "  list         - Print list of all known masternodes (see masternodelist for more info)\n"
         "  payments     - Return information about masternode payments in a mined block\n"
+        "  queue        - Return the order in which masternodes are expected to be paid\n"
         "  winners      - Print list of masternode winners\n",
         {
             {"command", RPCArg::Type::STR, RPCArg::Optional::NO, "The command to execute"},
@@ -797,6 +865,7 @@ static const CRPCCommand commands[] =
 #endif // ENABLE_WALLET
     { "masternodes",          &masternode_status,        },
     { "masternodes",          &masternode_payments,      },
+    { "masternodes",          &masternode_queue,         },
     { "masternodes",          &masternode_winners,       },
     { "hidden",             &masternode_current,       },
     { "hidden",             &masternode_winner,        },

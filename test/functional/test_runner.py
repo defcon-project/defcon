@@ -440,6 +440,7 @@ BASE_SCRIPTS = [
     'feature_v231_mn_payment_count.py --legacy-wallet',
     'rpc_getblockreward.py',
     'rpc_getsupplyinfo.py',
+    'rpc_masternode_queue.py',
     'feature_v231_retired_commitment.py',
     'feature_tx_negative_version.py',
     'rpc_verifychainlock.py',

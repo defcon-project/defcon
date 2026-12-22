@@ -236,6 +236,7 @@ constexpr CommandFlags ROWS[] = {
     {"masternode outputs", CMDFLAG_WALLET},
 #endif
     {"masternode payments", 0},
+    {"masternode queue", 0},
     {"masternode status", 0},
     {"masternode winners", 0},
     {"masternodelist", 0},
