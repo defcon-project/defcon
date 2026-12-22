@@ -668,10 +668,18 @@ std::vector<CQuorumCPtr> CQuorumManager::ScanQuorums(Consensus::LLMQType llmqTyp
         }
     }
 
-    // Get the block indexes of the mined commitments to build the required quorums from
-    std::vector<const CBlockIndex*> pQuorumBaseBlockIndexes{
-            quorumBlockProcessor.GetMinedCommitmentsUntilBlock(llmqType, pIndexScanCommitments, nScanCommitments)
-    };
+    // Get the block indexes of the mined commitments to build the required quorums from. The records of the mined
+    // commitments follow the active chain: a scan from a block that is not on it (a tip notification handled after a
+    // reorg, for example) reads those of another branch, and its result must not be cached. Checked under the same lock,
+    // so that no reorg comes in between.
+    bool scan_on_active_chain{false};
+    std::vector<const CBlockIndex*> pQuorumBaseBlockIndexes;
+    {
+        LOCK(cs_main);
+        const CChain& active_chain{m_chainstate.m_chain};
+        scan_on_active_chain = active_chain.Contains(pindexStore) && active_chain.Contains(pIndexScanCommitments);
+        pQuorumBaseBlockIndexes = quorumBlockProcessor.GetMinedCommitmentsUntilBlock(llmqType, pIndexScanCommitments, nScanCommitments);
+    }
     vecResultQuorums.reserve(vecResultQuorums.size() + pQuorumBaseBlockIndexes.size());
 
     for (auto& pQuorumBaseBlockIndex : pQuorumBaseBlockIndexes) {
@@ -693,14 +701,17 @@ std::vector<CQuorumCPtr> CQuorumManager::ScanQuorums(Consensus::LLMQType llmqTyp
     }
 
     const size_t nCountResult{vecResultQuorums.size()};
-    if (nCountResult > 0) {
-        LOCK(cs_scan_quorums);
-        // Don't cache more than keepOldConnections elements
-        // because signing by old quorums requires the exact quorum hash
-        // to be specified and quorum scanning isn't needed there.
-        auto& cache = scanQuorumsCache[llmqType];
-        const size_t nCacheEndIndex = std::min(nCountResult, static_cast<size_t>(llmq_params_opt->keepOldConnections));
-        cache.emplace(pindexStore->GetBlockHash(), {vecResultQuorums.begin(), vecResultQuorums.begin() + nCacheEndIndex});
+    if (nCountResult > 0 && scan_on_active_chain) {
+        LOCK2(cs_main, cs_scan_quorums);
+        // The quorums were built without cs_main: if the block was disconnected meanwhile, they may be another branch's
+        if (m_chainstate.m_chain.Contains(pindexStore)) {
+            // Don't cache more than keepOldConnections elements
+            // because signing by old quorums requires the exact quorum hash
+            // to be specified and quorum scanning isn't needed there.
+            auto& cache = scanQuorumsCache[llmqType];
+            const size_t nCacheEndIndex = std::min(nCountResult, static_cast<size_t>(llmq_params_opt->keepOldConnections));
+            cache.emplace(pindexStore->GetBlockHash(), {vecResultQuorums.begin(), vecResultQuorums.begin() + nCacheEndIndex});
+        }
     }
     // Don't return more than nCountRequested elements
     const size_t nResultEndIndex = std::min(nCountResult, nCountRequested);
