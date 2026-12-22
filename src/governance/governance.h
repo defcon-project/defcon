@@ -219,11 +219,16 @@ public:
             >> mapObjects
             >> mapLastMasternodeObject
             >> *lastMNListForVotingKeys;
+        RemoveObjectsWithLongSignature();
     }
 
     void Clear();
 
     std::string ToString() const;
+
+private:
+    //! Leaves out the objects that a peer could not send any more, see Governance::Object::MAX_SIGNATURE_SIZE
+    void RemoveObjectsWithLongSignature() EXCLUSIVE_LOCKS_REQUIRED(cs);
 };
 
 /**
@@ -239,6 +244,7 @@ std::vector<COutPoint> GetMasternodesWithChangedVoteKeys(const CDeterministicMNL
 class CGovernanceManager : public GovernanceStore
 {
     friend class CGovernanceObject;
+    friend struct GovernanceOrphanTest;
 
 private:
     using db_type = CFlatDB<GovernanceStore>;
@@ -413,6 +419,11 @@ private:
 
     void AddCachedTriggers();
 
+    //! The most missing objects asked for in one round of RequestOrphanObjects, each of every peer. One masternode key
+    //! can sign votes for any number of objects that do not exist.
+    static constexpr size_t MAX_ORPHAN_OBJECT_REQUESTS{100};
+    //! The objects that votes were received for but that are missing: all, or MAX_ORPHAN_OBJECT_REQUESTS at random
+    std::vector<uint256> OrphanObjectsToRequest();
     void RequestOrphanObjects(CConnman& connman);
 
     void CleanOrphanObjects();

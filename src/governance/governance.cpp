@@ -21,6 +21,7 @@
 #include <netfulfilledman.h>
 #include <netmessagemaker.h>
 #include <protocol.h>
+#include <random.h>
 #include <shutdown.h>
 #include <spork.h>
 #include <timedata.h>
@@ -1501,6 +1502,20 @@ void CGovernanceManager::InitOnLoad()
     LogPrintf("     %s\n", ToString());
 }
 
+void GovernanceStore::RemoveObjectsWithLongSignature()
+{
+    AssertLockHeld(cs);
+    for (auto it = mapObjects.begin(); it != mapObjects.end();) {
+        const size_t signature_size{it->second.Object().vchSig.size()};
+        if (signature_size <= Governance::Object::MAX_SIGNATURE_SIZE) {
+            ++it;
+            continue;
+        }
+        LogPrintf("Governance object %s left out: its signature has %d bytes\n", it->first.ToString(), signature_size);
+        it = mapObjects.erase(it);
+    }
+}
+
 void GovernanceStore::Clear()
 {
     LOCK(cs);
@@ -1602,10 +1617,8 @@ void CGovernanceManager::UpdatedBlockTip(const CBlockIndex* pindex, CConnman& co
     ExecuteBestSuperblock(Assert(m_dmnman)->GetListAtChainTip(), pindex->nHeight);
 }
 
-void CGovernanceManager::RequestOrphanObjects(CConnman& connman)
+std::vector<uint256> CGovernanceManager::OrphanObjectsToRequest()
 {
-    const CConnman::NodesSnapshot snap{connman, /* filter = */ CConnman::FullyConnectedOnly};
-
     std::vector<uint256> vecHashesFiltered;
     {
         std::vector<uint256> vecHashes;
@@ -1617,6 +1630,19 @@ void CGovernanceManager::RequestOrphanObjects(CConnman& connman)
             }
         }
     }
+    // At random, so that nobody can choose hashes that are always the ones asked for. A later round may choose the
+    // others, as long as they have votes that did not expire.
+    if (vecHashesFiltered.size() > MAX_ORPHAN_OBJECT_REQUESTS) {
+        Shuffle(vecHashesFiltered.begin(), vecHashesFiltered.end(), FastRandomContext());
+        vecHashesFiltered.resize(MAX_ORPHAN_OBJECT_REQUESTS);
+    }
+    return vecHashesFiltered;
+}
+
+void CGovernanceManager::RequestOrphanObjects(CConnman& connman)
+{
+    const CConnman::NodesSnapshot snap{connman, /* filter = */ CConnman::FullyConnectedOnly};
+    const std::vector<uint256> vecHashesFiltered{OrphanObjectsToRequest()};
 
     LogPrint(BCLog::GOBJECT, "CGovernanceObject::RequestOrphanObjects -- number objects = %d\n", vecHashesFiltered.size());
     for (const uint256& nHash : vecHashesFiltered) {
