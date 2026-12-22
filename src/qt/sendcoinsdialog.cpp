@@ -1497,6 +1497,9 @@ void SendCoinsDialog::updateCoinControlState()
 }
 
 void SendCoinsDialog::updateNumberOfBlocks(int count, const QDateTime& blockDate, const QString& blockHash, double nVerificationProgress, SyncType synctype, SynchronizationState sync_state) {
+    // At shutdown the client model is unset, and the wallet model is deleted, before a notification that was already
+    // queued gets here.
+    if (!clientModel) return;
     if (sync_state == SynchronizationState::POST_INIT) {
         updateSmartFeeLabel();
     }

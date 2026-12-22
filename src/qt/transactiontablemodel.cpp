@@ -118,6 +118,10 @@ public:
                     cachedWallet.append(TransactionRecord::decomposeTransaction(wallet, wtx));
                 }
             }
+            const uint256 cur_block_hash{parent->walletModel->getLastBlockProcessed()};
+            for (TransactionRecord& rec : cachedWallet) {
+                updateStatus(wallet, cur_block_hash, rec);
+            }
         } catch(const std::exception& e) {
             QMessageBox::critical(nullptr, PACKAGE_NAME, QString("Failed to refresh wallet table: ") + QString::fromStdString(e.what()));
         }
@@ -167,7 +171,11 @@ public:
             if(showTransaction)
             {
                 // Find transaction in wallet
-                interfaces::WalletTx wtx = wallet.getWalletTx(hash);
+                interfaces::WalletTxStatus wtx_status;
+                interfaces::WalletOrderForm order_form;
+                bool in_mempool;
+                int num_blocks;
+                interfaces::WalletTx wtx = wallet.getWalletTxDetails(hash, wtx_status, order_form, in_mempool, num_blocks);
                 if(!wtx.tx)
                 {
                     qWarning() << "TransactionTablePriv::updateWallet: Warning: Got CT_NEW, but transaction is not in wallet";
@@ -178,6 +186,13 @@ public:
                         TransactionRecord::decomposeTransaction(wallet, wtx);
                 if(!toInsert.isEmpty()) /* only if something to insert */
                 {
+                    // The views' proxy models sort the new rows as they are inserted: they need their sort keys by then.
+                    // The rest of the status, which also depends on the time of the last block, is updated when shown.
+                    const uint256 cur_block_hash{parent->walletModel->getLastBlockProcessed()};
+                    for (TransactionRecord& rec : toInsert) {
+                        rec.updateStatus(wtx_status, cur_block_hash, num_blocks, parent->getChainLockHeight(), /*block_time=*/0);
+                        rec.status.needsUpdate = true;
+                    }
                     parent->beginInsertRows(QModelIndex(), lowerIndex, lowerIndex+toInsert.size()-1);
                     int insert_idx = lowerIndex;
                     for (const TransactionRecord &rec : toInsert)
@@ -207,7 +222,9 @@ public:
                 TransactionRecord *rec = &cachedWallet[i];
                 rec->status.needsUpdate = true;
             }
-            Q_EMIT parent->dataChanged(parent->index(lowerIndex, TransactionTableModel::Status), parent->index(upperIndex, TransactionTableModel::Status));
+            if (inModel) {
+                Q_EMIT parent->dataChanged(parent->index(lowerIndex, TransactionTableModel::Status), parent->index(upperIndex - 1, TransactionTableModel::Status));
+            }
             break;
         }
     }
@@ -230,23 +247,23 @@ public:
         return cachedWallet.size();
     }
 
-    TransactionRecord* index(interfaces::Wallet& wallet, const uint256& cur_block_hash, const int idx)
+    TransactionRecord* index(const int idx)
     {
-        if (idx >= 0 && idx < cachedWallet.size()) {
-            TransactionRecord *rec = &cachedWallet[idx];
+        return idx >= 0 && idx < cachedWallet.size() ? &cachedWallet[idx] : nullptr;
+    }
 
-            // If a status update is needed (blocks came in since last check),
-            // try to update the status of this transaction from the wallet.
-            // Otherwise, simply re-use the cached status.
-            interfaces::WalletTxStatus wtx;
-            int numBlocks;
-            int64_t block_time;
-            if (!cur_block_hash.IsNull() && rec->statusUpdateNeeded(cur_block_hash, parent->getChainLockHeight()) && wallet.tryGetTxStatus(rec->hash, wtx, numBlocks, block_time)) {
-                rec->updateStatus(wtx, cur_block_hash, numBlocks, parent->getChainLockHeight(), block_time);
-            }
-            return rec;
+    //! Changes the record's sort key, so it must not run while a proxy model sorts, see TransactionTableModel::data
+    void updateStatus(interfaces::Wallet& wallet, const uint256& cur_block_hash, TransactionRecord& rec)
+    {
+        // If a status update is needed (blocks came in since last check),
+        // try to update the status of this transaction from the wallet.
+        // Otherwise, simply re-use the cached status.
+        interfaces::WalletTxStatus wtx;
+        int numBlocks;
+        int64_t block_time;
+        if (!cur_block_hash.IsNull() && rec.statusUpdateNeeded(cur_block_hash, parent->getChainLockHeight()) && wallet.tryGetTxStatus(rec.hash, wtx, numBlocks, block_time)) {
+            rec.updateStatus(wtx, cur_block_hash, numBlocks, parent->getChainLockHeight(), block_time);
         }
-        return nullptr;
     }
 
     QString describe(interfaces::Node& node, interfaces::Wallet& wallet, TransactionRecord *rec, int unit)
@@ -641,6 +658,11 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
     if(!index.isValid())
         return QVariant();
     TransactionRecord *rec = static_cast<TransactionRecord*>(index.internalPointer());
+    // The proxy models sort by Qt::EditRole. A key that changes in the middle of their std::stable_sort makes it write
+    // out of bounds, so a sort only reads the cached status.
+    if (role != Qt::EditRole) {
+        priv->updateStatus(walletModel->wallet(), walletModel->getLastBlockProcessed(), *rec);
+    }
 
     const auto column = static_cast<ColumnIndex>(index.column());
     switch (role) {
@@ -822,7 +844,7 @@ QVariant TransactionTableModel::headerData(int section, Qt::Orientation orientat
 QModelIndex TransactionTableModel::index(int row, int column, const QModelIndex &parent) const
 {
     Q_UNUSED(parent);
-    TransactionRecord *data = priv->index(walletModel->wallet(), walletModel->getLastBlockProcessed(), row);
+    TransactionRecord *data = priv->index(row);
     if (data) {
         return createIndex(row, column, data);
     }

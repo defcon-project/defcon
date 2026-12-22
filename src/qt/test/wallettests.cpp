@@ -439,3 +439,63 @@ void WalletTests::psbtFeeRow()
     QVERIFY2(unknown.contains("Unable to calculate transaction fee or total transaction amount."), qPrintable(unknown));
     QVERIFY2(!unknown.contains("Pays transaction fee"), qPrintable(unknown));
 }
+
+void WalletTests::transactionSortKeys()
+{
+    // The views' proxy models sort the transactions by Qt::EditRole. Reading that role, or looking up an index, does
+    // not change a key, whatever has happened to the transaction since: a key that changes while a sort runs makes
+    // std::stable_sort write out of bounds. A row has its key by the time it is inserted.
+    TestChain100Setup test;
+    struct RestoreContext {
+        interfaces::Node& node;
+        NodeContext* previous;
+        ~RestoreContext() { node.setContext(previous); }
+    } restore{m_node, m_node.context()};
+    m_node.setContext(&test.m_node);
+    auto wallet = std::make_shared<CWallet>(test.m_node.chain.get(), test.m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+    AddWallet(wallet);
+    auto wallet_cleanup = interfaces::MakeHandler([&wallet] { RemoveWallet(wallet, std::nullopt); });
+    wallet->LoadWallet();
+    const CBlockIndex* tip{WITH_LOCK(cs_main, return test.m_node.chainman->ActiveChain().Tip())};
+    {
+        auto spk_man = wallet->GetOrCreateLegacyScriptPubKeyMan();
+        LOCK2(wallet->cs_wallet, spk_man->cs_KeyStore);
+        spk_man->AddKeyPubKey(test.coinbaseKey, test.coinbaseKey.GetPubKey());
+        wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+    }
+    const auto receive = [&](int n) {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(COutPoint(uint256S("01"), n));
+        tx.vout.emplace_back(COIN, GetScriptForDestination(PKHash(test.coinbaseKey.GetPubKey())));
+        return MakeTransactionRef(tx);
+    };
+    const CTransactionRef first{receive(0)};
+    QVERIFY(wallet->AddToWallet(first, CWalletTx::Confirmation{}));
+
+    OptionsModel options;
+    ClientModel client(m_node, &options);
+    WalletModel wallet_model(interfaces::MakeWallet(wallet), client);
+    TransactionTableModel* model{wallet_model.getTransactionTableModel()};
+    QCOMPARE(model->rowCount({}), 1);
+    const auto key = [&](int row) { return model->data(model->index(row, TransactionTableModel::Status, {}), Qt::EditRole).toString(); };
+    const QString unconfirmed{key(0)};
+    QVERIFY(!unconfirmed.isEmpty());
+
+    // The transaction is mined
+    QVERIFY(wallet->AddToWallet(first, CWalletTx::Confirmation(CWalletTx::CONFIRMED, tip->nHeight, tip->GetBlockHash(), 1)));
+    model->updateTransaction(QString::fromStdString(first->GetHash().ToString()), CT_UPDATED, true);
+    const bool key_kept_for_sorting{key(0) == unconfirmed && key(0) == unconfirmed};
+    QVERIFY(key_kept_for_sorting);
+    // Shown, it gets its new key
+    model->data(model->index(0, TransactionTableModel::Status, {}), TransactionTableModel::StatusRole);
+    QVERIFY(!key(0).isEmpty() && key(0) != unconfirmed);
+
+    // Another one arrives
+    const CTransactionRef second{receive(1)};
+    QVERIFY(wallet->AddToWallet(second, CWalletTx::Confirmation{}));
+    bool key_at_insertion{false};
+    QObject::connect(model, &QAbstractItemModel::rowsInserted, model, [&](const QModelIndex&, int row, int) { key_at_insertion = !key(row).isEmpty(); });
+    model->updateTransaction(QString::fromStdString(second->GetHash().ToString()), CT_NEW, true);
+    QCOMPARE(model->rowCount({}), 2);
+    QVERIFY(key_at_insertion);
+}
