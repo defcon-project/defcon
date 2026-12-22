@@ -1837,12 +1837,21 @@ std::optional<CSigShare> CSigSharesManager::CreateSigShare(const CQuorumCPtr& qu
 // causes all known sigShares to be re-announced
 void CSigSharesManager::ForceReAnnouncement(const CQuorumCPtr& quorum, Consensus::LLMQType llmqType, const uint256& id, const uint256& msgHash)
 {
+    const auto signHash = BuildSignHash(llmqType, quorum->qc->quorumHash, id, msgHash);
+    {
+        // Signing again only makes a copy of the share we hold, which does not count as a new one (ProcessSigShare).
+        // Restart the timeout of the session here, or Cleanup could drop its shares before they are sent again.
+        LOCK(cs);
+        if (const auto it = timeSeenForSessions.find(signHash); it != timeSeenForSessions.end()) {
+            it->second = GetTime<std::chrono::seconds>().count();
+        }
+    }
+
     if (IsAllMembersConnectedEnabled(llmqType, m_sporkman)) {
         return;
     }
 
     LOCK(cs);
-    auto signHash = BuildSignHash(llmqType, quorum->qc->quorumHash, id, msgHash);
     if (const auto *const sigs = sigShares.GetAllForSignHash(signHash)) {
         for (const auto& [quorumMemberIndex, _] : *sigs) {
             // re-announce every sigshare to every node

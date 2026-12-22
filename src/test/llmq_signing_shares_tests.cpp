@@ -2,10 +2,17 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <bls/bls_worker.h>
+#include <chainparams.h>
 #include <crypto/common.h>
+#include <llmq/commitment.h>
+#include <llmq/context.h>
+#include <llmq/quorums.h>
 #include <llmq/signing_shares.h>
 #include <streams.h>
 #include <uint256.h>
+#include <util/time.h>
+#include <validation.h>
 #include <version.h>
 
 #include <test/util/setup_common.h>
@@ -15,6 +22,27 @@
 #include <set>
 #include <unordered_map>
 #include <vector>
+
+namespace llmq {
+// The manager's own bookkeeping, without a masternode or a mined quorum
+struct SigSharesManagerTest {
+    static void Track(CSigSharesManager& manager, const uint256& sign_hash)
+    {
+        LOCK(manager.cs);
+        manager.timeSeenForSessions[sign_hash] = GetTime<std::chrono::seconds>().count();
+    }
+    static bool Tracked(CSigSharesManager& manager, const uint256& sign_hash)
+    {
+        LOCK(manager.cs);
+        return manager.timeSeenForSessions.count(sign_hash) != 0;
+    }
+    static void Cleanup(CSigSharesManager& manager, const CConnman& connman)
+    {
+        manager.lastCleanupTime = 0;
+        manager.Cleanup(connman);
+    }
+};
+} // namespace llmq
 
 using namespace llmq;
 
@@ -732,6 +760,37 @@ BOOST_AUTO_TEST_CASE(wrong_shares_of_one_node_that_add_up_are_dropped_without_a_
         BOOST_REQUIRE_EQUAL(verified.at(2).size(), 1U);
         BOOST_CHECK(verified.at(2)[0].sigShare.Get() == d_right.sigShare.Get());
     }
+}
+
+// Signing again restarts the timeout of a session that is still tracked, so that the next Cleanup does not drop it
+// before its shares are sent again. It does not start the tracking of another session.
+BOOST_FIXTURE_TEST_CASE(session_signed_again_restarts_its_timeout, TestingSetup)
+{
+    auto& manager = *m_node.llmq_ctx->shareman;
+    const auto llmq_params = Params().GetLLMQ(Consensus::LLMQType::LLMQ_50_60);
+    BOOST_REQUIRE(llmq_params.has_value());
+    auto commitment = std::make_unique<CFinalCommitment>();
+    commitment->llmqType = llmq_params->type;
+    commitment->quorumHash = GetTestQuorumHash(1);
+    const auto quorum = std::make_shared<CQuorum>(*llmq_params, *m_node.llmq_ctx->bls_worker);
+    quorum->Init(std::move(commitment), WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()), uint256::ONE, {});
+
+    const CSigShare signed_again{MakeSigShare(1)}, left_alone{MakeSigShare(2)}, untracked{MakeSigShare(3)};
+    const int64_t start{GetTime()};
+    SetMockTime(start);
+    SigSharesManagerTest::Track(manager, signed_again.GetSignHash());
+    SigSharesManagerTest::Track(manager, left_alone.GetSignHash());
+
+    // Past SESSION_NEW_SHARES_TIMEOUT
+    SetMockTime(start + 601);
+    for (const CSigShare& share : {signed_again, untracked}) {
+        manager.ForceReAnnouncement(quorum, share.getLlmqType(), share.getId(), share.getMsgHash());
+    }
+    SigSharesManagerTest::Cleanup(manager, *m_node.connman);
+    const bool kept{SigSharesManagerTest::Tracked(manager, signed_again.GetSignHash())};
+    BOOST_CHECK(kept);
+    BOOST_CHECK(!SigSharesManagerTest::Tracked(manager, left_alone.GetSignHash()));
+    BOOST_CHECK(!SigSharesManagerTest::Tracked(manager, untracked.GetSignHash()));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

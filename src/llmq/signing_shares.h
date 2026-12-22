@@ -387,6 +387,7 @@ public:
 
 class CSigSharesManager : public CRecoveredSigsListener
 {
+    friend struct SigSharesManagerTest;
 public:
     // we try to keep total message size below 10k
     static constexpr size_t MAX_MSGS_CNT_QSIGSESANN{100};
