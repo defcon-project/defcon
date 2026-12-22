@@ -23,6 +23,7 @@
 #include <policy/policy.h>
 #include <spork.h>
 #include <txmempool.h>
+#include <util/check.h>
 #include <util/irange.h>
 #include <util/overflow.h>
 #include <util/ranges.h>
@@ -1014,8 +1015,22 @@ void CInstantSendManager::QueueOwnLock(const CInstantSendLockPtr& islock)
     // come only from the no-tx queue (itself bounded) and from the recovered signatures of locks that the signing
     // manager has verified (one lock for a signature: with its record, or built without one), so the queue stays
     // bounded. Its transaction is kept from here until the lock is processed.
-    pendingInstantSendLocks.emplace(hash, std::make_pair(-1, islock));
+    AddPendingLock(hash, std::make_pair(-1, islock));
     MarkOnItsWay(islock->txid, hash);
+}
+
+size_t CInstantSendManager::PendingLockBytes(const CInstantSendLock& islock)
+{
+    return sizeof(CInstantSendLock) + islock.inputs.size() * sizeof(COutPoint);
+}
+
+bool CInstantSendManager::AddPendingLock(const uint256& hash, std::pair<NodeId, CInstantSendLockPtr> entry)
+{
+    AssertLockHeld(cs_pendingLocks);
+    const size_t bytes{PendingLockBytes(*entry.second)};
+    if (!pendingInstantSendLocks.try_emplace(hash, std::move(entry)).second) return false;
+    m_pending_locks_bytes += bytes;
+    return true;
 }
 
 PeerMsgRet CInstantSendManager::ProcessMessage(const CNode& pfrom, PeerManager& peerman, std::string_view msg_type,
@@ -1082,7 +1097,25 @@ PeerMsgRet CInstantSendManager::ProcessMessageInstantSendLock(const CNode& pfrom
     // Hashing is bounded by the message size; the input ceiling still comes before walking the input set.
     auto hash = ::SerializeHash(*islock);
 
-    WITH_LOCK(::cs_main, peerman.EraseObjectRequest(pfrom.GetId(), CInv(MSG_ISDLOCK, hash)));
+    // This peer's request is settled once the lock is decided on, on every return: erased for every peer, as before
+    // (EraseObjectRequest), unless the full queue drops the lock. Then only this peer's request is consumed
+    // (ConsumeObjectRequest): the erased mark has no expiry, and with it the next peer that announces the lock would not
+    // be asked for it.
+    struct SettleRequest {
+        PeerManager& peerman;
+        const NodeId from;
+        const CInv inv;
+        bool queue_full{false};
+        ~SettleRequest()
+        {
+            LOCK(::cs_main);
+            if (queue_full) {
+                (void)peerman.ConsumeObjectRequest(from, inv);
+            } else {
+                peerman.EraseObjectRequest(from, inv);
+            }
+        }
+    } settle{peerman, pfrom.GetId(), CInv(MSG_ISDLOCK, hash)};
 
     // Invalid, but not certainly the sender's fault: v23.0.0 relays a lock whose signature it cannot read without
     // checking it, so an honest older node can forward one this large. Drop it without a penalty.
@@ -1122,11 +1155,14 @@ PeerMsgRet CInstantSendManager::ProcessMessageInstantSendLock(const CNode& pfrom
             islock->txid.ToString(), hash.ToString(), pfrom.GetId());
 
     LOCK(cs_pendingLocks);
-    if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS) {
-        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full, dropping islock=%s\n", __func__, hash.ToString());
+    if (pendingInstantSendLocks.size() >= MAX_PENDING_INSTANTSEND_LOCKS ||
+        m_pending_locks_bytes + PendingLockBytes(*islock) > MAX_PENDING_INSTANTSEND_LOCKS_BYTES) {
+        LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- pending islock queue full (count=%d, bytes=%d), dropping islock=%s\n", __func__,
+                 pendingInstantSendLocks.size(), m_pending_locks_bytes, hash.ToString());
+        settle.queue_full = true;
         return {};
     }
-    pendingInstantSendLocks.emplace(hash, std::make_pair(pfrom.GetId(), islock));
+    AddPendingLock(hash, std::make_pair(pfrom.GetId(), islock));
     return {};
 }
 
@@ -1175,6 +1211,9 @@ bool CInstantSendManager::ProcessPendingInstantSendLocks(PeerManager& peerman)
                 fMoreWork = true;
                 break;
             }
+            const size_t bytes{PendingLockBytes(*nodeid_islptr_pair.second)};
+            Assume(bytes <= m_pending_locks_bytes);
+            m_pending_locks_bytes -= std::min(bytes, m_pending_locks_bytes);
             pend.emplace(islockHash, std::move(nodeid_islptr_pair));
             removed.emplace_back(islockHash);
         }
@@ -1260,7 +1299,7 @@ void CInstantSendManager::RequeueOnHistoryReadError(
     } catch (const CoinbaseChainlockReadError&) {
         LOCK(cs_pendingLocks);
         for (auto& [hash, entry] : pend) {
-            pendingInstantSendLocks.try_emplace(hash, std::move(entry));
+            AddPendingLock(hash, std::move(entry));
         }
         throw;
     }
@@ -1664,7 +1703,7 @@ std::optional<std::pair<uint256, NoTxLockQueue::Entry>> CInstantSendManager::Req
     // HoldsLock that it is on its way (the mempool's own asking, IsWaitingForTx, is as before).
     MarkOnItsWay(txid, waiting->first);
     LogPrint(BCLog::INSTANTSEND, "CInstantSendManager::%s -- txid=%s, islock=%s\n", __func__, txid.ToString(), waiting->first.ToString());
-    pendingInstantSendLocks.try_emplace(waiting->first, waiting->second);
+    AddPendingLock(waiting->first, waiting->second);
     return waiting;
 }
 

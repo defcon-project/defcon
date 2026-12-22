@@ -27,6 +27,7 @@
 #include <spork.h>
 #include <test/util/index.h>
 #include <test/util/llmq_chainlocks.h>
+#include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <txmempool.h>
 #include <util/system.h>
@@ -64,6 +65,17 @@ struct InstantSendQueueTest {
         return lock;
     }
 
+    //! A lock with as many inputs as a lock may carry (MAX_INPUTS), each its own
+    static CInstantSendLockPtr MakeLargestLock(uint64_t id)
+    {
+        auto lock = MakeLock(id);
+        lock->inputs.clear();
+        for (uint32_t n{0}; n < CInstantSendLock::MAX_INPUTS; ++n) {
+            lock->inputs.emplace_back(lock->txid, n);
+        }
+        return lock;
+    }
+
     static void Seed(CInstantSendManager& manager, bool no_tx, size_t count)
     {
         LOCK(manager.cs_pendingLocks);
@@ -74,7 +86,7 @@ struct InstantSendQueueTest {
                                                                       GetTime<std::chrono::seconds>()) ==
                               NoTxLockQueue::AddResult::ADDED);
             } else {
-                manager.pendingInstantSendLocks.emplace(lock->txid, std::make_pair(NodeId{1}, lock));
+                manager.AddPendingLock(lock->txid, std::make_pair(NodeId{1}, lock));
             }
         }
     }
@@ -122,7 +134,7 @@ struct InstantSendQueueTest {
         lock->txid = tx->GetHash();
         const auto hash = SerializeHash(*lock);
         LOCK(manager.cs_pendingLocks);
-        manager.pendingInstantSendLocks.emplace(hash, std::make_pair(NodeId{1}, lock));
+        manager.AddPendingLock(hash, std::make_pair(NodeId{1}, lock));
         manager.pendingNoTxInstantSendLocks.Add(hash, std::make_pair(NodeId{1}, lock), GetTime<std::chrono::seconds>());
     }
 
@@ -151,8 +163,15 @@ struct InstantSendQueueTest {
         LOCK(manager.cs_pendingLocks);
         Batch pend;
         pend.swap(manager.pendingInstantSendLocks);
+        manager.m_pending_locks_bytes = 0;
         return pend;
     }
+
+    //! The bytes the received queue counts, the count of one lock, and the limits
+    static size_t Bytes(const CInstantSendManager& manager) { return WITH_LOCK(manager.cs_pendingLocks, return manager.m_pending_locks_bytes); }
+    static size_t LockBytes(const CInstantSendLock& lock) { return CInstantSendManager::PendingLockBytes(lock); }
+    static constexpr size_t MaxBytes() { return CInstantSendManager::MAX_PENDING_INSTANTSEND_LOCKS_BYTES; }
+    static constexpr size_t MaxLocks() { return CInstantSendManager::MAX_PENDING_INSTANTSEND_LOCKS; }
 
     static void RunBatch(CInstantSendManager& manager, Batch& pend, const std::function<void()>& work)
     {
@@ -188,7 +207,7 @@ struct InstantSendQueueTest {
     static void Queue(CInstantSendManager& manager, const CInstantSendLockPtr& lock)
     {
         LOCK(manager.cs_pendingLocks);
-        manager.pendingInstantSendLocks.emplace(SerializeHash(*lock), std::make_pair(NodeId{1}, lock));
+        manager.AddPendingLock(SerializeHash(*lock), std::make_pair(NodeId{1}, lock));
     }
 
     //! One step of the worker: take a batch from the received queue and verify and process it.
@@ -453,6 +472,31 @@ void StoreInstantSendLockForTest(CInstantSendManager& manager, const CInstantSen
 }
 } // namespace llmq
 
+namespace {
+//! The GETDATA messages a peer has been sent for an inv (as governance_request_tests counts them)
+size_t CountGetData(CNode& peer, const CInv& expected)
+{
+    LOCK(peer.cs_vSend);
+    size_t count{0};
+    for (const auto& msg : peer.vSendMsg) {
+        if (msg.m_type != NetMsgType::GETDATA) continue;
+        CDataStream stream{msg.data, SER_NETWORK, PROTOCOL_VERSION};
+        std::vector<CInv> invs;
+        stream >> invs;
+        count += std::count_if(invs.begin(), invs.end(), [&](const CInv& inv) {
+            return inv.type == expected.type && inv.hash == expected.hash;
+        });
+    }
+    return count;
+}
+
+//! Without the least chain work mainnet asks for, the genesis block is enough of a chain to leave the initial block
+//! download, once the clock is near its time
+struct NoMinimumWorkSetup : public TestingSetup {
+    NoMinimumWorkSetup() : TestingSetup{CBaseChainParams::MAIN, {"-minimumchainwork=0"}} {}
+};
+} // namespace
+
 BOOST_FIXTURE_TEST_SUITE(instantsend_queue_tests, TestingSetup)
 
 BOOST_AUTO_TEST_CASE(received_queue_exact_and_over_limit)
@@ -532,9 +576,13 @@ BOOST_AUTO_TEST_CASE(verified_locks_are_kept_at_capacity)
 {
     auto& manager = *m_node.llmq_ctx->isman;
     llmq::InstantSendQueueTest::Seed(manager, false, 1024);
-    const auto own = llmq::InstantSendQueueTest::RecoverOwn(manager, llmq::InstantSendQueueTest::MakeLock(2001));
+    const size_t before{llmq::InstantSendQueueTest::Bytes(manager)};
+    const auto own_lock = llmq::InstantSendQueueTest::MakeLock(2001);
+    const auto own = llmq::InstantSendQueueTest::RecoverOwn(manager, own_lock);
     BOOST_CHECK_EQUAL(llmq::InstantSendQueueTest::Size(manager, false), 1025U);
     BOOST_CHECK(llmq::InstantSendQueueTest::HasPending(manager, own));
+    // counted once (the queue is past its count limit here, not past its byte limit)
+    BOOST_CHECK_EQUAL(llmq::InstantSendQueueTest::Bytes(manager), before + llmq::InstantSendQueueTest::LockBytes(*own_lock));
 
     // A second verified lock: one leaving the no-tx queue when its transaction arrives.
     CMutableTransaction mutable_tx;
@@ -564,6 +612,9 @@ BOOST_AUTO_TEST_CASE(duplicate_verified_lock_preserves_full_received_queue)
     llmq::InstantSendQueueTest::Retry(manager, tx);
     BOOST_CHECK_EQUAL(llmq::InstantSendQueueTest::Size(manager, false), 1024U);
     BOOST_CHECK_EQUAL(llmq::InstantSendQueueTest::Size(manager, true), 0U);
+    // the lock back from the no-tx queue is in the received queue already, and is not counted again
+    BOOST_CHECK_EQUAL(llmq::InstantSendQueueTest::Bytes(manager),
+                      1024U * llmq::InstantSendQueueTest::LockBytes(*llmq::InstantSendQueueTest::MakeLock(1)));
 }
 
 // A lock the batch never hands to the verifier must not be processed. Their transactions are unknown here, so a
@@ -771,6 +822,112 @@ BOOST_AUTO_TEST_CASE(missing_quorum_is_not_scored)
                                                   dkg_interval, /*ban=*/true).empty());
     BOOST_CHECK_EQUAL(score(), 20);
     m_node.peerman->FinalizeNode(peer);
+}
+
+// One lock may carry as many inputs as fit in a block (MAX_INPUTS, about 1.8 MB), so 1024 of them could hold close to
+// 2 GB: the received queue takes peers' locks only up to MAX_PENDING_INSTANTSEND_LOCKS_BYTES as well. A lock that does
+// not fit is dropped without a penalty, and a smaller one still fits. A batch put back after a history read error, and a
+// lock back from the no-tx queue, count again; the locks the worker takes no longer count.
+BOOST_AUTO_TEST_CASE(received_queue_is_bounded_in_bytes)
+{
+    using llmq::InstantSendQueueTest;
+    auto& manager = *m_node.llmq_ctx->isman;
+    CNode peer{1, nullptr, CAddress{CService{}, NODE_NONE}, 0, 0, CAddress{}, std::string{},
+               ConnectionType::INBOUND, false};
+    const auto largest = [](uint64_t id) { return InstantSendQueueTest::MakeLargestLock(id); };
+    // The limit and the count, checked apart from the code's own formula: 16 MiB, and each input as one outpoint
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::MaxBytes(), 16U * 1024 * 1024);
+    const size_t each{InstantSendQueueTest::LockBytes(*largest(7000))};
+    BOOST_CHECK_EQUAL(each - InstantSendQueueTest::LockBytes(*InstantSendQueueTest::MakeLock(7000)),
+                      (llmq::CInstantSendLock::MAX_INPUTS - 1) * size_t{36});
+    const size_t fit{InstantSendQueueTest::MaxBytes() / each};
+    BOOST_REQUIRE(fit > 0 && fit < InstantSendQueueTest::MaxLocks());
+    for (size_t i{0}; i < fit; ++i) {
+        BOOST_CHECK(InstantSendQueueTest::Receive(manager, peer, *m_node.peerman, largest(7001 + i)));
+    }
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Size(manager, false), fit);
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Bytes(manager), fit * each);
+
+    // One more does not fit: dropped, without a penalty; a lock of one input still fits in what is left.
+    const auto over = largest(7001 + fit);
+    BOOST_CHECK(InstantSendQueueTest::Receive(manager, peer, *m_node.peerman, over));
+    BOOST_CHECK(!InstantSendQueueTest::HasPending(manager, SerializeHash(*over)));
+    const auto small = InstantSendQueueTest::MakeLock(7900);
+    BOOST_CHECK(InstantSendQueueTest::Receive(manager, peer, *m_node.peerman, small));
+    BOOST_CHECK(InstantSendQueueTest::HasPending(manager, SerializeHash(*small)));
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Size(manager, false), fit + 1);
+    const size_t full{fit * each + InstantSendQueueTest::LockBytes(*small)};
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Bytes(manager), full);
+
+    // A batch put back after a history read error counts again.
+    auto pend = InstantSendQueueTest::Take(manager);
+    BOOST_REQUIRE_EQUAL(InstantSendQueueTest::Bytes(manager), 0U);
+    BOOST_CHECK_THROW(InstantSendQueueTest::RunBatch(manager, pend, [] { throw CoinbaseChainlockReadError("test"); }),
+                      CoinbaseChainlockReadError);
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Size(manager, false), fit + 1);
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Bytes(manager), full);
+
+    // The locks the worker takes no longer count: the largest lock fits again.
+    while (InstantSendQueueTest::WorkerStep(manager, *m_node.peerman)) {}
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Size(manager, false), 0U);
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Bytes(manager), 0U);
+    BOOST_CHECK(InstantSendQueueTest::Receive(manager, peer, *m_node.peerman, over));
+    BOOST_CHECK(InstantSendQueueTest::HasPending(manager, SerializeHash(*over)));
+
+    // A verified lock back from the no-tx queue counts.
+    InstantSendQueueTest::Seed(manager, true, 1);
+    const auto waiting = InstantSendQueueTest::MakeLock(1);
+    InstantSendQueueTest::Requeue(manager, waiting->txid);
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Size(manager, false), 2U);
+    BOOST_CHECK_EQUAL(InstantSendQueueTest::Bytes(manager), each + InstantSendQueueTest::LockBytes(*waiting));
+}
+
+// A lock the full queue drops is not marked as received for every peer: the next peer that announces it is asked for
+// it once the queue has room and the interval after the first request has passed. Before, the request was erased for
+// every peer before the queue was looked at, and with that mark no later announcement led to a GETDATA.
+BOOST_FIXTURE_TEST_CASE(lock_dropped_by_full_queue_is_requested_again, NoMinimumWorkSetup)
+{
+    using llmq::InstantSendQueueTest;
+    auto& manager = *m_node.llmq_ctx->isman;
+    // Announcements are followed only out of the initial block download: the clock is set shortly after the tip.
+    const auto now = std::chrono::seconds{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockTime())} + 60s;
+    SetMockTime(now);
+    BOOST_REQUIRE(!m_node.chainman->ActiveChainstate().IsInitialBlockDownload());
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    CNode filler{1, nullptr, CAddress{CService{}, NODE_NONE}, 0, 0, CAddress{}, std::string{},
+                 ConnectionType::INBOUND, false};
+    auto sender{MakeTestPeer(41)};
+    auto next{MakeTestPeer(42)};
+    m_node.peerman->InitializeNode(*sender, NODE_NETWORK);
+    m_node.peerman->InitializeNode(*next, NODE_NETWORK);
+    const size_t fit{InstantSendQueueTest::MaxBytes() / InstantSendQueueTest::LockBytes(*InstantSendQueueTest::MakeLargestLock(9000))};
+    for (size_t i{0}; i < fit; ++i) {
+        BOOST_CHECK(InstantSendQueueTest::Receive(manager, filler, *m_node.peerman, InstantSendQueueTest::MakeLargestLock(9001 + i)));
+    }
+    BOOST_REQUIRE_EQUAL(InstantSendQueueTest::Size(manager, false), fit);
+
+    const auto lock = InstantSendQueueTest::MakeLargestLock(9001 + fit);
+    const CInv inv{MSG_ISDLOCK, SerializeHash(*lock)};
+    AnnounceInv(*m_node.peerman, *sender, inv);
+    m_node.peerman->SendMessages(sender.get());
+    BOOST_REQUIRE_EQUAL(CountGetData(*sender, inv), 1U);
+    BOOST_CHECK(InstantSendQueueTest::Receive(manager, *sender, *m_node.peerman, lock));
+    BOOST_REQUIRE(!InstantSendQueueTest::HasPending(manager, inv.hash));
+    // The sender has answered: nothing of its request is left to consume.
+    const bool request_left{WITH_LOCK(::cs_main, return m_node.peerman->ConsumeObjectRequest(sender->GetId(), inv))};
+    BOOST_CHECK(!request_left);
+
+    // The queue has room again; another peer announces the lock and is asked for it, 10 s after the first request.
+    (void)InstantSendQueueTest::Take(manager);
+    AnnounceInv(*m_node.peerman, *next, inv);
+    m_node.peerman->SendMessages(next.get());
+    BOOST_CHECK_EQUAL(CountGetData(*next, inv), 0U);
+    SetMockTime(now + 11s);
+    m_node.peerman->SendMessages(next.get());
+    BOOST_CHECK_EQUAL(CountGetData(*next, inv), 1U);
+
+    m_node.peerman->FinalizeNode(*sender);
+    m_node.peerman->FinalizeNode(*next);
 }
 
 // A lock with more inputs than any transaction can have is invalid, but an honest v23.0.0 node can relay one it could
