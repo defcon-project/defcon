@@ -92,7 +92,12 @@ void CDKGPendingMessages::PushPendingMessage(NodeId from, const uint256& sender_
     count++;
 
     seenMessages.emplace(hash);
-    pendingMessages.emplace_back(std::make_pair(from, std::move(pm)));
+    if (from == -1) {
+        // Our own message must not wait behind the peers' messages already queued: it is relayed once processed
+        pendingMessages.emplace_front(from, std::move(pm));
+    } else {
+        pendingMessages.emplace_back(from, std::move(pm));
+    }
 }
 
 void CDKGPendingMessages::PushPendingMessage(NodeId from, const uint256& sender_protx, CDataStream& vRecv,

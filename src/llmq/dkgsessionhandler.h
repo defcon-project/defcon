@@ -88,6 +88,7 @@ DKGMessageSigVerdict VerifyDKGMessageSigs(const std::vector<DKGMessageSig>& item
  * is too slow to be processed in the main message handler thread. So, instead of processing them directly from the
  * main handler thread, we push them into a CDKGPendingMessages object and later pop+deserialize them in the DKG phase
  * handler thread.
+ * A message of the node's own goes to the front of the queue.
  *
  * Each message type has it's own instance of this class.
  */
