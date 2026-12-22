@@ -135,6 +135,15 @@ class AddressIndexTest(BitcoinTestFramework):
         assert_equal(self.nodes[1].getaddresstxids(from_start), [txidb0, txidb1, txidb2])
         assert_equal(len(self.nodes[1].getaddressdeltas(from_start)), 3)
 
+        # One address can be given as a string in every address call
+        self.log.info("Testing one address given as a string..")
+        single = "93bVhahvUKmQu8gu9g3QnPPa2cxFK98pMB"
+        for call in (self.nodes[1].getaddressdeltas, self.nodes[1].getaddresstxids, self.nodes[1].getaddressutxos,
+                     self.nodes[1].getaddressbalance, self.nodes[1].getaddressmempool):
+            assert_equal(call(single), call({"addresses": [single]}))
+        assert_equal([delta["txid"] for delta in self.nodes[1].getaddressdeltas(single)], [txidb0, txidb1, txidb2])
+        assert_raises_rpc_error(-5, "Invalid address", self.nodes[1].getaddressdeltas, "not an address")
+
         # Check that multiple addresses works
         multitxids = self.nodes[1].getaddresstxids({"addresses": ["93bVhahvUKmQu8gu9g3QnPPa2cxFK98pMB", "yMNJePdcKvXtWWQnFYHNeJ5u8TF2v1dfK4"]})
         assert_equal(len(multitxids), 6)
