@@ -4,6 +4,7 @@
 
 #include <chain.h>
 #include <chainparams.h>
+#include <compat/endian.h>
 #include <consensus/validation.h>
 #include <evo/evodb.h>
 #include <evo/specialtx.h>
@@ -12,6 +13,7 @@
 #include <llmq/commitment.h>
 #include <llmq/context.h>
 #include <llmq/options.h>
+#include <llmq/quorums.h>
 #include <primitives/block.h>
 #include <uint256.h>
 #include <validation.h>
@@ -20,9 +22,12 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <limits>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(llmq_blockprocessor_tests, TestingSetup)
 
@@ -286,6 +291,60 @@ BOOST_FIXTURE_TEST_CASE(a_lookup_during_a_block_that_is_rolled_back_does_not_jud
     }
     BOOST_CHECK_EQUAL(LookUp(), 0U);
     BOOST_CHECK_EQUAL(JudgeWithoutCommitment(), "bad-qc-missing");
+}
+
+// A scan may start from a block that is not on the active chain, for example when the notification of a tip is handled
+// after a reorg. What it reads are the commitments mined on the active chain, so once the block's own branch is active,
+// a scan from it must look again. The scan's answer was kept under the block's hash before, and nothing removed it.
+BOOST_FIXTURE_TEST_CASE(a_scan_from_another_branch_is_repeated_once_that_branch_is_active, MiningWindowSetup)
+{
+    // The block at the start of the mining window, on the active chain
+    CreateAndProcessBlock({}, coinbaseKey);
+    const auto params = *Assert(Params().GetLLMQ(Consensus::LLMQType::LLMQ_TEST));
+    const auto& qman = *Assert(m_node.llmq_ctx)->qman;
+    LOCK(::cs_main);
+    CChain& chain = m_node.chainman->ActiveChain();
+    CBlockIndex* const tip = chain.Tip();
+    const int mined_height{CYCLE_START + params.dkgMiningWindowStart};
+    BOOST_REQUIRE_EQUAL(tip->nHeight, mined_height);
+
+    // The records of a commitment mined at a height, as ProcessCommitment writes them
+    const auto mined_key = [&](int height) {
+        return std::make_tuple(std::string{"q_mcih"}, params.type, htobe32(std::numeric_limits<uint32_t>::max() - height));
+    };
+    const auto commitment_key = [&](const uint256& quorum_hash) {
+        return std::make_pair(std::string{"q_mc"}, std::make_pair(params.type, quorum_hash));
+    };
+    const auto write = [&](int base_height, int height) {
+        const uint256 quorum_hash{chain[base_height]->GetBlockHash()};
+        m_node.evodb->Write(commitment_key(quorum_hash), std::make_pair(llmq::CFinalCommitment{params, quorum_hash}, chain[height]->GetBlockHash()));
+        m_node.evodb->Write(mined_key(height), base_height);
+        return quorum_hash;
+    };
+    const uint256 previous{write(CYCLE_START - params.dkgInterval, mined_height - params.dkgInterval)};
+    const uint256 newest{write(CYCLE_START, mined_height)};
+
+    // Another block at the same height, which does not mine the newest quorum's commitment
+    CBlockIndex* const fork = m_node.chainman->m_blockman.InsertBlockIndex(uint256::ONE);
+    fork->pprev = tip->pprev;
+    fork->nHeight = tip->nHeight;
+    const auto scan = [&](const CBlockIndex* from) {
+        std::vector<uint256> hashes;
+        for (const auto& quorum : qman.ScanQuorums(params.type, from, 2)) hashes.push_back(quorum->qc->quorumHash);
+        return hashes;
+    };
+    const std::vector<uint256> both{newest, previous}, only_previous{previous};
+    BOOST_CHECK(scan(tip) == both);
+    (void)scan(fork);
+
+    // The reorg to that block
+    m_node.evodb->Erase(commitment_key(newest));
+    m_node.evodb->Erase(mined_key(mined_height));
+    chain.SetTip(fork);
+    const bool scanned_again{scan(fork) == only_previous};
+    BOOST_CHECK(scanned_again);
+
+    chain.SetTip(tip);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
