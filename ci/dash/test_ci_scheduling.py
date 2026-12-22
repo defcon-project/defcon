@@ -1417,12 +1417,14 @@ class CommitScriptCheckTest(unittest.TestCase):
         command = [str(self.CHECKER), commits]
         if options or shell:
             command = [shell or self.CHECKER.read_text().splitlines()[0][2:], *options] + command
+        head = self.git('rev-parse', 'HEAD')
         result = subprocess.run(command, cwd=self.repo, env=dict(self.env, **env),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 errors='backslashreplace', timeout=300)
-        # in these repositories, which have no branch but main, the checker ends where it began: on main, with nothing
-        # changed
+        # in these repositories, which have no branch but main, the checker ends where it began: on main at the same
+        # commit, with nothing changed
         self.assertEqual('refs/heads/main\n', self.git('symbolic-ref', 'HEAD'))
+        self.assertEqual(head, self.git('rev-parse', 'HEAD'))
         self.assertEqual('', self.git('status', '--porcelain'))
         return types.SimpleNamespace(status=result.returncode, output=result.stdout)
 
@@ -1479,6 +1481,63 @@ class CommitScriptCheckTest(unittest.TestCase):
         for text in [*refused.values(), 'Running script for: ' + passes + '\nsed -i s/gamma/delta/ a.txt\nOK\n']:
             self.assertIn(text, whole.output)
 
+    # the variables the checker sets that a commit's script sees
+    CHECKERS_OWN = {'RET', 'PREV_BRANCH', 'PREV_HEAD', 'commit', 'SCRIPT'}
+
+    def variables(self, path):
+        """The names of the variables in what the shell's `set` wrote to the file."""
+        # The file is split into words the way the shell reads it back: at a line break outside quotes only, where a
+        # quote is '...', "..." or $'...', and a backslash outside '...' takes the character after it as it is. Dash
+        # and bash run as sh write each value so (an array of bash's too), so that no line of a value is taken for a
+        # variable, whatever the value holds. Every word is a name, "=" and its value.
+        words, word, end, escaped = [], '', None, False
+        for c in path.read_bytes().decode('latin-1'):
+            if escaped:
+                escaped = False
+            elif c == '\\' and end != "'":
+                escaped = True
+            elif end:
+                end = None if c == end[-1] else end
+            elif c == '\n':
+                words.append(word)
+                word = ''
+                continue
+            elif c in '"\'':
+                end = "$'" if c == "'" and word.endswith('$') else c
+            word += c
+        self.assertEqual(('', None, False), (word, end, escaped), path.read_bytes())
+        names = set()
+        for word in words:
+            name, equals, _ = word.partition('=')
+            self.assertTrue(equals and re.fullmatch('[A-Za-z_][A-Za-z0-9_]*', name), word)
+            names.add(name)
+        return names
+
+    def test_a_commits_script_sees_the_checkers_five_variables_and_no_other(self):
+        seen, bare, arguments = self.tmp / 'seen', self.tmp / 'bare', self.tmp / 'arguments'
+        # The script writes down the variables that set lists in the shell it is evaluated in, once a command ran there
+        # (bash sets PIPESTATUS once one did). A shell of the same kind that runs one command and then the same set
+        # lists the shell's own and the environment's; the script's lists those, the checker's own five, and no other.
+        # A variable set empty counts as one with a value. The script's positional parameters are the checker's: the
+        # one range. So under the shell the checker names, and under bash run as sh.
+        commit = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt; set > "$SEEN"; echo "$# $1" > "$ARGUMENTS"')
+        shell = self.CHECKER.read_text().splitlines()[0]
+        self.assertEqual('#!/bin/sh', shell)
+        bash = self.tmp / 'sh'
+        bash.symlink_to(shutil.which('bash', path=self.env['PATH']))
+        (self.tmp / 'bare.sh').write_text('(eval \':; set > "$SEEN"\')\n')
+        for given in (None, str(bash)):
+            with self.subTest(shell=given):
+                # each shell's run writes its own files: none that an earlier one wrote is read for it
+                for path in (seen, bare, arguments):
+                    path.unlink(missing_ok=True)
+                result = self.check(commit + '^!', shell=given, SEEN=str(seen), ARGUMENTS=str(arguments), LC_ALL='C')
+                self.assertEqual(0, result.status, result.output)
+                self.assertEqual('1 ' + commit + '^!\n', arguments.read_text())
+                subprocess.run([given or shell[2:], str(self.tmp / 'bare.sh')], cwd=self.repo, check=True,
+                               env=dict(self.env, SEEN=str(bare), ARGUMENTS=str(arguments), LC_ALL='C'))
+                self.assertEqual(self.variables(bare) | self.CHECKERS_OWN, self.variables(seen))
+
     def test_the_callers_variables_reach_a_commits_script_as_they_are(self):
         # Under names a form of the check could keep what it reads under: a script that tells by one of them is
         # judged by what the caller exports under it, or by its being unset. The last script makes the commit only
@@ -1519,6 +1578,32 @@ class CommitScriptCheckTest(unittest.TestCase):
                           ('rev-list', '-n', '1', '--pretty=%s', scripted), ('rev-list', '--format=%b', '-n1', scripted),
                           ('checkout', '--quiet', 'main')],
                          self.logged())
+
+    def test_the_checker_goes_back_with_commit_as_its_loop_left_it(self):
+        # commit, the loop's variable, reaches the git that takes the checker back, where the caller exports it or runs
+        # the checker with sh -a, as the loop left it: the last commit's name, or, where the last commit is a scripted
+        # diff, what a git function the caller exports set it to when it reset; and where that function made it
+        # read-only there, the checker still goes back. Bash, run as sh, takes the function. A git of the test's writes
+        # down, for each of its runs, commit and its arguments.
+        scripted = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt')
+        last = self.commit('an ordinary commit')
+        shell = self.tmp / 'sh'
+        shell.symlink_to(shutil.which('bash', path=self.env['PATH']))
+        env = dict(self.with_git('unset -f printf command; printf \'%s\\0\' "${commit-(unset)}" "$*" >> "$CALLS"'),
+                   CALLS=str(self.tmp / 'calls'))
+        sets_commit = '() { command git "$@" || return; if [ "$1" = reset ]; then commit=reset;%s fi; }'
+        cases = [((), None, self.base + '..HEAD', {'commit': 'caller'}, last),
+                 (('-a',), None, self.base + '..HEAD', {}, last),
+                 ((), str(shell), scripted + '^!', {'commit': 'caller', 'BASH_FUNC_git%%': sets_commit % ''}, 'reset'),
+                 ((), str(shell), scripted + '^!',
+                  {'commit': 'caller', 'BASH_FUNC_git%%': sets_commit % ' readonly commit;'}, 'reset')]
+        for options, given_shell, commits, given, value in cases:
+            with self.subTest(options=options, shell=given_shell, commits=commits, env=given):
+                (self.tmp / 'calls').write_bytes(b'')
+                result = self.check(commits, options, given_shell, **dict(env, **given))
+                self.assertEqual(0, result.status, result.output)
+                runs = (self.tmp / 'calls').read_bytes().split(b'\0')[:-1]
+                self.assertEqual([value, 'checkout --quiet main'], [field.decode() for field in runs[-2:]])
 
 
 if __name__ == '__main__':
