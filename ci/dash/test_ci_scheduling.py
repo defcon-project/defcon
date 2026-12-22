@@ -1421,8 +1421,7 @@ class CommitScriptCheckTest(unittest.TestCase):
         result = subprocess.run(command, cwd=self.repo, env=dict(self.env, **env),
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 errors='backslashreplace', timeout=300)
-        # in these repositories, which have no branch but main, the checker ends where it began: on main at the same
-        # commit, with nothing changed
+        # the tests check from main: the checker ends where it began, on main at the same commit, with nothing changed
         self.assertEqual('refs/heads/main\n', self.git('symbolic-ref', 'HEAD'))
         self.assertEqual(head, self.git('rev-parse', 'HEAD'))
         self.assertEqual('', self.git('status', '--porcelain'))
@@ -1440,6 +1439,15 @@ class CommitScriptCheckTest(unittest.TestCase):
     # with a NUL byte after it, with bash's own printf: a function named printf or command that a test exports is
     # dropped first
     LOG = 'unset -f printf command; printf \'%s\\0\' "$#" "$@" >> "$CALLS"\n'
+
+    def failing(self, command, written='nothing'):
+        """The environment of a `git` that writes down its runs (`logged`), fails the command, with a word on stderr,
+        and runs every other. The command that fails has written nothing, the first line of what the real git writes
+        for it, or all of it."""
+        real = {'nothing': '', 'part': '"$REAL_GIT" "$@" | head -n 1; ', 'all': '"$REAL_GIT" "$@"; '}[written]
+        (self.tmp / 'calls').write_bytes(b'')
+        return dict(self.with_git(self.LOG + 'case "$*" in "' + command + '") ' + real + 'echo "not read" >&2; exit 128;; esac'),
+                    CALLS=str(self.tmp / 'calls'))
 
     def calls(self):
         """The environment of a `git` that writes down its runs (`logged`) and runs."""
@@ -1480,6 +1488,36 @@ class CommitScriptCheckTest(unittest.TestCase):
         self.assertEqual(1, whole.status, whole.output)
         for text in [*refused.values(), 'Running script for: ' + passes + '\nsed -i s/gamma/delta/ a.txt\nOK\n']:
             self.assertIn(text, whole.output)
+
+    def test_a_list_that_git_does_not_give_fails_the_check(self):
+        ran = self.tmp / 'ran'
+        self.commit('an ordinary commit')
+        scripted = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt\ntouch "$RAN"')
+        whole = self.base + '..' + scripted
+        result = self.check(whole, RAN=str(ran))
+        self.assertEqual(0, result.status, result.output)
+        self.assertTrue(ran.exists(), 'the script did not run')
+        ran.unlink()
+        # Git fails the read of the list, and no command before it: with nothing written, with the first commit of
+        # the list written, or after it wrote the whole list. A list that Git did not give is not one that passes, and
+        # no commit of the range is checked, not even where what Git wrote is whole and right. The same where the
+        # shell exports every variable that is set in it (sh -a), and where it exits on a command that fails (sh -e).
+        for options in ((), ('-a',), ('-e',)):
+            for commits in (scripted + '^!', whole):
+                for written in ('nothing', 'part', 'all'):
+                    with self.subTest(options=options, commits=commits, written=written):
+                        # a subtest that failed before this one may have left it
+                        ran.unlink(missing_ok=True)
+                        env = self.failing('rev-list --reverse ' + commits, written=written)
+                        result = self.check(commits, options, RAN=str(ran), **env)
+                        self.assertEqual(1, result.status, result.output)
+                        self.assertEqual('not read\nError: cannot list the commits of: ' + commits + '\nFailed\n',
+                                         result.output)
+                        self.assertFalse(ran.exists(), 'the script ran:\n' + result.output)
+                        # and Git runs nothing after the list but the checkout the checker ends with
+                        self.assertEqual([('name-rev', '--name-only', 'HEAD'), ('rev-parse', 'HEAD'),
+                                          ('rev-list', '--reverse', commits), ('checkout', '--quiet', 'main')],
+                                         self.logged())
 
     # the variables the checker sets that a commit's script sees
     CHECKERS_OWN = {'RET', 'PREV_BRANCH', 'PREV_HEAD', 'commit', 'SCRIPT'}
@@ -1579,21 +1617,256 @@ class CommitScriptCheckTest(unittest.TestCase):
                           ('checkout', '--quiet', 'main')],
                          self.logged())
 
+    def test_the_callers_functions_do_not_change_what_the_list_is(self):
+        # Bash, run as sh, takes the functions its caller exports and runs them in place of its own echo, printf and
+        # command, and of git: echo, printf and command write what they are given to stderr; one git, run in a
+        # subshell, hands the run to Git with exec, so that the subshell ends with Git; one has a process it leaves
+        # behind write the list Git wrote, late; one lists from where nothing is, and from a trap that runs once that
+        # failed, lists with Git; and one stops where Git fails, with set -e. The checker runs Git as it did, alone in
+        # a command substitution, keeps its status by assigning it in a subshell, drops a function named printf once
+        # Git has run and writes the status, the list's length and the list with the shell's own printf, and tells an
+        # unread one by its length, in a subshell that drops that function too. Four more would change the checker's
+        # own shell before the list, where it runs them there: a test that makes commit read-only, one that makes it
+        # an integer, one that makes a printf function read-only, and with lastpipe a grep that makes commit
+        # read-only; the checker checks its argument with a case and the GNU tools in subshells, so that none of them
+        # runs in its shell before the list. So a commit with no script still fails, an empty range passes, and a list
+        # that Git does not give fails, as where the caller exports no function.
+        shell = self.tmp / 'sh'
+        shell.symlink_to(shutil.which('bash', path=self.env['PATH']))
+        bare = self.commit('scripted-diff: nothing')
+        functions = {'none': {}, 'echo': {'BASH_FUNC_echo%%': '() { builtin echo "$@" >&2; }'},
+                     'printf': {'BASH_FUNC_printf%%': '() { builtin printf "$@" >&2; }'},
+                     'command': {'BASH_FUNC_command%%': '() { builtin command "$@" >&2; }'},
+                     'git': {'BASH_FUNC_git%%': '() { if [ "$BASH_SUBSHELL" -gt 0 ]; then exec git "$@"; fi; '
+                                                'command git "$@"; }'},
+                     'late git': {'BASH_FUNC_git%%': '() { if [ "$2" = --reverse ]; then command git "$@" '
+                                                     '> >(sleep 0.2; cat); else command git "$@"; fi; }'},
+                     'git with a trap': {'BASH_FUNC_git%%': '() { if [ "$2" = --reverse ]; then '
+                                                            'trap \'command git "$@"; return $?\' ERR; false; '
+                                                            'trap - ERR; else command git "$@"; fi; }'},
+                     'git under set -e': {'BASH_FUNC_git%%': '() { set -e; command git "$@"; return 0; }'},
+                     'test that makes commit read-only': {'BASH_FUNC_test%%': '() { readonly commit; '
+                                                                             'builtin test "$@"; }'},
+                     'test that makes commit an integer': {'BASH_FUNC_test%%': '() { declare -gi commit; '
+                                                                              'builtin test "$@"; }'},
+                     'test that makes printf read-only': {'BASH_FUNC_printf%%': '() { builtin printf "$@" >&2; }',
+                                                          'BASH_FUNC_test%%': '() { readonly -f printf; '
+                                                                              'builtin test "$@"; }'},
+                     'grep that makes commit read-only, with lastpipe': {'BASH_FUNC_grep%%': '() { readonly commit; '
+                                                                                             'command grep "$@"; }',
+                                                                         'BASHOPTS': 'lastpipe'}}
+        for name, exported in functions.items():
+            with self.subTest(function=name, list='read'):
+                result = self.check(bare + '^!', shell=str(shell), **exported)
+                self.assertEqual((1, 'Error: missing script for: ' + bare + '\nFailed\n'), (result.status, result.output))
+            with self.subTest(function=name, list='empty'):
+                result = self.check('HEAD..HEAD', shell=str(shell), **exported)
+                self.assertEqual((0, ''), (result.status, result.output))
+            with self.subTest(function=name, list='not read'):
+                env = self.failing('rev-list --reverse ' + bare + '^!')
+                result = self.check(bare + '^!', shell=str(shell), **env, **exported)
+                self.assertEqual((1, 'not read\nError: cannot list the commits of: ' + bare + '^!\nFailed\n'),
+                                 (result.status, result.output))
+
+    def test_a_list_is_taken_as_a_command_substitution_of_git_alone_gives_it(self):
+        # A git function the caller exports sets a trap on EXIT where it lists: one that exits with 0, where Git fails;
+        # one that exits with 1, where Git lists a commit; one that writes the name of a commit out of the range, where
+        # the range is empty; each where the function ends with Git and where it returns after it. What a command
+        # substitution of Git alone then gives, its status and what it took, is the shell's (bash runs Git in place of
+        # the subshell where Git is the last command it is to run, and a trap set there then does not run): the
+        # checker goes by that, as the base went by what it took. Where its status is 0, the checker reads the titles
+        # of the commits it took, in their order, once each, and checks them; else it fails the check, reads no title
+        # and checks no commit. Where the function returns after Git, the trap runs: the status is the trap's, and the
+        # name it wrote is taken. Bash, run as sh, takes the function; a git of the test's writes down its runs.
+        ran = self.tmp / 'ran'
+        shell = self.tmp / 'sh'
+        shell.symlink_to(shutil.which('bash', path=self.env['PATH']))
+        outside = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt\ntouch "$RAN.$commit"')
+        inside = self.scripted('gamma', 'sed -i s/beta/gamma/ a.txt\ntouch "$RAN.$commit"')
+        listing = 'if [ "$2" = --reverse ]; then trap %s EXIT; fi; command git "$@";%s'
+        traps = {'exit 0': ("'exit 0'", 'missing..HEAD', '0/'),
+                 'exit 1': ("'exit 1'", inside + '^!', '1/' + inside),
+                 'writes': ("'echo %s'" % outside, 'HEAD..HEAD', '0/' + outside)}
+        for name, (trap, commits, trapped) in traps.items():
+            for after in ('', ' return $?;'):
+                with self.subTest(trap=name, returns=bool(after)):
+                    # a subtest that failed before this one may have left them
+                    for commit in (outside, inside):
+                        Path('%s.%s' % (ran, commit)).unlink(missing_ok=True)
+                    env = dict(self.calls(), **{'BASH_FUNC_git%%': '() { ' + listing % (trap, after) + ' }'})
+                    given = subprocess.run([str(shell), '-c', 'commit=$(git rev-list --reverse "$1"); '
+                                            'printf %s/%s "$?" "$commit"', 'sh', commits],
+                                           cwd=self.repo, env=dict(self.env, **env), stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, text=True).stdout
+                    if after:
+                        self.assertEqual(trapped, given)
+                    status, _, listed = given.partition('/')
+                    (self.tmp / 'calls').write_bytes(b'')
+                    result = self.check(commits, shell=str(shell), RAN=str(ran), **env)
+                    scripts = {commit for commit in (outside, inside) if Path('%s.%s' % (ran, commit)).exists()}
+                    titles = [run[4] for run in self.logged() if run[:4] == ('rev-list', '-n', '1', '--pretty=%s')]
+                    if status == '0':
+                        self.assertEqual(0, result.status, result.output)
+                        self.assertEqual(listed.split(), titles)
+                        self.assertEqual(set(listed.split()), scripts)
+                    else:
+                        self.assertEqual(1, result.status, result.output)
+                        self.assertTrue(result.output.endswith('Error: cannot list the commits of: ' + commits +
+                                                               '\nFailed\n'), result.output)
+                        self.assertEqual([], titles)
+                        self.assertEqual(set(), scripts)
+
+    def test_the_shells_trace_does_not_change_the_verdict(self):
+        # Bash, run as sh with -x, writes its trace to the file descriptor that the caller names in BASH_XTRACEFD and
+        # has open, here 9: the checker judges an empty range, a scripted diff whose script makes it and one with no
+        # script as with no trace, and the trace has the list's read.
+        trace = self.tmp / 'trace'
+        shell = self.tmp / 'sh'
+        shell.write_text('#!/usr/bin/env bash\nexec 9> "$TRACE"\nexport BASH_XTRACEFD=9\nexec -a sh bash -x "$@"\n')
+        shell.chmod(0o755)
+        passes = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt')
+        bare = self.commit('scripted-diff: nothing')
+        cases = [('HEAD..HEAD', (0, '')),
+                 (passes + '^!', (0, 'Running script for: ' + passes + '\nsed -i s/alpha/beta/ a.txt\nOK\n')),
+                 (bare + '^!', (1, 'Error: missing script for: ' + bare + '\nFailed\n'))]
+        for commits, verdict in cases:
+            with self.subTest(commits=commits):
+                trace.unlink(missing_ok=True)
+                result = self.check(commits, shell=str(shell), TRACE=str(trace))
+                self.assertEqual(verdict, (result.status, result.output))
+                self.assertIn('git rev-list --reverse', trace.read_text())
+
+    def test_a_list_that_cannot_be_passed_on_whole_fails_the_check(self):
+        # The checker writes Git's status, the list's length and the list in one, each of the first two with a "/"
+        # after it, and another "/" only once that succeeded, and tells all that as one word before any commit is
+        # checked, in a subshell that writes "ok" where what is between the length's "/" and the last one has that
+        # length. Where printf cannot write it all, or fails once it wrote it, or cannot write the "ok", the check
+        # fails with the list's refusal, no commit is checked and no part of a commit's name is taken for a commit; so
+        # too where printf, once it failed, fails every time after, where the caller exports a variable commit, and
+        # where the caller exports a git function that sets commit to "/" once it reset. Where printf fails once it
+        # wrote the last "/", or the "ok", what came is whole, and is the list. Bash, run as sh with its own printf
+        # turned off, runs the checker with a printf of the test's own: where it writes the status, the length and the
+        # list, it writes nothing, the status, that and the "/", that and the length and its "/", that and seven
+        # characters of the first commit's name, that and the name, or all of it, and fails; where it writes the last
+        # "/", it writes nothing, or the "/", and fails; where it writes the "ok", it writes nothing, the "o", or the
+        # "ok", and fails; everywhere else it is the real printf, but where it is to fail every time once it failed. A
+        # branch named as the first seven characters of the first commit's name points to another scripted diff, whose
+        # script does not run. A git function the caller exports lists, in place of Git, a branch release/v1 that
+        # points to the first commit, and a tag release points to the other scripted diff: the first is checked, and
+        # where printf writes the list only up to its "/", the check fails and the other's script does not run.
+        ran = self.tmp / 'ran'
+        broken = self.tmp / 'broken'
+        first = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt\ntouch "$RAN.first"')
+        bare = self.commit('scripted-diff: nothing')
+        self.git('checkout', '-q', '-b', first[:7], self.base)
+        other = self.scripted('other', 'echo other > a.txt\ntouch "$RAN.other"')
+        self.git('checkout', '-q', 'main')
+        self.git('branch', 'release/v1', first)
+        self.git('tag', 'release', other)
+        directory = Path(tempfile.mkdtemp(dir=self.tmp, prefix='printf'))
+        (directory / 'printf').write_text(
+            '#!/usr/bin/env bash\n'
+            '# once it failed where it is to fail every time after, it writes nothing and fails\n'
+            'if [ -e "$BROKEN" ]; then exit 1; fi\n'
+            '# the status, the length and the list are written with %s/%s/%s, the last "/" with /, the "ok" with ok\n'
+            'part=\n'
+            'case $1 in %s/%s/%s) part=${WHOLE:-};; /) part=${END:-};; ok) part=${OK:-};; esac\n'
+            'case $part in "") exec "$REAL_PRINTF" "$@";; esac\n'
+            'if [ -n "${PERSIST:-}" ]; then : > "$BROKEN"; fi\n'
+            'case $part in nothing) exit 1;; all) "$REAL_PRINTF" "$@"; exit 1;; esac\n'
+            'written=$("$REAL_PRINTF" "$@"; echo .)\n'
+            '"$REAL_PRINTF" %s "${written:0:$part}"\n'
+            'exit 1\n')
+        (directory / 'printf').chmod(0o755)
+        shell = self.tmp / 'sh'
+        shell.write_text('#!/usr/bin/env bash\nenable -n printf\nset -o posix\nchecker=$1\nshift\n. "$checker"\n')
+        shell.chmod(0o755)
+        env = dict(PATH=str(directory) + os.pathsep + self.env['PATH'], RAN=str(ran), BROKEN=str(broken),
+                   REAL_PRINTF=shutil.which('printf', path=self.env['PATH']))
+        # the caller's git functions: once it reset, one sets commit to what GIT is; one lists release/v1
+        sets_commit = '() { command git "$@" || return; if [ "$1" = reset ]; then commit=$GIT; fi; }'
+        named = '() { if [ "$2" = --reverse ]; then echo release/v1; else command git "$@"; fi; }'
+        commits = self.base + '..HEAD'
+        refused = 'Error: cannot list the commits of: ' + commits + '\nFailed\n'
+        checked = 'Running script for: ' + first + '\nsed -i s/alpha/beta/ a.txt\ntouch "$RAN.first"\nOK\n'
+        missing = 'Error: missing script for: ' + bare + '\nFailed\n'
+        named_checked = 'Running script for: release/v1\nsed -i s/alpha/beta/ a.txt\ntouch "$RAN.first"\nOK\n'
+        cases = [({}, (1, checked + missing), {'first'}),
+                 ({'WHOLE': 'nothing'}, (1, refused), set()),
+                 ({'WHOLE': '1'}, (1, refused), set()),
+                 ({'WHOLE': '2'}, (1, refused), set()),
+                 ({'WHOLE': '5'}, (1, refused), set()),
+                 ({'WHOLE': '12'}, (1, refused), set()),
+                 ({'WHOLE': '45'}, (1, refused), set()),
+                 ({'WHOLE': 'all'}, (1, refused), set()),
+                 ({'END': 'nothing'}, (1, refused), set()),
+                 ({'END': 'all'}, (1, checked + missing), {'first'}),
+                 ({'OK': 'nothing'}, (1, refused), set()),
+                 ({'OK': '1'}, (1, refused), set()),
+                 ({'OK': 'all'}, (1, checked + missing), {'first'}),
+                 ({'WHOLE': 'nothing', 'commit': '/'}, (1, refused), set()),
+                 ({'WHOLE': 'nothing', 'PERSIST': '1'}, (1, refused), set()),
+                 ({'WHOLE': '45', 'PERSIST': '1'}, (1, refused), set()),
+                 ({'GIT': '/'}, (1, checked + missing), {'first'}),
+                 ({'END': 'nothing', 'GIT': '/'}, (1, refused), set()),
+                 ({'NAMED': '1'}, (0, named_checked), {'first'}),
+                 ({'NAMED': '1', 'WHOLE': '13'}, (1, refused), set()),
+                 ({'NAMED': '1', 'WHOLE': 'all'}, (1, refused), set()),
+                 ({'NAMED': '1', 'END': 'all'}, (0, named_checked), {'first'})]
+        for fails, verdict, scripts in cases:
+            with self.subTest(fails=fails):
+                # a subtest that failed before this one may have left them, or the checkout elsewhere than on main
+                for script in ('first', 'other'):
+                    Path('%s.%s' % (ran, script)).unlink(missing_ok=True)
+                broken.unlink(missing_ok=True)
+                self.git('checkout', '-q', '-f', 'main')
+                given = dict(fails)
+                if 'GIT' in fails:
+                    given['BASH_FUNC_git%%'] = sets_commit
+                if 'NAMED' in fails:
+                    given['BASH_FUNC_git%%'] = named
+                result = self.check(commits, shell=str(shell), **env, **given)
+                self.assertEqual(verdict, (result.status, result.output))
+                ran_scripts = {script for script in ('first', 'other') if Path('%s.%s' % (ran, script)).exists()}
+                self.assertEqual(scripts, ran_scripts)
+
     def test_the_checker_goes_back_with_commit_as_its_loop_left_it(self):
         # commit, the loop's variable, reaches the git that takes the checker back, where the caller exports it or runs
         # the checker with sh -a, as the loop left it: the last commit's name, or, where the last commit is a scripted
         # diff, what a git function the caller exports set it to when it reset; and where that function made it
-        # read-only there, the checker still goes back. Bash, run as sh, takes the function. A git of the test's writes
-        # down, for each of its runs, commit and its arguments.
+        # read-only there, the checker still goes back. Where the list is empty, also where it is no more than
+        # separators, which a git function the caller exports can list, or was refused, it is unset (before, an empty
+        # list left what the caller had under that name: unset where it had none). Where it was refused, the
+        # checker exits with 1 once it went back, also where a git function the caller exports keeps its status in
+        # RET, a variable of the checker's, with sh, sh -a and sh -e. Bash, run as sh, takes the functions. A git of
+        # the test's writes down, for each of its runs, commit and its arguments.
         scripted = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt')
         last = self.commit('an ordinary commit')
         shell = self.tmp / 'sh'
         shell.symlink_to(shutil.which('bash', path=self.env['PATH']))
-        env = dict(self.with_git('unset -f printf command; printf \'%s\\0\' "${commit-(unset)}" "$*" >> "$CALLS"'),
-                   CALLS=str(self.tmp / 'calls'))
+        env = dict(self.with_git('unset -f printf command; printf \'%s\\0\' "${commit-(unset)}" "$*" >> "$CALLS"\n'
+                                 'case "$*" in "$REFUSED") exit 128;; esac'),
+                   CALLS=str(self.tmp / 'calls'), REFUSED='')
         sets_commit = '() { command git "$@" || return; if [ "$1" = reset ]; then commit=reset;%s fi; }'
+        # the caller's git function that keeps its status in RET; one that lists a space, a tab and a new line
+        keeps_status = '() { command git "$@"; RET=$?; return "$RET"; }'
+        separators = '() { if [ "$2" = --reverse ]; then printf \' \\t\\n\'; else command git "$@"; fi; }'
         cases = [((), None, self.base + '..HEAD', {'commit': 'caller'}, last),
                  (('-a',), None, self.base + '..HEAD', {}, last),
+                 ((), None, 'HEAD..HEAD', {'commit': 'caller'}, '(unset)'),
+                 (('-a',), None, 'HEAD..HEAD', {}, '(unset)'),
+                 ((), str(shell), self.base + '..HEAD', {'commit': 'caller', 'BASH_FUNC_git%%': separators}, '(unset)'),
+                 ((), None, self.base + '..HEAD',
+                  {'commit': 'caller', 'REFUSED': 'rev-list --reverse ' + self.base + '..HEAD'}, '(unset)'),
+                 ((), str(shell), self.base + '..HEAD',
+                  {'commit': 'caller', 'REFUSED': 'rev-list --reverse ' + self.base + '..HEAD',
+                   'BASH_FUNC_git%%': keeps_status}, '(unset)'),
+                 (('-a',), str(shell), self.base + '..HEAD',
+                  {'REFUSED': 'rev-list --reverse ' + self.base + '..HEAD',
+                   'BASH_FUNC_git%%': keeps_status}, '(unset)'),
+                 (('-e',), str(shell), self.base + '..HEAD',
+                  {'commit': 'caller', 'REFUSED': 'rev-list --reverse ' + self.base + '..HEAD',
+                   'BASH_FUNC_git%%': keeps_status}, '(unset)'),
                  ((), str(shell), scripted + '^!', {'commit': 'caller', 'BASH_FUNC_git%%': sets_commit % ''}, 'reset'),
                  ((), str(shell), scripted + '^!',
                   {'commit': 'caller', 'BASH_FUNC_git%%': sets_commit % ' readonly commit;'}, 'reset')]
@@ -1601,9 +1874,101 @@ class CommitScriptCheckTest(unittest.TestCase):
             with self.subTest(options=options, shell=given_shell, commits=commits, env=given):
                 (self.tmp / 'calls').write_bytes(b'')
                 result = self.check(commits, options, given_shell, **dict(env, **given))
-                self.assertEqual(0, result.status, result.output)
+                self.assertEqual(1 if given.get('REFUSED') else 0, result.status, result.output)
                 runs = (self.tmp / 'calls').read_bytes().split(b'\0')[:-1]
                 self.assertEqual([value, 'checkout --quiet main'], [field.decode() for field in runs[-2:]])
+
+    def test_a_refused_list_fails_whatever_the_callers_functions_do(self):
+        # Where the list is refused, the checker's own shell unsets commit and exits with 1, and runs nothing else:
+        # the two lines of the error and the two checkouts that take it back each run in a subshell, of which none
+        # decides the status, and the first checkout's clears a trap on EXIT before it ends. So it exits with 1, with
+        # the two lines and once it went back, where a function the caller exports replaces its shell (a git, an
+        # echo) or sets a trap on EXIT that exits with 0 (a git, where it checks out; a test, and with lastpipe a
+        # grep, which the checker does not run in its shell before the list), or one that exits with 1 (a git, where
+        # it checks out: the first checkout stands), or makes commit read-only or an integer (a test), with sh, sh -a
+        # and sh -e; where the first checkout fails, the second, to the commit, takes it back, also where that git
+        # sets its trap there; and where both fail, it still exits with 1, also with sh -e. Bash, run as sh, takes the
+        # functions; where checkouts fail, dash and bash run the checker. A git of the test's writes down, for each of
+        # its runs, commit and its arguments, fails the runs it is to and pretends to make the one it is to.
+        shell = self.tmp / 'sh'
+        shell.symlink_to(shutil.which('bash', path=self.env['PATH']))
+        commits = self.base + '..HEAD'
+        head = self.git('rev-parse', 'HEAD').strip()
+        env = dict(self.with_git('unset -f printf command; printf \'%s\\0\' "${commit-(unset)}" "$*" >> "$CALLS"\n'
+                                 'case "$*" in "$REFUSED"|"$REFUSED_TOO"|"$REFUSED_AS_WELL") exit 128;; '
+                                 '"$PRETENDED") exit 0;; esac'),
+                   CALLS=str(self.tmp / 'calls'), REFUSED='rev-list --reverse ' + commits, REFUSED_TOO='',
+                   REFUSED_AS_WELL='', PRETENDED='')
+        functions = {'git that replaces its shell': {'BASH_FUNC_git%%': '() { exec git "$@"; }'},
+                     'git with a trap': {'BASH_FUNC_git%%': '() { if [ "$1" = checkout ]; then trap \'exit 0\' EXIT; '
+                                                            'fi; command git "$@"; }'},
+                     'git with a trap that exits with 1': {'BASH_FUNC_git%%': '() { if [ "$1" = checkout ]; then '
+                                                                              'trap \'exit 1\' EXIT; fi; '
+                                                                              'command git "$@"; }'},
+                     'echo that replaces its shell': {'BASH_FUNC_echo%%': '() { exec env echo "$@"; }'},
+                     'test with a trap': {'BASH_FUNC_test%%': '() { trap \'exit 0\' EXIT; builtin test "$@"; }'},
+                     'grep with a trap, with lastpipe': {'BASH_FUNC_grep%%': '() { trap \'exit 0\' EXIT; '
+                                                                             'command grep "$@"; }',
+                                                         'BASHOPTS': 'lastpipe'},
+                     'test that makes commit read-only': {'BASH_FUNC_test%%': '() { readonly commit; '
+                                                                             'builtin test "$@"; }'},
+                     'test that makes commit an integer': {'BASH_FUNC_test%%': '() { declare -gi commit; '
+                                                                              'builtin test "$@"; }'}}
+        back = ['(unset)', 'checkout --quiet main']
+        cases = [(options, str(shell), given, back) for given in functions.values()
+                 for options in ((), ('-a',), ('-e',))]
+        # the first checkout fails and the second is made; both fail
+        fallbacks = ({'REFUSED_TOO': 'checkout --quiet main', 'PRETENDED': 'checkout --quiet ' + head},
+                     {'REFUSED_TOO': 'checkout --quiet main', 'REFUSED_AS_WELL': 'checkout --quiet ' + head})
+        cases += [(options, given_shell, given, back + ['(unset)', 'checkout --quiet ' + head])
+                  for given_shell in (None, str(shell)) for options in ((), ('-a',), ('-e',)) for given in fallbacks]
+        # and so with the git that sets a trap where it checks out
+        cases += [(options, str(shell), dict(functions['git with a trap'], **given),
+                   back + ['(unset)', 'checkout --quiet ' + head])
+                  for options in ((), ('-a',), ('-e',)) for given in fallbacks]
+        for options, given_shell, given, runs in cases:
+            with self.subTest(options=options, shell=given_shell, env=given):
+                (self.tmp / 'calls').write_bytes(b'')
+                result = self.check(commits, options, given_shell, **dict(env, **given))
+                self.assertEqual((1, 'Error: cannot list the commits of: ' + commits + '\nFailed\n'),
+                                 (result.status, result.output))
+                logged = [field.decode() for field in (self.tmp / 'calls').read_bytes().split(b'\0')[:-1]]
+                self.assertEqual(runs, logged[-len(runs):])
+                self.assertEqual(['(unset)', 'rev-list --reverse ' + commits], logged[-len(runs) - 2:-len(runs)])
+
+    def test_a_check_for_a_gnu_tool_gives_its_own_status_whatever_the_callers_functions_do(self):
+        # Each check for GNU sed and grep runs in a subshell that clears a trap on EXIT before it ends, whatever the
+        # check found. So where sed or grep does not say it is GNU, the checker writes that tool's error, exits with 1
+        # and runs no git, also where a grep the caller exports sets a trap on EXIT that exits with 0, which with
+        # lastpipe it sets in that subshell; and where both say so, the check goes on and a scripted diff passes, also
+        # where that grep's trap exits with 1 while PREV_HEAD is not set; with sh, sh -a and sh -e. Bash, run as sh,
+        # takes the functions; a sed or grep that is not GNU is a function that writes another text for --help.
+        shell = self.tmp / 'sh'
+        shell.symlink_to(shutil.which('bash', path=self.env['PATH']))
+        made = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt')
+        trapped = 'trap \'exit 0\' EXIT; command grep "$@"'
+        not_gnu = {'sed': {'BASH_FUNC_sed%%': '() { if [ "$1" = --help ]; then echo other; '
+                                              'else command sed "$@"; fi; }',
+                           'BASH_FUNC_grep%%': '() { ' + trapped + '; }'},
+                   'grep': {'BASH_FUNC_grep%%': '() { if [ "$1" = --help ]; then echo other; '
+                                                'else ' + trapped + '; fi; }'}}
+        for tool, given in not_gnu.items():
+            for options in ((), ('-a',), ('-e',)):
+                with self.subTest(tool=tool, options=options):
+                    env = dict(self.calls(), BASHOPTS='lastpipe', **given)
+                    result = self.check(made + '^!', options, str(shell), **env)
+                    self.assertEqual((1, 'Error: the installed %s package is not compatible. Please make sure you have '
+                                         'GNU %s installed in your system.\n' % (tool, tool)),
+                                     (result.status, result.output))
+                    self.assertEqual([], self.logged())
+        kept = {'BASH_FUNC_grep%%': '() { trap \'if [ -z "$PREV_HEAD" ]; then exit 1; fi\' EXIT; '
+                                    'command grep "$@"; }',
+                'BASHOPTS': 'lastpipe'}
+        for options in ((), ('-a',), ('-e',)):
+            with self.subTest(tool='both GNU, a trap that exits with 1', options=options):
+                result = self.check(made + '^!', options, str(shell), **kept)
+                self.assertEqual((0, 'Running script for: ' + made + '\nsed -i s/alpha/beta/ a.txt\nOK\n'),
+                                 (result.status, result.output))
 
 
 if __name__ == '__main__':
