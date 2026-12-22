@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The DeFCoN Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""No-build guards for parallel CI lanes, cache scope and the required check."""
+"""No-build guards for parallel CI lanes, cache scope, the required check and the scripted-diff checker."""
 
 import contextlib
 import copy
@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1354,6 +1355,170 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
                 result = subprocess.run(['bash', '-n'], input=script, text=True,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertEqual(0, result.returncode, result.stderr)
+
+
+@unittest.skipUnless(sys.platform == 'linux', "runs the checker, with GNU sed and grep, on its own repositories")
+class CommitScriptCheckTest(unittest.TestCase):
+    """test/lint/commit-script-check.sh on small repositories of the tests' own, where it checks commits out."""
+
+    CHECKER = ROOT / 'test/lint/commit-script-check.sh'
+    # where the tests started: a directory of the caller's PATH that is not absolute is one under it
+    STARTED_IN = os.getcwd()
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tmp = Path(directory.name).resolve()
+        # the tests name directories of their own in a PATH
+        self.assertNotIn(os.pathsep, str(self.tmp))
+        self.repo = self.tmp / 'repo'
+        # An environment of the tests' own, of which only the PATH comes from the caller: a home and a configuration
+        # directory of their own, so that no configuration, attributes or ignore rules reach Git but the repository's,
+        # and no variable reaches the checker but those a test gives it. The tests look commands up and run them in
+        # directories of their own: a directory of the caller's PATH that is not absolute is named through a link to
+        # the directory they started in, which a PATH may not be able to name, and is kept as it is after it; the
+        # others are kept as they are.
+        home = self.tmp / 'home'
+        home.mkdir()
+        start = self.tmp / 'start'
+        start.symlink_to(self.STARTED_IN)
+        path = os.pathsep.join(entry if os.path.isabs(entry) else os.path.join(start, entry)
+                               for entry in os.environ['PATH'].split(os.pathsep))
+        self.env = dict(PATH=path, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_ATTR_NOSYSTEM='1',
+                        GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
+        self.repo.mkdir()
+        self.git('init', '-q', '-b', 'main')
+        (self.repo / 'a.txt').write_text('alpha\n')
+        self.git('add', '.')
+        self.base = self.commit('base')
+
+    def git(self, *args):
+        result = subprocess.run(['git', *args], cwd=self.repo, env=self.env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        self.assertEqual(0, result.returncode, (args, result.stderr))
+        return result.stdout
+
+    def commit(self, subject, script=None):
+        """Commits what the worktree has; `script` goes into the message the way a scripted diff carries its script."""
+        message = ['-m', subject]
+        if script is not None:
+            message += ['-m', '-BEGIN VERIFY SCRIPT-\n' + script + '\n-END VERIFY SCRIPT-']
+        self.git('commit', '-q', '-a', '--allow-empty', *message)
+        return self.git('rev-parse', 'HEAD').strip()
+
+    def scripted(self, text, script):
+        """A commit with the title of a scripted diff that leaves `text` in a.txt and carries `script`."""
+        (self.repo / 'a.txt').write_text(text + '\n')
+        return self.commit('scripted-diff: a.txt is ' + text, script)
+
+    def check(self, commits, options=(), shell=None, **env):
+        """Runs the checker on the commits: by its own first line, or with its shell (or `shell`) and the options."""
+        command = [str(self.CHECKER), commits]
+        if options or shell:
+            command = [shell or self.CHECKER.read_text().splitlines()[0][2:], *options] + command
+        result = subprocess.run(command, cwd=self.repo, env=dict(self.env, **env),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                errors='backslashreplace', timeout=300)
+        # in these repositories, which have no branch but main, the checker ends where it began: on main, with nothing
+        # changed
+        self.assertEqual('refs/heads/main\n', self.git('symbolic-ref', 'HEAD'))
+        self.assertEqual('', self.git('status', '--porcelain'))
+        return types.SimpleNamespace(status=result.returncode, output=result.stdout)
+
+    def with_git(self, body):
+        """The environment of a `git` that runs `body` first and, unless that exited, the real git."""
+        directory = Path(tempfile.mkdtemp(dir=self.tmp, prefix='git'))
+        (directory / 'git').write_text('#!/usr/bin/env bash\n' + body + '\nexec "$REAL_GIT" "$@"\n')
+        (directory / 'git').chmod(0o755)
+        return dict(PATH=str(directory) + os.pathsep + self.env['PATH'],
+                    REAL_GIT=shutil.which('git', path=self.env['PATH']))
+
+    # what a `git` of the tests writes down of each of its runs: the number of its arguments and each argument, each
+    # with a NUL byte after it, with bash's own printf: a function named printf or command that a test exports is
+    # dropped first
+    LOG = 'unset -f printf command; printf \'%s\\0\' "$#" "$@" >> "$CALLS"\n'
+
+    def calls(self):
+        """The environment of a `git` that writes down its runs (`logged`) and runs."""
+        (self.tmp / 'calls').write_bytes(b'')
+        return dict(self.with_git(self.LOG), CALLS=str(self.tmp / 'calls'))
+
+    def logged(self):
+        """The runs of git written down, in their order, each the tuple of its arguments."""
+        fields, runs = (self.tmp / 'calls').read_bytes().split(b'\0')[:-1], []
+        while fields:
+            count = int(fields[0])
+            runs.append(tuple(field.decode() for field in fields[1:1 + count]))
+            fields = fields[1 + count:]
+        return runs
+
+    def test_a_commit_its_script_makes_passes_and_one_the_checker_refuses_fails(self):
+        made = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt')
+        result = self.check(made + '^!')
+        self.assertEqual(0, result.status, result.output)
+        self.assertEqual('Running script for: ' + made + '\nsed -i s/alpha/beta/ a.txt\nOK\n', result.output)
+        plain = self.commit('an ordinary commit')
+        result = self.check(plain + '^!')
+        self.assertEqual((0, ''), (result.status, result.output))
+        # the script leaves a.txt as it was, the commit does not
+        refused = {self.scripted('gamma', 'true'): '-gamma\n+beta\nFailed\n'}
+        commit = self.commit('scripted-diff: nothing')
+        refused[commit] = 'Error: missing script for: ' + commit + '\nFailed\n'
+        commit = self.commit('a plain title', 'true')
+        refused[commit] = 'Error: script block marker but no scripted-diff in title of commit ' + commit + '\nFailed\n'
+        passes = self.scripted('delta', 'sed -i s/gamma/delta/ a.txt')
+        for commit, text in refused.items():
+            with self.subTest(refused=text):
+                result = self.check(commit + '^!')
+                self.assertEqual(1, result.status, result.output)
+                self.assertTrue(result.output.endswith(text), result.output)
+        # a commit that passes after them does not hide them
+        whole = self.check(self.base + '..HEAD')
+        self.assertEqual(1, whole.status, whole.output)
+        for text in [*refused.values(), 'Running script for: ' + passes + '\nsed -i s/gamma/delta/ a.txt\nOK\n']:
+            self.assertIn(text, whole.output)
+
+    def test_the_callers_variables_reach_a_commits_script_as_they_are(self):
+        # Under names a form of the check could keep what it reads under: a script that tells by one of them is
+        # judged by what the caller exports under it, or by its being unset. The last script makes the commit only
+        # where COMMITS is set.
+        cases = [('echo "${TITLE:-beta}" > a.txt', {}, 0),
+                 ('echo "${title:-beta}" > a.txt', {}, 0),
+                 ('echo "$MESSAGE" > a.txt', {'MESSAGE': 'beta'}, 0),
+                 ('echo "$COMMITS$TITLE$MESSAGE" > a.txt', {'COMMITS': 'b', 'TITLE': 'et', 'MESSAGE': 'a'}, 0),
+                 ('echo "$list$title$message" > a.txt', {'list': 'b', 'title': 'et', 'message': 'a'}, 0),
+                 ('if [ -n "${COMMITS:-}" ]; then echo beta > a.txt; fi', {}, 1),
+                 ('if [ -n "${COMMITS:-}" ]; then echo beta > a.txt; fi', {'COMMITS': 'set'}, 0)]
+        for script, env, status in cases:
+            with self.subTest(script=script, env=env):
+                self.git('reset', '-q', '--hard', self.base)
+                commit = self.scripted('beta', script)
+                result = self.check(commit + '^!', **env)
+                self.assertEqual(status, result.status, result.output)
+                self.assertTrue(result.output.endswith('\nOK\n' if status == 0 else '-beta\n+alpha\nFailed\n'),
+                                result.output)
+
+    def test_the_list_is_read_whatever_encoding_git_writes_messages_in(self):
+        # Git writes the titles and the messages of this repository in UTF-16LE, with NUL bytes; the list of the
+        # commits has their names only. The checker lists every commit of the range and reads each one's title and
+        # message: the scripted diff's title is not found in what Git writes of it, so the commit is taken for an
+        # ordinary one with no marker, and its script does not run.
+        ran = self.tmp / 'ran'
+        self.git('config', 'i18n.logOutputEncoding', 'UTF-16LE')
+        plain = self.commit('an ordinary commit')
+        scripted = self.scripted('beta', 'sed -i s/alpha/beta/ a.txt\ntouch "$RAN"')
+        self.assertIn('\0', self.git('rev-list', '-n', '1', '--pretty=%s', scripted))
+        self.assertNotIn('\0', self.git('rev-list', '--reverse', self.base + '..HEAD'))
+        result = self.check(self.base + '..HEAD', RAN=str(ran), **self.calls())
+        self.assertEqual((0, ''), (result.status, result.output))
+        self.assertFalse(ran.exists(), 'the script ran')
+        self.assertEqual([('name-rev', '--name-only', 'HEAD'), ('rev-parse', 'HEAD'),
+                          ('rev-list', '--reverse', self.base + '..HEAD'),
+                          ('rev-list', '-n', '1', '--pretty=%s', plain), ('rev-list', '--format=%b', '-n1', plain),
+                          ('rev-list', '-n', '1', '--pretty=%s', scripted), ('rev-list', '--format=%b', '-n1', scripted),
+                          ('checkout', '--quiet', 'main')],
+                         self.logged())
 
 
 if __name__ == '__main__':
