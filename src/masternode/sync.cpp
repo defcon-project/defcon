@@ -159,6 +159,16 @@ bool CMasternodeSync::SwitchFrom(const Stage& seen)
     return true;
 }
 
+bool CMasternodeSync::AllowsStakingAt(int height) const
+{
+    // Under the lock, so that the stage and the time it started belong together
+    LOCK(m_stage_mutex);
+    if (nCurrentAsset == MASTERNODE_SYNC_FINISHED) return true;
+    return nCurrentAsset == MASTERNODE_SYNC_GOVERNANCE &&
+           height >= Params().GetConsensus().nSuperblocksRetiredHeight &&
+           GetTime() - nTimeAssetSyncStarted > MASTERNODE_SYNC_STAKING_WAIT_SECONDS;
+}
+
 bool CMasternodeSync::VoteSyncDone(const Stage& seen, int tick, int votes)
 {
     // The wait belongs to one governance stage: a stage started anew (a Reset() and back) waits anew. It used to

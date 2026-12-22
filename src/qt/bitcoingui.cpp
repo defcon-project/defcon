@@ -3058,7 +3058,8 @@ void BitcoinGUI::setStakingStatus()
         status.searching = fIsStaking;
         OverviewPage::StakingGates gates;
         gates.mainnet = Params().NetworkIDString() == CBaseChainParams::MAIN;
-        gates.masternodes_synced = m_node.masternodeSync().isSynced();
+        gates.height = clientModel->getNumBlocks();
+        gates.masternodes_synced = m_node.masternodeSync().allowsStakingAt(gates.height + 1);
         // Without waiting for the chain lock: this tick runs on the GUI thread
         // every 1.5 s, and whoever holds that lock for long (a batch of headers
         // while the chain synchronizes, a flush, verifychain) would hold the
@@ -3069,7 +3070,6 @@ void BitcoinGUI::setStakingStatus()
         }
         gates.initial_download = m_staking_initial_download;
         gates.peers = m_node.getNodeCount(ConnectionDirection::Both);
-        gates.height = clientModel->getNumBlocks();
         gates.last_pow_block = Params().GetConsensus().lastPowBlock;
         gates.tip_time = stakingTipTime();
         gates.adjusted_time = GetAdjustedTime();

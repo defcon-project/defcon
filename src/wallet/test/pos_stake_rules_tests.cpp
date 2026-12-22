@@ -645,6 +645,48 @@ BOOST_FIXTURE_TEST_CASE(a_watch_only_output_is_never_offered_as_a_kernel, TestCh
     BOOST_CHECK_EQUAL(chosen.count({wtx, 1}), 0U);
 }
 
+/**
+ * The staking thread asks whether it may stake at the height after the tip, and only then makes the template. When the
+ * tip has moved in between, back by one block for one, the template is for a height nobody asked about, and it is not
+ * signed. The wallet is empty: an attempt that goes on ends at NoEligibleCoins.
+ */
+BOOST_FIXTURE_TEST_CASE(a_template_is_signed_only_for_the_height_the_attempt_began_at, TestChain100Setup)
+{
+    const auto wallet = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+    wallet->LoadWallet();
+    Consensus::Params params = Params().GetConsensus();
+    CStakeWallet staker(wallet, params);
+    CChainState& chainstate{m_node.chainman->ActiveChainstate()};
+    const auto tip = [&] { return WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip()); };
+    const auto attempt = [&](const CBlockIndex* parent, int height) {
+        CMutableTransaction coinbase;
+        coinbase.vin.emplace_back();
+        coinbase.vout.emplace_back();
+        CBlockTemplate block_template;
+        block_template.block.vtx.push_back(MakeTransactionRef(coinbase));
+        block_template.block.hashPrevBlock = parent->GetBlockHash();
+        block_template.block.nTime = parent->GetBlockTime() + 1;
+        block_template.vTxFees.push_back(0);
+        return staker.SignBlock(chainstate, &block_template, height, /*nSearchTime=*/parent->GetBlockTime() + 1);
+    };
+
+    CBlockIndex* const first{tip()};
+    const int height{first->nHeight + 1};
+    const bool goes_on{attempt(first, height) == StakeAttempt::NoEligibleCoins};
+    BOOST_CHECK(goes_on);
+
+    // the attempt began here; the tip goes back before the template is made
+    BlockValidationState state;
+    BOOST_REQUIRE(chainstate.InvalidateBlock(state, first));
+    BOOST_REQUIRE_EQUAL(tip()->nHeight, height - 2);
+    const bool refused_after_a_step_back{attempt(tip(), height) == StakeAttempt::Error};
+    BOOST_CHECK(refused_after_a_step_back);
+    const bool refused_on_a_block_left{attempt(first, height - 1) == StakeAttempt::Error};
+    BOOST_CHECK(refused_on_a_block_left);
+    const bool goes_on_at_the_new_height{attempt(tip(), height - 1) == StakeAttempt::NoEligibleCoins};
+    BOOST_CHECK(goes_on_at_the_new_height);
+}
+
 BOOST_FIXTURE_TEST_CASE(a_full_block_counts_every_combine_candidate_under_size, TestChain100Setup)
 {
     // Five equal outputs to one held key, mined and buried past the kernel's

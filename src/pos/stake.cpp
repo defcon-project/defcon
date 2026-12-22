@@ -1040,6 +1040,13 @@ StakeAttempt CStakeWallet::SignBlock(CChainState& chain_state, CBlockTemplate* p
     // lock is not held across coinstake creation, which takes wallet locks.
     CBlockIndex* pindexPrev = WITH_LOCK(::cs_main, return chain_state.m_chainman.ActiveChain().Tip());
 
+    // The caller's own checks, whether the masternode sync lets the node stake among them, were for a block at nHeight.
+    // The tip may have moved since: a template for another height, or for a block that is no longer the tip, is not signed.
+    if (pblock->hashPrevBlock != pindexPrev->GetBlockHash() || pindexPrev->nHeight + 1 != nHeight) {
+        LogPrint(BCLog::POS, "%s: The tip has moved since the attempt began.\n", __func__);
+        return StakeAttempt::Error;
+    }
+
     CKey key;
     pblock->nBits = GetNextWorkRequired(pindexPrev, pblock, Params().GetConsensus());
     LogPrint(BCLog::POS, "%s, nBits %d\n", __func__, pblock->nBits);

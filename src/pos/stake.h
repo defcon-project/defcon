@@ -215,7 +215,7 @@ enum class StakeAttempt {
     NoEligibleCoins,
     //! Shutdown was requested during the search.
     Stopped,
-    //! A malformed template, an unusable reward, or an oversized coinstake.
+    //! A malformed template, one the tip has moved away from, an unusable reward, or an oversized coinstake.
     Error,
 };
 

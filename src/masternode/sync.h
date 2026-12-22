@@ -33,6 +33,8 @@ static constexpr int MASTERNODE_SYNC_FINISHED        = 999;
 
 static constexpr int MASTERNODE_SYNC_TICK_SECONDS    = 6;
 static constexpr int MASTERNODE_SYNC_TIMEOUT_SECONDS = 30; // our blocks are 2.5 minutes so 30 seconds should be fine
+//! Once the governance stage of the sync has lasted for longer than this, staking need not wait for its end
+static constexpr int MASTERNODE_SYNC_STAKING_WAIT_SECONDS = 10 * MASTERNODE_SYNC_TIMEOUT_SECONDS;
 static constexpr int MASTERNODE_SYNC_RESET_SECONDS   = 900; // Reset fReachedBestHeader in CMasternodeSync::Reset if UpdateBlockTip hasn't been called for this seconds
 // An active tip whose block time is this recent counts as the end of the chain for the blockchain stage, even
 // if a better header is known: a proof-of-stake header costs nothing to make, so on its own it says nothing
@@ -110,6 +112,12 @@ public:
 
     bool IsBlockchainSynced() const { return nCurrentAsset > MASTERNODE_SYNC_BLOCKCHAIN; }
     bool IsSynced() const { return nCurrentAsset == MASTERNODE_SYNC_FINISHED; }
+
+    /// Whether the sync lets the node stake a block at this height: it has finished, or its governance stage has lasted
+    /// for more than MASTERNODE_SYNC_STAKING_WAIT_SECONDS and superblocks are retired at the height, so that no block
+    /// needs the governance data any more. New data can keep that stage open, and a peer that keeps sending some could
+    /// otherwise hold back staking. The stage itself goes on, and IsSynced() does not change.
+    bool AllowsStakingAt(int height) const LOCKS_EXCLUDED(m_stage_mutex);
 
     int GetAssetID() const { return nCurrentAsset; }
     int GetAttempt() const { return nTriedPeerCount; }
