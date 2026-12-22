@@ -16,7 +16,7 @@ Fuzz regression runs as a separate workflow job on code changes. The aggregate b
 
 ## Updating the gates
 
-Edit [functional_gate.txt](dash/functional_gate.txt) to add a functional test. The [scheduler](dash/functional_gate.py) checks the runner's list and assigns longer tests first. The [unit suite runner](dash/unit_suites.py) checks the suites reported by the compiled test binary.
+Edit [functional_gate.txt](dash/functional_gate.txt) to add a functional test; a test registered in `test/functional/test_runner.py` that stays out of the gate takes a line under its reason in [functional_gate_out.txt](dash/functional_gate_out.txt). The [scheduler](dash/functional_gate.py) checks the runner's list and assigns longer tests first. The [unit suite runner](dash/unit_suites.py) checks the suites reported by the compiled test binary.
 
 From the repository root, run the scheduling regression checks with:
 
