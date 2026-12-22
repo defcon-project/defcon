@@ -329,11 +329,23 @@ private:
 
     // Bound both unverified locks and verified locks whose transaction has not arrived.
     static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS{1024};
+    // A peer's unverified lock is admitted only while the queue's locks stay within this many bytes (PendingLockBytes):
+    // one lock may carry as many inputs as fit in a block (CInstantSendLock::MAX_INPUTS, about 1.8 MB), so 1024 of them
+    // could hold close to 2 GB. Verified locks, and a batch put back after a history read error, are queued past it, as
+    // past the count.
+    static constexpr size_t MAX_PENDING_INSTANTSEND_LOCKS_BYTES{16 * 1024 * 1024};
     // A lock in the no-tx queue older than this is dropped by the queue's next sweep (NoTxLockQueue::Add).
     static constexpr std::chrono::seconds NO_TX_ISLOCK_MAX_AGE{std::chrono::hours{1}};
     mutable Mutex cs_pendingLocks;
     // Incoming and not verified yet
     std::unordered_map<uint256, std::pair<NodeId, CInstantSendLockPtr>, StaticSaltedHasher> pendingInstantSendLocks GUARDED_BY(cs_pendingLocks);
+    // The bytes of the locks in pendingInstantSendLocks, as PendingLockBytes counts them: AddPendingLock adds a lock's,
+    // the worker's take subtracts them
+    size_t m_pending_locks_bytes GUARDED_BY(cs_pendingLocks){0};
+    //! The memory a queued lock holds, roughly: the lock and its inputs
+    static size_t PendingLockBytes(const CInstantSendLock& islock);
+    //! Queue a lock in pendingInstantSendLocks unless its hash is there already; whether it was queued
+    bool AddPendingLock(const uint256& hash, std::pair<NodeId, CInstantSendLockPtr> entry) EXCLUSIVE_LOCKS_REQUIRED(cs_pendingLocks);
     // Tried to verify but there is no tx yet
     NoTxLockQueue pendingNoTxInstantSendLocks GUARDED_BY(cs_pendingLocks){MAX_PENDING_INSTANTSEND_LOCKS, NO_TX_ISLOCK_MAX_AGE};
     /** Verified locks on their way to being processed, by transaction, with the locks' hashes (MarkOnItsWay): one
