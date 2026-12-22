@@ -165,7 +165,7 @@ UniValue blockheaderToJSON(const CBlockIndex* tip, const CBlockIndex* blockindex
     return result;
 }
 
-UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIndex* tip, const CBlockIndex* blockindex, const llmq::CChainLocksHandler& clhandler, const llmq::CInstantSendManager& isman, bool txDetails)
+UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIndex* tip, const CBlockIndex* blockindex, const llmq::CChainLocksHandler& clhandler, const llmq::CInstantSendManager& isman, bool txDetails, bool txPrevouts)
 {
     UniValue result = blockheaderToJSON(tip, blockindex, clhandler);
 
@@ -186,7 +186,7 @@ UniValue blockToJSON(BlockManager& blockman, const CBlock& block, const CBlockIn
             // coinbase transaction (i == 0) doesn't have undo data
             const CTxUndo* txundo = (have_undo && i) ? &blockUndo.vtxundo.at(i - 1) : nullptr;
             UniValue objTx(UniValue::VOBJ);
-            TxToUniv(*tx, uint256(), objTx, true, txundo);
+            TxToUniv(*tx, uint256(), objTx, true, txundo, /*ptxSpentInfo=*/nullptr, txPrevouts);
             bool fLocked = isman.IsLocked(tx->GetHash());
             objTx.pushKV("instantlock", fLocked || result["chainlock"].get_bool());
             objTx.pushKV("instantlock_internal", fLocked);
@@ -918,10 +918,11 @@ static RPCHelpMan getblock()
     return RPCHelpMan{"getblock",
                 "\nIf verbosity is 0, returns a string that is serialized, hex-encoded data for block 'hash'.\n"
                 "If verbosity is 1, returns an Object with information about block <hash>.\n"
-                "If verbosity is 2, returns an Object with information about block <hash> and information about each transaction. \n",
+                "If verbosity is 2, returns an Object with information about block <hash> and information about each transaction. \n"
+                "If verbosity is 3 or more, returns an Object with information about block <hash> and information about each transaction, including the output each input spends (prevout).\n",
                 {
                     {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The block hash"},
-                    {"verbosity|verbose", RPCArg::Type::NUM, RPCArg::Default{1}, "0 for hex-encoded data, 1 for a json object, and 2 for json object with transaction data"},
+                    {"verbosity|verbose", RPCArg::Type::NUM, RPCArg::Default{1}, "0 for hex-encoded data, 1 for a json object, 2 for json object with transaction data, and 3 for json object with transaction data and the outputs the inputs spend"},
                 },
                 {
                     RPCResult{"for verbosity = 0",
@@ -966,6 +967,45 @@ static RPCHelpMan getblock()
                                 {
                                     {RPCResult::Type::ELISION, "", "The transactions in the format of the getrawtransaction RPC. Different from verbosity = 1 \"tx\" result"},
                                     {RPCResult::Type::NUM, "fee", "The transaction fee in " + CURRENCY_UNIT + ", omitted if block undo data is not available"},
+                                }},
+                            }},
+                        }},
+                    RPCResult{"for verbosity = 3",
+                        RPCResult::Type::OBJ, "", "",
+                        {
+                            {RPCResult::Type::ELISION, "", "Same output as verbosity = 2"},
+                            {RPCResult::Type::ARR, "tx", "",
+                            {
+                                {RPCResult::Type::OBJ, "", "",
+                                {
+                                    {RPCResult::Type::ELISION, "", "Same output as verbosity = 2"},
+                                    {RPCResult::Type::ARR, "vin", "",
+                                    {
+                                        {RPCResult::Type::OBJ, "", "",
+                                        {
+                                            {RPCResult::Type::ELISION, "", "The same output as verbosity = 2"},
+                                            {RPCResult::Type::OBJ, "prevout", /*optional=*/true, "The output this input spends; omitted for a coinbase input and if block undo data is not available",
+                                            {
+                                                {RPCResult::Type::BOOL, "generated", "Whether it is a coinbase output"},
+                                                {RPCResult::Type::BOOL, "coinstake", "Whether it is a coinstake output"},
+                                                {RPCResult::Type::NUM, "height", "The height of the block that created it"},
+                                                {RPCResult::Type::NUM, "value", "The value in " + CURRENCY_UNIT},
+                                                {RPCResult::Type::NUM, "valueSat", "The value in duffs"},
+                                                {RPCResult::Type::OBJ, "scriptPubKey", "",
+                                                {
+                                                    {RPCResult::Type::STR, "asm", "the asm"},
+                                                    {RPCResult::Type::STR, "hex", "the hex"},
+                                                    {RPCResult::Type::NUM, "reqSigs", /*optional=*/true, "(DEPRECATED, returned only if config option -deprecatedrpc=addresses is passed) Number of required signatures"},
+                                                    {RPCResult::Type::STR, "type", "The type, eg 'pubkeyhash'"},
+                                                    {RPCResult::Type::STR, "address", /*optional=*/true, "DeFCoN address (only if a well-defined address exists)"},
+                                                    {RPCResult::Type::ARR, "addresses", /*optional=*/true, "(DEPRECATED, returned only if config option -deprecatedrpc=addresses is passed) Array of DeFCoN addresses",
+                                                    {
+                                                        {RPCResult::Type::STR, "address", "DeFCoN address"},
+                                                    }},
+                                                }},
+                                            }},
+                                        }},
+                                    }},
                                 }},
                             }},
                         }},
@@ -1014,7 +1054,7 @@ static RPCHelpMan getblock()
     }
 
     const LLMQContext& llmq_ctx = EnsureLLMQContext(node);
-    return blockToJSON(chainman.m_blockman, block, tip, pblockindex, *llmq_ctx.clhandler, *llmq_ctx.isman, verbosity >= 2);
+    return blockToJSON(chainman.m_blockman, block, tip, pblockindex, *llmq_ctx.clhandler, *llmq_ctx.isman, verbosity >= 2, verbosity >= 3);
 },
     };
 }
@@ -2014,9 +2054,9 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey, UniValue& out, bool fInclud
     ScriptPubKeyToUniv(scriptPubKey, out, fIncludeHex, IsDeprecatedRPCEnabled("addresses"));
 }
 
-void TxToUniv(const CTransaction& tx, const uint256& hashBlock, UniValue& entry, bool include_hex, const CTxUndo* txundo, const CSpentIndexTxInfo* ptxSpentInfo)
+void TxToUniv(const CTransaction& tx, const uint256& hashBlock, UniValue& entry, bool include_hex, const CTxUndo* txundo, const CSpentIndexTxInfo* ptxSpentInfo, bool include_prevout)
 {
-    TxToUniv(tx, hashBlock, IsDeprecatedRPCEnabled("addresses"), entry, include_hex, txundo, ptxSpentInfo);
+    TxToUniv(tx, hashBlock, IsDeprecatedRPCEnabled("addresses"), entry, include_hex, txundo, ptxSpentInfo, include_prevout);
 }
 
 template<typename T>
