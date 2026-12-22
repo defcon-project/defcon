@@ -2713,6 +2713,7 @@ bool CChainState::ConnectBlock(const CBlock& block, BlockValidationState& state,
 
     // Block is committed: keep the scheme it switched to. Dry runs returned above.
     bls_scheme_guard.Commit();
+    m_chain_helper->special_tx->RemoveMineableCommitmentsForBlock(block, pindex);
 
     if (mnlist_updates_opt.has_value()) {
         auto mnlu = mnlist_updates_opt.value();
@@ -5033,6 +5034,7 @@ bool CChainState::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& i
         return error("RollforwardBlock(DFCN): ProcessSpecialTxsInBlock for block %s failed with %s",
             pindex->GetBlockHash().ToString(), state.ToString());
     }
+    m_chain_helper->special_tx->RemoveMineableCommitmentsForBlock(block, pindex);
 
     std::vector<CAddressIndexEntry> addressIndex;
     std::vector<CAddressUnspentIndexEntry> addressUnspentIndex;

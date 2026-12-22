@@ -291,11 +291,8 @@ bool CQuorumBlockProcessor::ProcessCommitment(int nHeight, const uint256& blockH
     // repopulated from a half-updated view.
     DropQcHashesCache();
 
-    {
-        LOCK(minableCommitmentsCs);
-        minableCommitmentsByQuorum.erase(cacheKey);
-        minableCommitments.erase(::SerializeHash(qc));
-    }
+    // The commitment stays mineable until the whole block is accepted (RemoveMineableCommitmentsForBlock): a later check
+    // may still refuse the block, and nothing would put the commitment back.
 
     LogPrint(BCLog::LLMQ, "CQuorumBlockProcessor::%s -- processed commitment from block. type=%d, quorumIndex=%d, quorumHash=%s, signers=%s, validMembers=%d, quorumPublicKey=%s\n", __func__,
              ToUnderlying(qc.llmqType), qc.quorumIndex, quorumHash.ToString(), qc.CountSigners(), qc.CountValidMembers(), qc.quorumPublicKey.ToString());
@@ -375,6 +372,33 @@ bool CQuorumBlockProcessor::UndoBlock(const CBlock& block, gsl::not_null<const C
     m_evoDb.Write(DB_BEST_BLOCK_UPGRADE, pindex->pprev->GetBlockHash());
 
     return true;
+}
+
+void CQuorumBlockProcessor::RemoveMineableCommitmentsForBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex)
+{
+    AssertLockHeld(cs_main);
+
+    // As in ProcessBlock: before DIP3 a block is connected without its transaction types being looked at
+    if (!DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
+        return;
+    }
+
+    std::multimap<Consensus::LLMQType, CFinalCommitment> qcs;
+    if (BlockValidationState dummy; !GetCommitmentsFromBlock(block, pindex, qcs, dummy)) {
+        return;
+    }
+
+    LOCK(minableCommitmentsCs);
+    for (const auto& [_, qc] : qcs) {
+        if (qc.IsNull()) {
+            continue;
+        }
+        // The one held for the quorum, which need not be the one that was mined
+        if (const auto it = minableCommitmentsByQuorum.find(std::make_pair(qc.llmqType, qc.quorumHash)); it != minableCommitmentsByQuorum.end()) {
+            minableCommitments.erase(it->second);
+            minableCommitmentsByQuorum.erase(it);
+        }
+    }
 }
 
 bool CQuorumBlockProcessor::GetCommitmentsFromBlock(const CBlock& block, gsl::not_null<const CBlockIndex*> pindex, std::multimap<Consensus::LLMQType, CFinalCommitment>& ret, BlockValidationState& state)

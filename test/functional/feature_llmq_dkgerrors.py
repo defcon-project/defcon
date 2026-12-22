@@ -3,7 +3,9 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+from test_framework.messages import CBlock, from_hex
 from test_framework.test_framework import DashTestFramework
+from test_framework.util import assert_equal
 
 '''
 feature_llmq_dkgerrors.py
@@ -74,8 +76,36 @@ class LLMQDKGErrors(DashTestFramework):
         self.mninfo[0].node.quorum('dkgsimerror', 'commit-lie', '0')
         self.mninfo[0].node.quorum('dkgsimerror', 'contribution-omit', '100')
         self.mninfo[0].node.quorum('dkgsimerror', 'complain-lie', '100')
+        # No ChainLocks from here on: test_commitment_of_rejected_block submits a changed copy of the block that mines
+        # this quorum, and a ChainLock on that block would refuse the copy before its amounts are looked at
+        self.nodes[0].sporkupdate("SPORK_19_CHAINLOCKS_ENABLED", 4070908800)
+        self.wait_for_sporks_same()
         qh = self.mine_quorum(expected_contributions=2, expected_complaints=1, expected_commitments=2)
         self.assert_member_valid(qh, self.mninfo[0].proTxHash, False)
+
+        self.test_commitment_of_rejected_block(qh)
+
+    def test_commitment_of_rejected_block(self, qh):
+        self.log.info("The commitment of a block refused by a later check can still be mined")
+        node = self.nodes[0]
+        mined_block = node.quorum('info', 100, qh)['minedBlock']
+        block = from_hex(CBlock(), node.getblock(mined_block, 0))
+        node.invalidateblock(mined_block)
+        assert_equal(self.commitment_mineable(node, qh), True)
+        # The coinbase pays too much, which is checked after the commitments were processed
+        block.vtx[0].vout[0].nValue += 1
+        block.vtx[0].rehash()
+        block.hashMerkleRoot = block.calc_merkle_root()
+        block.solve()
+        assert_equal(node.submitblock(block.serialize().hex()), 'bad-cb-amount')
+        assert_equal(self.commitment_mineable(node, qh), True)
+        node.reconsiderblock(mined_block)
+        self.sync_blocks()
+
+    def commitment_mineable(self, node, qh):
+        # Without the commitment, a null one (no signers) is listed for the quorum
+        return any(c['llmqType'] == 100 and c['quorumHash'] == qh and c['signersCount'] > 0
+                   for c in node.quorum('dkgstatus')['minableCommitments'])
 
     def assert_member_valid(self, quorumHash, proTxHash, expectedValid):
         q = self.nodes[0].quorum('info', 100, quorumHash, True)
