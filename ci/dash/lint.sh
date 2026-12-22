@@ -4,11 +4,10 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
 # The lints the CI's Lint job runs: the ones that need only Python 3 and Git, and multiprocess for the circular
-# dependency lint. Not yet: lint-includes.py, lint-logs.py and lint-locale-dependence.py, which still fail on product
-# code (lint-locale-dependence.py on test code too); the lints that need flake8, mypy, codespell, shellcheck, vulture
-# or cppcheck (lint-python.py, lint-spelling.py, lint-shell.py, lint-python-dead-code.py, lint-cppcheck-dash.sh);
-# the subtree checks, which need subtree merges that this repository's history does not keep; and the scripted-diff
-# check (commit-script-check.sh), which checks commits out and resets hard: it joins in a later change, apart from the
+# dependency lint. Not yet: the lints that need flake8, mypy, codespell, shellcheck, vulture or cppcheck
+# (lint-python.py, lint-spelling.py, lint-shell.py, lint-python-dead-code.py, lint-cppcheck-dash.sh); the subtree
+# checks, which need subtree merges that this repository's history does not keep; and the scripted-diff check
+# (commit-script-check.sh), which checks commits out and resets hard: it joins in a later change, apart from the
 # caller's worktree.
 #
 # usage: ci/dash/lint.sh [<commit range>]   the whitespace and the commit message lints run only with a range.
@@ -27,8 +26,8 @@ runner_lists() {
   python3 -c "import sys; sys.path.insert(0, 'test/functional'); import test_runner; test_runner.check_script_prefixes(); test_runner.check_script_list(src_dir='.', fail_on_warn=True)"
 }
 for lint in lint-assertions.py lint-circular-dependencies.py lint-files.py lint-format-strings.py lint-include-guards.py \
-            lint-python-mutable-default-parameters.py lint-python-utf8-encoding.py lint-shell-locale.py \
-            lint-submodule.py lint-tests.py check-doc.py; do
+            lint-includes.py lint-locale-dependence.py lint-logs.py lint-python-mutable-default-parameters.py \
+            lint-python-utf8-encoding.py lint-shell-locale.py lint-submodule.py lint-tests.py check-doc.py; do
   run python3 "test/lint/$lint"
 done
 run runner_lists

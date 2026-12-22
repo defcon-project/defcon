@@ -735,7 +735,7 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # The lint suite: ci/dash/lint.sh says which lints run and which wait for their findings to be fixed.
+  # The lint suite: ci/dash/lint.sh says which lints run and which do not yet, and why.
   # Informational for its first weeks, as the fuzz job is: its failure shows as a failed job (no
   # continue-on-error, which would report it as a success), and the required check neither waits for it nor
   # reads it. The commit lints read the pull request's own commits, from where it left its base.
