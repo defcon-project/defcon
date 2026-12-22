@@ -64,8 +64,6 @@ class CGovernanceVote
 {
     friend bool operator==(const CGovernanceVote& vote1, const CGovernanceVote& vote2);
 
-    friend bool operator<(const CGovernanceVote& vote1, const CGovernanceVote& vote2);
-
 public:
     static constexpr size_t COMPACT_SIG_SIZE = 65;
     static constexpr size_t BLS_SIG_SIZE = 96;
@@ -139,6 +137,10 @@ public:
     }
 
     void SetSignature(const std::vector<unsigned char>& vchSigIn) { vchSig = vchSigIn; }
+
+    //! Whether the signature is one by the voting key: only a funding vote can have one, and only a compact signature is
+    //! accepted from it. Every other one is by the operator key.
+    bool HasVotingKeySignature() const { return nVoteSignal == VOTE_SIGNAL_FUNDING && vchSig.size() == COMPACT_SIG_SIZE; }
 
     bool Sign(const CKey& key, const CKeyID& keyID);
     bool CheckSignature(const CKeyID& keyID) const;

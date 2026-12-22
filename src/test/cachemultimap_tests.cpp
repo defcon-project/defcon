@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <optional>
 
 #include <boost/test/unit_test.hpp>
 
@@ -238,6 +239,15 @@ BOOST_AUTO_TEST_CASE(zero_capacity)
     BOOST_CHECK(!cache.Insert(2, 2));
     BOOST_CHECK_EQUAL(cache.GetSize(), 0U);
     BOOST_CHECK(!cache.HasKey(1));
+}
+
+BOOST_AUTO_TEST_CASE(find_returns_the_stored_value)
+{
+    CacheMultiMap<int, int> cache(5);
+    BOOST_REQUIRE(cache.Insert(1, 2));
+    BOOST_CHECK(cache.Find(1, 2) == std::optional<int>{2});
+    BOOST_CHECK(!cache.Find(1, 3));
+    BOOST_CHECK(!cache.Find(2, 2));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

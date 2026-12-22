@@ -72,6 +72,20 @@ bool IsEmptyBloomFilter(const CBloomFilter& filter)
 }
 } // namespace
 
+bool InsertOrphanVote(CacheMultiMap<uint256, vote_time_pair_t>& cache, const CDeterministicMNList& tip_mn_list,
+                      const vote_time_pair_t& orphan_vote)
+{
+    const uint256& parent{orphan_vote.first.GetParentHash()};
+    if (const auto cached{cache.Find(parent, orphan_vote)}) {
+        const CGovernanceVote& vote{cached->first};
+        const bool usable{cached->second >= GetTime<std::chrono::seconds>().count() &&
+                          vote.IsValid(tip_mn_list, /*useVotingKey=*/vote.HasVotingKeySignature())};
+        if (usable && vote.GetTimestamp() >= orphan_vote.first.GetTimestamp()) return false;
+        cache.Erase(parent, *cached);
+    }
+    return cache.Insert(parent, orphan_vote);
+}
+
 GovernanceStore::GovernanceStore() :
     cs(),
     mapObjects(),
@@ -388,7 +402,10 @@ void CGovernanceManager::CheckOrphanVotes(CGovernanceObject& govobj, PeerManager
         if (pairVote.second < nNow) {
             fRemove = true;
         } else if (govobj.ProcessVote(m_mn_metaman, *this, tip_mn_list, vote, e)) {
-            vote.Relay(peerman, m_mn_sync, tip_mn_list);
+            // As for any other vote: without this the node would not know the vote it announces
+            if (cmapVoteToObject.Insert(vote.GetHash(), &govobj)) {
+                vote.Relay(peerman, m_mn_sync, tip_mn_list);
+            }
             fRemove = true;
         }
         if (fRemove) {
@@ -451,7 +468,8 @@ void CGovernanceManager::AddGovernanceObject(CGovernanceObject& govobj, PeerMana
 
     // WE MIGHT HAVE PENDING/ORPHAN VOTES FOR THIS OBJECT
 
-    CheckOrphanVotes(govobj, peerman);
+    // On the stored object: the one passed in is the caller's copy, and is gone after this
+    CheckOrphanVotes(objpair.first->second, peerman);
 
     // SEND NOTIFICATION TO SCRIPT/ZMQ
     GetMainSignals().NotifyGovernanceObject(std::make_shared<const Governance::Object>(govobj.Object()));
@@ -1226,7 +1244,10 @@ bool CGovernanceManager::ProcessVote(CNode* pfrom, const CGovernanceVote& vote, 
         // No penalty: the vote is signed by a masternode, it just arrived before its parent object,
         // which routinely happens during governance sync. Misbehaviour scores never decay.
         exception = CGovernanceException(ostr.str(), GOVERNANCE_EXCEPTION_WARNING);
-        if (cmmapOrphanVotes.Insert(nHashGovobj, vote_time_pair_t(vote, GetTime<std::chrono::seconds>().count() + GOVERNANCE_ORPHAN_EXPIRATION_TIME))) {
+        // The object is asked for with the first vote; RequestOrphanObjects asks for it again
+        const bool first_for_object{!cmmapOrphanVotes.HasKey(nHashGovobj)};
+        const vote_time_pair_t orphan_vote{vote, GetTime<std::chrono::seconds>().count() + GOVERNANCE_ORPHAN_EXPIRATION_TIME};
+        if (InsertOrphanVote(cmmapOrphanVotes, tip_mn_list, orphan_vote) && first_for_object) {
             LEAVE_CRITICAL_SECTION(cs);
             RequestGovernanceObject(pfrom, nHashGovobj, connman);
             LogPrint(BCLog::GOBJECT, "%s\n", ostr.str());
