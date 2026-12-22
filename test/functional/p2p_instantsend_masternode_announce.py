@@ -16,7 +16,8 @@ each one asked the other for recovered signatures, and each one received the
 other's request (the old skip took effect once the request was processed), has
 a lock made, and checks that the lock's inv goes between them on that
 connection. Only one way is certain: the one that has the lock first announces
-it, and the other one then knows that its peer has it.
+it, and the other one then knows that its peer has it. If the connection is
+dropped before that, the test starts again with another one.
 """
 
 import itertools
@@ -28,6 +29,7 @@ from test_framework.test_framework import DashTestFramework
 LLMQ_TYPE_TEST_INSTANTSEND = 104
 SENT_RECSIGS = re.compile(r"sending qsendrecsigs \(1 bytes\) peer=(\d+)")
 GOT_RECSIGS = re.compile(r"received: qsendrecsigs \(1 bytes\) peer=(\d+)")
+ATTEMPTS = 5
 NO_INV = "the connection stayed up, and neither end got the lock's inv in time"
 
 
@@ -64,6 +66,13 @@ class InstantSendMasternodeAnnounceTest(DashTestFramework):
         self.wait_for_sporks_same()
         self.mine_quorum(llmq_type_name="llmq_test_instantsend", llmq_type=LLMQ_TYPE_TEST_INSTANTSEND)
 
+        for _ in range(ATTEMPTS):
+            if self.lock_is_announced(self.wait_for_mutual_pair()):
+                return
+            self.log.info("The connection was dropped before the inv was seen; again with another one")
+        raise AssertionError("none of the %d connections stayed up until the lock's inv" % ATTEMPTS)
+
+    def wait_for_mutual_pair(self):
         self.log.info("Two masternodes asked each other for recovered signatures on one connection")
         found = []
 
@@ -76,8 +85,13 @@ class InstantSendMasternodeAnnounceTest(DashTestFramework):
         pair = found[-1]
         for (mn, other_id), (other, _) in (pair, pair[::-1]):
             self.log.info(f"node {mn.index} asked node {other.index} (peer {other_id} there)")
+        return pair
 
+    def lock_is_announced(self, pair):
+        """Has a lock made, and waits for its inv on the pair's connection. False if the connection is gone first: two
+        masternodes that connected to each other at the same time drop one of the two connections."""
         self.log.info("A lock is made; its inv goes between the two")
+        node = self.nodes[0]
         offsets = {}
         for mn, _ in pair:
             with open(mn.debug_log_path, "rb") as log:
@@ -95,13 +109,24 @@ class InstantSendMasternodeAnnounceTest(DashTestFramework):
                 log.seek(offsets[mn.index])
                 return any(inv in line and line.rstrip().endswith(" peer=%d" % other_id)
                            for line in log.read().decode("utf-8", errors="replace").splitlines())
-        try:
-            self.wait_until(lambda: any(got_inv(mn, other_id) for mn, other_id in pair), timeout=30)
-        except AssertionError:
+
+        def announced():
+            return any(got_inv(mn, other_id) for mn, other_id in pair)
+
+        def connected():
             # a peer id is not used again: the same id on both ends means the connection was up all the time
-            if all(any(p["id"] == other_id for p in mn.getpeerinfo()) for mn, other_id in pair):
-                raise AssertionError(NO_INV)
-            raise
+            return all(any(p["id"] == other_id for p in mn.getpeerinfo()) for mn, other_id in pair)
+        try:
+            self.wait_until(lambda: announced() or not connected(), timeout=30)
+        except AssertionError:
+            pass
+        # the connection first, then the logs once more: an inv written after the last look still counts
+        still_connected = connected()
+        if announced():
+            return True
+        if still_connected:
+            raise AssertionError(NO_INV)
+        return False
 
 
 if __name__ == '__main__':
