@@ -30,6 +30,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -1027,6 +1028,67 @@ BOOST_AUTO_TEST_CASE(coinstake_descriptors_read_the_lock_under_the_wallet_lock)
     BOOST_REQUIRE(change.Go());
     BOOST_CHECK(!call.get());
     BOOST_CHECK_EQUAL(WITH_LOCK(wallet.cs_wallet, return wallet.GetAllScriptPubKeyMans().size()), managers);
+}
+
+// How many wallets are switched on and how many of them stake: whichever they are. The list is not waited for.
+BOOST_AUTO_TEST_CASE(staking_wallet_counts)
+{
+    std::vector<std::shared_ptr<CWallet>> wallets;
+    for (const char* name : {"pos-count-a", "pos-count-b"}) {
+        wallets.push_back(std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), name, CreateDummyWalletDatabase()));
+        AddWallet(wallets.back());
+    }
+    struct Cleanup {
+        std::vector<std::shared_ptr<CWallet>>& wallets;
+        ~Cleanup()
+        {
+            for (auto& wallet : wallets) RemoveWallet(wallet, std::nullopt);
+            MultiwalletInitialize();
+        }
+    } cleanup{wallets};
+    MultiwalletInitialize();
+    const auto check = [](int switched_on, int staking) {
+        const std::optional<StakingWalletCounts> counts{TryCountStakingWallets()};
+        return counts && counts->switched_on == switched_on && counts->staking == staking;
+    };
+    BOOST_CHECK(check(0, 0));
+    for (const auto& wallet : wallets) BOOST_REQUIRE(SetWalletStaking(wallet->GetName(), true));
+    BOOST_CHECK(check(2, 0));
+
+    for (size_t staking{0}; staking < wallets.size(); ++staking) {
+        CWallet& one{*wallets[staking]};
+        CWallet& other{*wallets[1 - staking]};
+        for (const int reason : {NOT_STAKING, NOT_STAKING_LOCKED, NOT_STAKING_BALANCE, NOT_STAKING_DEPTH}) {
+            other.m_is_staking = reason;
+            one.m_is_staking = IS_STAKING;
+            BOOST_CHECK(check(2, 1));
+            one.m_is_staking = reason;
+            BOOST_CHECK(check(2, 0));
+        }
+        one.m_is_staking = IS_STAKING;
+        BOOST_REQUIRE(!SetWalletStaking(one.GetName(), false));
+        const bool switched_off_does_not_count{check(1, 0)};
+        BOOST_CHECK(switched_off_does_not_count);
+        BOOST_REQUIRE(SetWalletStaking(one.GetName(), true));
+        BOOST_CHECK(check(2, 1));
+        one.m_is_staking = NOT_STAKING;
+    }
+
+    // While another thread has the list, there is no answer, at once
+    std::promise<void> locked, release;
+    auto holder = std::async(std::launch::async, [&] {
+        LOCK(stakable_mutex);
+        locked.set_value();
+        release.get_future().wait_for(std::chrono::seconds{20});
+    });
+    locked.get_future().wait();
+    const auto begun{std::chrono::steady_clock::now()};
+    const bool no_answer{!TryCountStakingWallets()};
+    const bool did_not_wait{no_answer && std::chrono::steady_clock::now() - begun < std::chrono::seconds{10}};
+    release.set_value();
+    holder.wait();
+    BOOST_CHECK(did_not_wait);
+    BOOST_CHECK(check(2, 0));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

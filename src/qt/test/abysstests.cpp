@@ -10211,10 +10211,12 @@ void AbyssTests::stakingWindow()
     const std::string name = fixture.wallet->GetName();
     const bool minter_before = fMinterRunning;
     const bool try_before = fTryToSync;
+    const bool staking_before = fIsStaking;
     const auto restore_flags = interfaces::MakeHandler([&] {
         if (IsWalletStaking(name)) ToggleWalletStaking(name);
         fMinterRunning = minter_before;
         fTryToSync = try_before;
+        fIsStaking = staking_before;
         fixture.wallet->m_is_staking = NOT_STAKING;
     });
     BitcoinGUI window(m_node, style.get());
@@ -10265,6 +10267,38 @@ void AbyssTests::stakingWindow()
     window.setStakingStatus(); Settle();
     QCOMPARE(page->stakingStatus().wallet_state, int(IS_STAKING));
     QCOMPARE(page->stakingState(), OverviewPage::StakingState::Syncing);
+    // The status bar's icon shows staking while the thread searches and a wallet stakes, and not for a wallet that was
+    // locked, ran out of balance or has no coin that can stake since: the thread's flag stays set then. In every theme.
+    auto* icon = window.findChild<QLabel*>("labelStakingIcon");
+    QVERIFY(icon);
+    fTryToSync = false;
+    for (const char* theme : {"Light", "Abyss"}) {
+        Theme(theme); Settle();
+        for (const int reason : {NOT_STAKING_LOCKED, NOT_STAKING_BALANCE, NOT_STAKING_DEPTH}) {
+            fIsStaking = true;
+            fixture.wallet->m_is_staking = IS_STAKING;
+            window.setStakingStatus();
+            QCOMPARE(icon->toolTip(), QString("Staking on 1 wallets"));
+            fixture.wallet->m_is_staking = reason;
+            window.setStakingStatus();
+            const bool shown_as_inactive{icon->toolTip() == QString("Staking is inactive")};
+            QVERIFY(shown_as_inactive);
+        }
+        // Nor while the thread does not search (no block template, for one) or does not run, whatever it said of the
+        // wallet last
+        fixture.wallet->m_is_staking = IS_STAKING;
+        fIsStaking = false;
+        window.setStakingStatus();
+        QCOMPARE(icon->toolTip(), QString("Staking is inactive"));
+        fIsStaking = true;
+        fMinterRunning = false;
+        window.setStakingStatus();
+        QCOMPARE(icon->toolTip(), QString("Staking is inactive"));
+        fMinterRunning = true;
+    }
+    window.setStakingStatus(); Settle();
+    fTryToSync = try_before;
+    fIsStaking = staking_before;
     fixture.wallet->m_is_staking = NOT_STAKING;
     button->click(); Settle();
     QVERIFY(!IsWalletStaking(name));
