@@ -175,6 +175,7 @@
 15   p2p_coinjoin_dfcn_denoms.py            # a masternode opens a mixing session for a DFCN-scale denomination only from the v23.1 height, counted by the next block, and never while it is unset
 14   mining_basic.py                        # getmininginfo, getblocktemplate proposals and submitblock, with valid and invalid blocks
 14   feature_minchainwork.py                # -minimumchainwork: below it a node relays no blocks and answers no getheaders, until the chain passes it
+14   rpc_masternode_queue.py                # masternode queue: the masternodes' payment order after the tip, held to protx info, masternode winners and the payee of each next block; a revoked masternode leaves it
 13   feature_coinstatsindex.py              # the coin statistics index agrees with the UTXO set, by height, across restarts and reorgs
 12   p2p_blocksonly_peer_messages.py        # a -blocksonly node of a wallet build, which has no mixing queue: getcoinjoininfo, a DSQ getdata and inv, getsporks, a spork and a relaying peer's sync, and it keeps running
 12   p2p_v2_encrypted.py                    # the BIP324 v2 transport: inbound, outbound and downgrade, block relay across a rekey, decoy messages
