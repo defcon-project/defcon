@@ -195,6 +195,45 @@ def running_jobs(workflow, event, repository):
     return {name for name, started in ran.items() if started}
 
 
+OUT_LIST = ROOT / 'ci/dash/functional_gate_out.txt'
+OUT_REASON = re.compile(r'== +(?P<reason>\S.*)')
+OUT_NAME = re.compile(r'[A-Za-z0-9_]+\.py')
+
+
+def read_out_list(path=OUT_LIST):
+    """{test: why it stays out of the gate}: each test under the "== <reason>" line above it."""
+    out, reason = {}, None
+    for number, line in enumerate(Path(path).read_text(encoding='utf-8').splitlines(), 1):
+        line = line.rstrip()
+        if not line or line.startswith('#'):
+            continue
+        group = OUT_REASON.fullmatch(line)
+        if group:
+            reason = group.group('reason')
+        elif not OUT_NAME.fullmatch(line):
+            raise ValueError('{}:{}: expected "== <why they stay out>" or "<test>.py"'.format(path, number))
+        elif reason is None:
+            raise ValueError('{}:{}: {} comes before any "== <why they stay out>"'.format(path, number, line))
+        elif line in out:
+            raise ValueError('{}:{}: {} is listed twice'.format(path, number, line))
+        else:
+            out[line] = reason
+    return out
+
+
+def registered_tests(tests_dir=ROOT / 'test/functional'):
+    """The tests test_runner.py registers (ALL_SCRIPTS), without their arguments."""
+    # In a process of its own, as the workflow imports it: test_runner.py reads the encoding of its standard output.
+    code = ('import importlib.util, json, sys; '
+            'spec = importlib.util.spec_from_file_location("runner", sys.argv[1]); '
+            'runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner); '
+            'print(json.dumps(runner.ALL_SCRIPTS))')
+    result = subprocess.run([sys.executable, '-c', code, str(Path(tests_dir) / 'test_runner.py')],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True,
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+    return {script.split()[0] for script in json.loads(result.stdout)}
+
+
 class SchedulingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1027,6 +1066,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'feature_instantsend_mempool.py', 'feature_llmq_dkg_invalid_share.py', 'p2p_llmq_sigshare_invalid.py',
             'feature_dip4_coinbasemerkleroots.py',
             'rpc_getblockreward.py', 'rpc_getsupplyinfo.py', 'rpc_masternode_queue.py',
+            'feature_pos_fee_source.py', 'feature_pos_staking_exclusion.py', 'feature_llmq_replay_after_crash.py',
         ]), sorted(name for name, _ in functional_gate.read_gate()))
         functional = run_script(step_text(self.checks, 'Functional tests (named gate)'))
         self.assertIn('python3 ci/dash/functional_gate.py order --shard "$shard" > "$gate" || exit 1\n', functional)
@@ -1072,6 +1112,30 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
         self.assertEqual(sorted(name for name, _ in entries), sorted(order))
         seconds = dict(entries)
         self.assertEqual(sorted(seconds.values(), reverse=True), [seconds[name] for name in order])
+
+    def test_every_registered_test_is_in_the_gate_or_out_of_it_for_a_reason(self):
+        # A test added to test_runner.py takes a line in the gate or one in the out list: none misses the gate unnoticed.
+        registered = registered_tests()
+        gate = {name for name, _ in functional_gate.read_gate()}
+        out = set(read_out_list())
+        self.assertEqual([], sorted(gate & out), 'in the gate and in the out list')
+        self.assertEqual([], sorted(registered - gate - out), 'registered, in neither the gate nor the out list')
+        self.assertEqual([], sorted(out - registered), 'in the out list, not registered in test_runner.py')
+
+    def test_the_out_list_puts_every_test_under_a_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'out.txt'
+            path.write_text('# a comment\n\n== slow\na_test.py\nb_test.py\n\n== flaky\nc_test.py\n', encoding='utf-8')
+            self.assertEqual({'a_test.py': 'slow', 'b_test.py': 'slow', 'c_test.py': 'flaky'}, read_out_list(path))
+            for text in ('a_test.py\n== slow\n',            # a test before any reason
+                         '== slow\na_test.py\na_test.py\n',  # a test twice
+                         '== slow\na_test.py  # why\n',     # not a bare name
+                         '==\na_test.py\n',                 # a reason line with no reason
+                         '== slow\na test.py\n'):           # not a test's name
+                with self.subTest(text=text):
+                    path.write_text(text, encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        read_out_list(path)
 
     def test_gate_order_is_longest_first_and_stable(self):
         entries = [('a.py', 5), ('b.py', 50), ('c.py', 5), ('d.py', 70), ('e.py', 50)]
