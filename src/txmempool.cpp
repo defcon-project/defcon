@@ -6,6 +6,7 @@
 #include <txmempool.h>
 
 #include <chain.h>
+#include <chainparams.h>
 #include <coins.h>
 #include <consensus/consensus.h>
 #include <consensus/tx_verify.h>
@@ -30,6 +31,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 // Helpers for modifying CTxMemPool::mapTx, which is a boost multi_index.
@@ -1030,16 +1032,56 @@ void CTxMemPool::removeProTxSpentCollateralConflicts(const CTransaction &tx)
     }
 }
 
-void CTxMemPool::removeProTxKeyChangedConflicts(const CTransaction &tx, const uint256& proTxHash, const uint256& newKeyHash)
+/**
+ * Whether the operator key `key` verifies the signature of an update the operator signed (a ProUpServ or a ProUpRev),
+ * as CheckProUpServTx and CheckProUpRevTx verify it: in the scheme of bls::bls_legacy_scheme, which a connected block
+ * sets for the next one (the block before V19's first switches it).
+ */
+template <typename ProTx>
+static bool IsSignedByOperatorKey(const CTransaction& tx, const CBLSPublicKey& key)
+{
+    const auto opt_proTx = GetTxPayload<ProTx>(tx);
+    return opt_proTx && key.IsValid() && opt_proTx->sig.VerifyInsecure(key, ::SerializeHash(*opt_proTx));
+}
+
+/**
+ * Whether the BLS scheme of every block after the tip is the one bls::bls_legacy_scheme gives the next: V19 is active
+ * after the tip (the basic scheme from then on), or it never activates (the legacy scheme for good: V19Height at its
+ * largest value, as on mainnet, testnet and devnet). Otherwise a later block switches the scheme, and a signature that
+ * verifies now may not verify when the update could be mined.
+ */
+static bool IsBLSSchemeFinal()
+{
+    return !bls::bls_legacy_scheme.load() || Params().GetConsensus().V19Height == std::numeric_limits<int>::max();
+}
+
+void CTxMemPool::removeProTxKeyChangedConflicts(const CTransaction &tx, const uint256& proTxHash, const uint256& newKeyHash, const CBLSPublicKey& newKey)
 {
     std::set<uint256> conflictingTxs;
+    const bool scheme_final{IsBLSSchemeFinal()};
     for (auto its = mapProTxRefs.equal_range(proTxHash); its.first != its.second; ++its.first) {
         auto txit = mapTx.find(its.first->second);
         if (txit == mapTx.end()) {
             continue;
         }
-        if (txit->validForProTxKey != newKeyHash) {
-            conflictingTxs.emplace(txit->GetTx().GetHash());
+        // Where the scheme is final, an update the operator signed stays if the new key verifies it (dash#7776 keeps a
+        // ProUpServ by the key the masternode list gave when it entered the mempool: across a reorg that list can be
+        // the disconnected chain's, and one key has other bytes in the other BLS scheme). Otherwise, and for a
+        // registrar update always, a pending update stays if the serialized hash of the operator key the list gave
+        // when it entered is the new key's, as before (a ProUpServ has none, so it goes).
+        const CTransaction& pending = txit->GetTx();
+        bool keep;
+        if (!scheme_final) {
+            keep = txit->validForProTxKey == newKeyHash;
+        } else if (pending.nType == TRANSACTION_PROVIDER_UPDATE_SERVICE) {
+            keep = IsSignedByOperatorKey<CProUpServTx>(pending, newKey);
+        } else if (pending.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
+            keep = IsSignedByOperatorKey<CProUpRevTx>(pending, newKey);
+        } else {
+            keep = txit->validForProTxKey == newKeyHash;
+        }
+        if (!keep) {
+            conflictingTxs.emplace(pending.GetHash());
         }
     }
     for (const auto& txHash : conflictingTxs) {
@@ -1108,7 +1150,8 @@ void CTxMemPool::removeProTxConflicts(const CTransaction &tx)
         }
 
         removeProTxPubKeyConflicts(tx, opt_proTx->pubKeyOperator);
-        removeProTxKeyChangedConflicts(tx, opt_proTx->proTxHash, ::SerializeHash(opt_proTx->pubKeyOperator));
+        removeProTxKeyChangedConflicts(tx, opt_proTx->proTxHash, ::SerializeHash(opt_proTx->pubKeyOperator),
+                                       opt_proTx->pubKeyOperator.Get());
     } else if (tx.nType == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
         const auto opt_proTx = GetTxPayload<CProUpRevTx>(tx);
         if (!opt_proTx) {
@@ -1116,7 +1159,7 @@ void CTxMemPool::removeProTxConflicts(const CTransaction &tx)
             return;
         }
 
-        removeProTxKeyChangedConflicts(tx, opt_proTx->proTxHash, ::SerializeHash(CBLSPublicKey()));
+        removeProTxKeyChangedConflicts(tx, opt_proTx->proTxHash, ::SerializeHash(CBLSPublicKey()), CBLSPublicKey());
     }
 }
 
