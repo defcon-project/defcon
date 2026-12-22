@@ -498,6 +498,10 @@ class BlockchainTest(BitcoinTestFramework):
 
         block = node.getblock(blockhash, 2)
         assert 'fee' not in block['tx'][1]
+        # nor has verbosity 3 a prevout: without undo data it is verbosity 2
+        block3 = node.getblock(blockhash, 3)
+        assert_equal(block3, block)
+        assert all('prevout' not in vin for vin in block3['tx'][1]['vin'])
 
         # Restore chain state
         move_block_file('rev_wrong', 'rev00000.dat')

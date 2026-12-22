@@ -401,6 +401,7 @@ BASE_SCRIPTS = [
     'p2p_connect_to_devnet.py',
     'feature_sporks.py',
     'rpc_getblockstats.py',
+    'rpc_getblock_prevout.py',
     'feature_bind_port_externalip.py',
     'wallet_bls_encryption.py --descriptors',
     'wallet_encryption.py --legacy-wallet',
