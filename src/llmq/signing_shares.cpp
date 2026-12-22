@@ -418,6 +418,11 @@ bool CSigSharesManager::ProcessMessageSigSesAnn(const CNode& pfrom, const CSigSe
 
     LogPrint(BCLog::LLMQ_SIGS, "CSigSharesManager::%s -- ann={%s}, node=%d\n", __func__, ann.ToString(), pfrom.GetId());
 
+    if (!IsQuorumActive(llmqType, qman, ann.getQuorumHash())) {
+        // Checked before the lookup: a peer must not make us load an old quorum or open a session for one
+        return true; // let's still try other announcements from the same message
+    }
+
     auto quorum = qman.GetQuorum(llmqType, ann.getQuorumHash());
     if (!quorum) {
         // TODO should we ban here?
@@ -579,12 +584,16 @@ void CSigSharesManager::ProcessMessageSigShare(NodeId fromId, PeerManager& peerm
 {
     assert(m_mn_activeman);
 
+    if (!IsQuorumActive(sigShare.getLlmqType(), qman, sigShare.getQuorumHash())) {
+        // quorum is too old; checked before the lookup, so that a peer can't make us load it
+        return;
+    }
     auto quorum = qman.GetQuorum(sigShare.getLlmqType(), sigShare.getQuorumHash());
     if (!quorum) {
         return;
     }
     if (!IsQuorumActive(sigShare.getLlmqType(), qman, quorum->qc->quorumHash)) {
-        // quorum is too old
+        // it became too old meanwhile
         return;
     }
     if (!quorum->IsMember(m_mn_activeman->GetProTxHash())) {

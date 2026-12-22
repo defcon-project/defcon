@@ -10,7 +10,7 @@ Checks LLMQs signing sessions
 
 '''
 
-from test_framework.messages import CSigShare, msg_qsigshare, uint256_to_string
+from test_framework.messages import CSigShare, msg_generic, msg_ping, msg_qsigshare, ser_compact_size, ser_uint256, uint256_to_string
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import DashTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, force_finish_mnsync
@@ -25,6 +25,24 @@ class LLMQSigningTest(DashTestFramework):
     def add_options(self, parser):
         parser.add_argument("--spork21", dest="spork21", default=False, action="store_true",
                             help="Test with spork21 enabled")
+
+    def session_opened(self, node, quorum_hash):
+        """Announce a signing session, then send an inventory of a wrong size for it: the peer is dropped for the
+        inventory only if the node has the session, an inventory for an unknown session is ignored."""
+        session_id = b"\x01"
+        ann = session_id + bytes([q_type]) + ser_uint256(int(quorum_hash, 16)) + ser_uint256(1) + ser_uint256(2)
+        # One bit more than the quorum has members, none of them set (an empty list of offsets)
+        inv = session_id + ser_compact_size(self.llmq_size + 1) + b"\x01" + b"\x00"
+        peer = node.add_p2p_connection(P2PInterface())
+        peer.send_message(msg_generic(b"qsigsesann", ser_compact_size(1) + ann))
+        peer.send_message(msg_generic(b"qsigsinv", ser_compact_size(1) + inv))
+        # Not the nonce of a sync_with_ping: connecting has already got a pong
+        nonce = 0xf149
+        peer.send_message(msg_ping(nonce=nonce))
+        self.wait_until(lambda: not peer.is_connected or peer.last_message["pong"].nonce == nonce)
+        dropped = not peer.is_connected
+        node.disconnect_p2ps()
+        return dropped
 
     def run_test(self):
 
@@ -156,6 +174,13 @@ class LLMQSigningTest(DashTestFramework):
         self.mine_quorum()
         self.mine_quorum()
         assert_sigs_nochange(True, False, True, 3)
+
+        self.log.info("A session announced for an inactive quorum is not opened, one for an active quorum is")
+        # The first quorum is older than the ones whose signing messages are still accepted (keepOldConnections = 3)
+        accepted_quorums = node.quorum("list", 3)["llmq_test"]
+        assert quorumHash not in accepted_quorums
+        assert_equal(self.session_opened(node, quorumHash), False)
+        assert_equal(self.session_opened(node, accepted_quorums[0]), True)
 
         # fast forward until 0.5 days before cleanup is expected, recovered sig should still be valid
         self.bump_mocktime(recsig_time + int(60 * 60 * 24 * 6.5) - self.mocktime, update_schedulers=False)
