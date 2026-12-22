@@ -2255,6 +2255,64 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_maker_spares_old_denominations, CTra
     }));
 }
 
+// The same maker leaves a group out also when its old denomination comes after the 400 coins a group is cut at. Such a
+// denomination marks its group and is not tallied; a locked one does not count.
+BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_maker_sees_a_denomination_past_the_cut, CTransactionBuilderTestSetup)
+{
+    struct RestoreEnabled {
+        const bool before{CCoinJoinClientOptions::IsEnabled()};
+        ~RestoreEnabled() { CCoinJoinClientOptions::SetEnabled(before); }
+    } restore_enabled;
+    CCoinJoinClientOptions::SetEnabled(true);
+    constexpr int CUT{400};
+    const CAmount small{CoinJoin::DenominationToAmount(1 << 4)}; // 0.00100001, an old denomination
+    const CAmount tiny{COIN / 2000};                             // 0.0005: a transaction pays its smaller outputs first
+    const CKey f{NewWalletKey()}, h{NewWalletKey()};
+    const CScript f_script{GetScriptForDestination(PKHash(f.GetPubKey()))}, h_script{GetScriptForDestination(PKHash(h.GetPubKey()))};
+    std::vector<std::pair<CScript, CAmount>> outputs(CUT, {f_script, tiny});
+    outputs.emplace_back(f_script, small);
+    outputs.emplace_back(h_script, COIN); // ranks after F's 0.2
+    const CTransactionRef pay{PayOutputs(outputs, true)};
+    const COutPoint denomination{OutputOf(pay, f_script, small)}, ordinary_h{OutputOf(pay, h_script, COIN)};
+    std::set<COutPoint> all{ordinary_h}, ordinary_f;
+    for (uint32_t i = 0; i < pay->vout.size(); ++i) {
+        if (pay->vout[i].scriptPubKey != f_script) continue;
+        all.emplace(pay->GetHash(), i);
+        if (pay->vout[i].nValue == tiny) ordinary_f.emplace(pay->GetHash(), i);
+    }
+    BOOST_REQUIRE_EQUAL(ordinary_f.size(), size_t{CUT});
+    const auto group = [&](const CKey& key) {
+        for (const auto& item : wallet->SelectCoinsGroupedByAddresses(/*fSkipDenominated=*/false, /*fAnonymizable=*/false,
+                                                                      /*fSkipUnconfirmed=*/true, CUT)) {
+            if (item.txdest == CTxDestination{PKHash(key.GetPubKey())}) return item;
+        }
+        return CompactTallyItem{};
+    };
+
+    LockAllBut(all);
+    CompactTallyItem group_f{group(f)};
+    BOOST_CHECK_EQUAL(group_f.vecInputCoins.size(), size_t{CUT});
+    BOOST_CHECK_EQUAL(group_f.nAmount, CUT * tiny); // the denomination is the 401st coin
+    BOOST_CHECK(group_f.fHasDenominated);
+    BOOST_CHECK(!group(h).fHasDenominated);
+
+    all.erase(denomination);
+    LockAllBut(all);
+    BOOST_CHECK_EQUAL(group(f).nAmount, CUT * tiny);
+    BOOST_CHECK(!group(f).fHasDenominated);
+    all.insert(denomination);
+    LockAllBut(all);
+
+    BOOST_REQUIRE(m_node.cj_ctx->walletman->DoForClient(wallet->GetName(), [&](CCoinJoinClientManager& clientman) {
+        CCoinJoinClientSession session(wallet, *m_node.cj_ctx->walletman, clientman, *m_node.dmnman, *m_node.mn_metaman,
+                                       *m_node.mn_sync, *m_node.llmq_ctx->isman, m_node.cj_ctx->queueman,
+                                       /*is_masternode=*/false);
+        BOOST_CHECK(MakeCollateralAmountsOrdinaryForTest(session));
+        BOOST_CHECK_MESSAGE(Spent(ordinary_h), "the maker spends the group without a denomination");
+        for (const auto& coin : ordinary_f) BOOST_REQUIRE_MESSAGE(!Spent(coin), "the maker leaves the other group out");
+    }));
+}
+
 // CJ4-B2b3: the automatic attempt, with the DFCN-scale gate given below its height read. Open (from U) and with work, it is
 // the DFCN-scale attempt where the old path stops ("Nothing to do", "Not enough funds to mix"); that attempt is v23.0.0's
 // from its collateral step on, with the maker of ordinary funds in groups without an old denomination, and its queue walk

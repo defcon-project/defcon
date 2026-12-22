@@ -3953,11 +3953,19 @@ std::vector<CompactTallyItem> CWallet::SelectCoinsGroupedByAddresses(bool fSkipD
             const int64_t nRankCoins{itRankCoins == mapRankCoins.end() ? nSpendCoins : itRankCoins->second};
             const auto room = [&](int64_t coins) { return nMaxOupointsPerAddress == -1 || coins == 0 || coins < nMaxOupointsPerAddress; };
             const bool fRank{room(nRankCoins)};
-            if (!fRank && !room(nSpendCoins)) continue;
+            const bool fDenominated{CoinJoin::IsDenominatedAmount(wtx.tx->vout[i].nValue)};
+            const bool fPastCut{!fRank && !room(nSpendCoins)};
+            // Past the cut only an old denomination is still looked at: it marks its group, and is not tallied.
+            if (fPastCut && !fDenominated) continue;
 
             if(IsSpent(outpoint.hash, i) || IsLockedCoin(outpoint.hash, i)) continue;
 
-            if(fSkipDenominated && CoinJoin::IsDenominatedAmount(wtx.tx->vout[i].nValue)) continue;
+            if (fPastCut) {
+                itTallyItem->second.fHasDenominated = true;
+                continue;
+            }
+
+            if (fSkipDenominated && fDenominated) continue;
 
             if(fAnonymizable) {
                 // ignore collaterals
@@ -3981,6 +3989,7 @@ std::vector<CompactTallyItem> CWallet::SelectCoinsGroupedByAddresses(bool fSkipD
                 itTallyItem = mapTally.emplace(txdest, CompactTallyItem()).first;
                 itTallyItem->second.txdest = txdest;
             }
+            if (fDenominated) itTallyItem->second.fHasDenominated = true;
             if (fRank) {
                 itTallyItem->second.nRankAmount += wtx.tx->vout[i].nValue;
                 if (fCandidate || itRankCoins != mapRankCoins.end()) mapRankCoins[txdest] = nRankCoins + 1;

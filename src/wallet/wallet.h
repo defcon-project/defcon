@@ -165,6 +165,8 @@ struct CompactTallyItem
      *  client orders the groups by; equal to nAmount for a group without one. */
     CAmount nRankAmount{0};
     std::vector<CInputCoin> vecInputCoins;
+    /** Whether the address holds an old denomination the group could take, also one past the cut of coins per address. */
+    bool fHasDenominated{false};
     CompactTallyItem() = default;
 };
 
