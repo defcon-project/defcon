@@ -5,6 +5,7 @@
 #include <coinjoin/server.h>
 
 #include <chainparams.h>
+#include <coins.h>
 #include <consensus/validation.h>
 #include <core_io.h>
 #include <evo/deterministicmns.h>
@@ -14,6 +15,7 @@
 #include <net.h>
 #include <netmessagemaker.h>
 #include <net_processing.h>
+#include <policy/policy.h>
 #include <script/interpreter.h>
 #include <shutdown.h>
 #include <streams.h>
@@ -25,6 +27,9 @@
 #include <version.h>
 
 #include <univalue.h>
+
+#include <algorithm>
+#include <iterator>
 
 namespace {
 /** CJ4: a masternode opens a session for a DFCN-scale bit (5-7) only from the v23.1 height H, by the
@@ -271,7 +276,7 @@ void CCoinJoinServer::ProcessDSSIGNFINALTX(CNode& peer, CDataStream& vRecv)
 
     for (const auto& txin : vecTxIn) {
         nTxInIndex++;
-        if (!AddScriptSig(txin)) {
+        if (!AddScriptSig(txin, peer.addr)) {
             LogPrint(BCLog::COINJOIN, "DSSIGNFINALTX -- AddScriptSig() failed at %d/%d, session: %d\n", nTxInIndex, nTxInsCount, nSessionID);
             LOCK(cs_coinjoin);
             RelayStatus(STATUS_REJECTED);
@@ -565,51 +570,6 @@ void CCoinJoinServer::CheckForCompleteQueue()
     }
 }
 
-// Check to make sure a given input matches an input in the pool and its scriptSig is valid
-bool CCoinJoinServer::IsInputScriptSigValid(const CTxIn& txin) const
-{
-    AssertLockHeld(cs_coinjoin);
-    CMutableTransaction txNew;
-    txNew.vin.clear();
-    txNew.vout.clear();
-
-    int nTxInIndex = -1;
-    CScript sigPubKey = CScript();
-
-    {
-        int i = 0;
-        for (const auto &entry: vecEntries) {
-            for (const auto &txout: entry.vecTxOut) {
-                txNew.vout.push_back(txout);
-            }
-            for (const auto &txdsin: entry.vecTxDSIn) {
-                txNew.vin.push_back(txdsin);
-
-                if (txdsin.prevout == txin.prevout) {
-                    nTxInIndex = i;
-                    sigPubKey = txdsin.prevPubKey;
-                }
-                i++;
-            }
-        }
-    }
-    if (nTxInIndex >= 0) { //might have to do this one input at a time?
-        txNew.vin[nTxInIndex].scriptSig = txin.scriptSig;
-        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::IsInputScriptSigValid -- verifying scriptSig %s\n", ScriptToAsmStr(txin.scriptSig).substr(0, 24));
-        // TODO we're using amount=0 here but we should use the correct amount. This works because Dash ignores the amount while signing/verifying (only used in Bitcoin/Segwit)
-        if (!VerifyScript(txNew.vin[nTxInIndex].scriptSig, sigPubKey, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_STRICTENC, MutableTransactionSignatureChecker(&txNew, nTxInIndex, 0, MissingDataBehavior::ASSERT_FAIL))) {
-            LogPrint(BCLog::COINJOIN, "CCoinJoinServer::IsInputScriptSigValid -- VerifyScript() failed on input %d\n", nTxInIndex);
-            return false;
-        }
-    } else {
-        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::IsInputScriptSigValid -- Failed to find matching input in pool, %s\n", txin.ToString());
-        return false;
-    }
-
-    LogPrint(BCLog::COINJOIN, "CCoinJoinServer::IsInputScriptSigValid -- Successfully validated input and scriptSig\n");
-    return true;
-}
-
 //
 // Add a client's transaction inputs/outputs to the pool
 //
@@ -682,7 +642,24 @@ bool CCoinJoinServer::AddEntry(const CCoinJoinEntry& entry, PoolMessage& nMessag
         return false;
     }
 
-    WITH_LOCK(cs_coinjoin, vecEntries.push_back(entry));
+    // The scripts of the coins the entry spends are not in the message: they are kept from here on for the check of its
+    // signatures, whatever happens to the coins meanwhile.
+    CCoinJoinEntry admitted{entry};
+    {
+        LOCK(cs_main);
+        const CCoinsViewMemPool view{&m_chainman.ActiveChainstate().CoinsTip(), mempool};
+        for (auto& txdsin : admitted.vecTxDSIn) {
+            Coin coin;
+            if (!view.GetCoin(txdsin.prevout, coin) || coin.IsSpent()) {
+                LogPrint(BCLog::COINJOIN, "CCoinJoinServer::%s -- ERROR: missing input! txin=%s\n", __func__, txdsin.ToString());
+                nMessageIDRet = ERR_MISSING_TX;
+                return false;
+            }
+            txdsin.prevPubKey = coin.out.scriptPubKey;
+        }
+    }
+
+    WITH_LOCK(cs_coinjoin, vecEntries.push_back(std::move(admitted)));
 
     LogPrint(BCLog::COINJOIN, "CCoinJoinServer::%s -- adding entry %d of %d required\n", __func__, GetEntriesCount(), CoinJoin::GetMaxPoolParticipants());
     nMessageIDRet = MSG_ENTRIES_ADDED;
@@ -690,42 +667,47 @@ bool CCoinJoinServer::AddEntry(const CCoinJoinEntry& entry, PoolMessage& nMessag
     return true;
 }
 
-bool CCoinJoinServer::AddScriptSig(const CTxIn& txinNew)
+bool CCoinJoinServer::AddScriptSig(const CTxIn& txinNew, const CService& sender)
 {
     AssertLockNotHeld(cs_coinjoin);
     LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- scriptSig=%s\n", ScriptToAsmStr(txinNew.scriptSig).substr(0, 24));
 
     LOCK(cs_coinjoin);
-    for (const auto& entry : vecEntries) {
-        if (ranges::any_of(entry.vecTxDSIn,
-                        [&txinNew](const auto& txdsin){ return txdsin.scriptSig == txinNew.scriptSig; })){
-            LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- already exists\n");
-            return false;
-        }
-    }
+    if (nState != POOL_STATE_SIGNING) return false;
 
-    if (!IsInputScriptSigValid(txinNew)) {
+    // the input of one of the sender's own entries, and the same one in the final transaction
+    const auto matches = [&txinNew](const CTxIn& input) {
+        return input.prevout == txinNew.prevout && input.nSequence == txinNew.nSequence;
+    };
+    const auto entry = std::find_if(vecEntries.begin(), vecEntries.end(), [&](const auto& candidate) {
+        return candidate.addr == sender && ranges::any_of(candidate.vecTxDSIn, matches);
+    });
+    const auto final_input = std::find_if(finalMutableTransaction.vin.begin(), finalMutableTransaction.vin.end(), matches);
+    if (entry == vecEntries.end() || final_input == finalMutableTransaction.vin.end()) {
+        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- not an input of the sender, %s\n", txinNew.ToString());
+        return false;
+    }
+    const auto entry_input = ranges::find_if(entry->vecTxDSIn, matches);
+    if (entry_input->fHasSig && entry_input->scriptSig == txinNew.scriptSig) return true; // sent again
+
+    // The signature has to be good for the transaction the participants agreed on, and pass the policy checks this
+    // transaction meets in the mempool. (The amount is not part of what is signed.)
+    const auto index = static_cast<unsigned int>(std::distance(finalMutableTransaction.vin.begin(), final_input));
+    if (entry_input->prevPubKey.empty() ||
+        !VerifyScript(txinNew.scriptSig, entry_input->prevPubKey, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_SIGPUSHONLY,
+                      MutableTransactionSignatureChecker(&finalMutableTransaction, index, 0, MissingDataBehavior::ASSERT_FAIL))) {
         LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- Invalid scriptSig\n");
         return false;
     }
 
-    LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- scriptSig=%s new\n", ScriptToAsmStr(txinNew.scriptSig).substr(0, 24));
-
-    for (auto& txin : finalMutableTransaction.vin) {
-        if (txin.prevout == txinNew.prevout && txin.nSequence == txinNew.nSequence) {
-            txin.scriptSig = txinNew.scriptSig;
-            LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- adding to finalMutableTransaction, scriptSig=%s\n", ScriptToAsmStr(txinNew.scriptSig).substr(0, 24));
-        }
+    if (entry_input->fHasSig) return true; // another good signature: the first one stays
+    if (!entry->AddScriptSig(txinNew)) {
+        LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- Couldn't set sig!\n");
+        return false;
     }
-    for (auto& entry : vecEntries) {
-        if (entry.AddScriptSig(txinNew)) {
-            LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- adding to entries, scriptSig=%s\n", ScriptToAsmStr(txinNew.scriptSig).substr(0, 24));
-            return true;
-        }
-    }
-
-    LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- Couldn't set sig!\n");
-    return false;
+    final_input->scriptSig = txinNew.scriptSig;
+    LogPrint(BCLog::COINJOIN, "CCoinJoinServer::AddScriptSig -- added, scriptSig=%s\n", ScriptToAsmStr(txinNew.scriptSig).substr(0, 24));
+    return true;
 }
 
 // Check to make sure everything is signed

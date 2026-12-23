@@ -11,18 +11,22 @@
 #include <coinjoin/common.h>
 #include <coinjoin/server.h>
 #include <evo/chainhelper.h>
+#include <key.h>
 #include <llmq/context.h>
 #include <llmq/instantsend.h>
 #include <masternode/sync.h>
 #include <net.h>
 #include <netfulfilledman.h>
 #include <node/connection_types.h>
+#include <policy/policy.h>
 #include <protocol.h>
+#include <script/interpreter.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/standard.h>
 #include <streams.h>
+#include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <txmempool.h>
 #include <uint256.h>
@@ -35,6 +39,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -189,6 +194,16 @@ class TestableCoinJoinServer : public CCoinJoinServer
 public:
     using CCoinJoinServer::CCoinJoinServer;
 
+    void EnterAcceptingEntriesState(int denom) { nSessionID = 1; nSessionDenom = denom; nState = POOL_STATE_ACCEPTING_ENTRIES; }
+    void SeedSessionCollateral(const CMutableTransaction& tx) { vecSessionCollaterals.push_back(MakeTransactionRef(tx)); }
+    bool Admit(const CCoinJoinEntry& entry, PoolMessage& message) { return AddEntry(entry, message); }
+    void MakeFinalTransaction() { CreateFinalTransaction(); }
+    CMutableTransaction FinalTransaction() const EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin)
+    {
+        LOCK(cs_coinjoin);
+        return finalMutableTransaction;
+    }
+
     void EnterSigningState() { nState = POOL_STATE_SIGNING; }
 
     void SeedParticipant(const CService& addr) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin)
@@ -216,6 +231,159 @@ static std::unique_ptr<CNode> MakePeer(NodeId id, uint32_t ipv4)
     peer->nVersion = PROTOCOL_VERSION;
     peer->SetCommonVersion(PROTOCOL_VERSION);
     return peer;
+}
+
+// Entries come in over the wire, without the scripts of the coins they spend, and with inputs and outputs in another order
+// than the final transaction's (after dash#7815). A signature counts only from the participant whose input it is, and only
+// when it is good for the final transaction and passes the policy of the mempool; a refused one
+// changes neither the server's transaction nor its state.
+BOOST_AUTO_TEST_CASE(server_signfinaltx_completes_with_legacy_and_full_signatures)
+{
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+    ConnmanTestMsg connman{0x1337, 0x1337, *Assert(m_node.addrman), *Assert(m_node.netgroupman)};
+    CActiveMasternodeManager mn_activeman(MakeSecretKey(), connman, m_node.dmnman);
+    TestableCoinJoinServer server(*Assert(m_node.chainman), connman,
+                                  *Assert(m_node.dmnman), *Assert(m_node.cj_ctx->dstxman), *Assert(m_node.mn_metaman),
+                                  *Assert(m_node.mempool), &mn_activeman, *Assert(m_node.mn_sync),
+                                  *Assert(m_node.llmq_ctx->isman), m_node.peerman);
+    struct PeerCleanup {
+        ConnmanTestMsg& connman;
+        ~PeerCleanup() { connman.ClearTestNodes(); }
+    } cleanup{connman};
+    FillableSigningProvider provider;
+    const CAmount amount{CoinJoin::GetSmallestDenomination()};
+    const int participants{std::max(3, CoinJoin::GetMinPoolParticipants())};
+    std::vector<CNode*> peers;
+    std::vector<CScript> previous_scripts;
+    std::vector<CCoinJoinEntry> entries;
+
+    for (int i{0}; i < participants; ++i) {
+        auto peer = MakePeer(i + 100, 0x0a000010 + i);
+        peer->fSuccessfullyConnected = true;
+        peers.push_back(peer.get());
+        connman.AddTestNode(*peer.release());
+        CKey key;
+        key.MakeNewKey(true);
+        BOOST_REQUIRE(provider.AddKey(key));
+        const CScript previous_script{GetScriptForDestination(PKHash(key.GetPubKey()))};
+        previous_scripts.push_back(previous_script);
+        const COutPoint input{uint256::ONE, static_cast<uint32_t>(100 + participants - i)};
+        const COutPoint collateral_input{uint256::TWO, static_cast<uint32_t>(100 + i)};
+        {
+            LOCK(cs_main);
+            auto& coins{m_node.chainman->ActiveChainstate().CoinsTip()};
+            coins.AddCoin(input, Coin{CTxOut{amount, previous_script}, 0, false, false}, false);
+            coins.AddCoin(collateral_input, Coin{CTxOut{COIN / 10, previous_script}, 0, false, false}, false);
+        }
+        CMutableTransaction collateral;
+        collateral.vin.emplace_back(collateral_input);
+        collateral.vout.emplace_back(COIN / 10 - CoinJoin::GetCollateralAmount(), P2PKHScript(100 + i));
+        BOOST_REQUIRE(SignSignature(provider, previous_script, collateral, 0, COIN / 10, SIGHASH_ALL));
+        server.SeedSessionCollateral(collateral);
+        // Descending output order requires verification against the canonical BIP69 transaction.
+        CCoinJoinEntry original{{CTxDSIn{CTxIn{input}, previous_script, 0}},
+                               {CTxOut{amount, P2PKHScript(participants - i)}}, CTransaction{collateral}};
+        CDataStream wire{SER_NETWORK, PROTOCOL_VERSION};
+        wire << original;
+        CCoinJoinEntry entry;
+        wire >> entry;
+        BOOST_REQUIRE(entry.vecTxDSIn[0].prevPubKey.empty());
+        entry.addr = peers[i == participants - 1 ? 0 : i]->addr;
+        entries.push_back(std::move(entry));
+    }
+    server.EnterAcceptingEntriesState(CoinJoin::AmountToDenomination(amount));
+    for (const auto& entry : entries) {
+        PoolMessage message{MSG_NOERR};
+        BOOST_REQUIRE(server.Admit(entry, message));
+    }
+    server.MakeFinalTransaction();
+    BOOST_REQUIRE_EQUAL(server.GetState(), int{POOL_STATE_SIGNING});
+    CMutableTransaction final{server.FinalTransaction()};
+    BOOST_REQUIRE(final.vout.front().scriptPubKey == P2PKHScript(1));
+
+    const auto input_index = [&final](const COutPoint& prevout) {
+        return std::distance(final.vin.begin(), std::find_if(final.vin.begin(), final.vin.end(), [&](const CTxIn& in) { return in.prevout == prevout; }));
+    };
+    std::vector<CTxIn> signed_inputs;
+    for (int i{0}; i < participants; ++i) {
+        const auto index{input_index(entries[i].vecTxDSIn[0].prevout)};
+        BOOST_REQUIRE(SignSignature(provider, previous_scripts[i], final, index, amount,
+                                    SIGHASH_ALL | (i == 0 ? SIGHASH_ANYONECANPAY : 0)));
+        signed_inputs.push_back(final.vin[index]);
+    }
+    const auto rejected = [](CNode& peer) {
+        LOCK(peer.cs_vSend);
+        for (const auto& msg : peer.vSendMsg) {
+            if (msg.m_type != NetMsgType::DSSTATUSUPDATE) continue;
+            CDataStream wire{msg.data, SER_NETWORK, PROTOCOL_VERSION};
+            CCoinJoinStatusUpdate status;
+            wire >> status;
+            if (status.nStatusUpdate == STATUS_REJECTED) return true;
+        }
+        return false;
+    };
+    const auto submit = [&server, &peers, participants](int participant, const CTxIn& input) {
+        for (auto* peer : peers) {
+            LOCK(peer->cs_vSend);
+            peer->vSendMsg.clear();
+            peer->m_send_memusage = 0;
+        }
+        CDataStream wire{SER_NETWORK, PROTOCOL_VERSION};
+        wire << std::vector<CTxIn>{input};
+        server.ProcessMessage(*peers[participant == participants - 1 ? 0 : participant], NetMsgType::DSSIGNFINALTX, wire);
+    };
+    const auto check_rejected = [&](int participant, const CTxIn& input) {
+        const auto before{server.FinalTransaction()};
+        submit(participant, input);
+        BOOST_CHECK(rejected(*peers[participant == participants - 1 ? 0 : participant]));
+        BOOST_CHECK(server.FinalTransaction().GetHash() == before.GetHash());
+        BOOST_CHECK_EQUAL(server.GetState(), int{POOL_STATE_SIGNING});
+    };
+
+    // A participant cannot sign an input of another one.
+    check_rejected(1, signed_inputs[0]);
+    CMutableTransaction modified_proposal{final};
+    modified_proposal.vout.front().scriptPubKey = P2PKHScript(0xff);
+    const auto first_index{input_index(signed_inputs[0].prevout)};
+    constexpr int legacy_mode{SIGHASH_ALL | SIGHASH_ANYONECANPAY};
+    BOOST_REQUIRE(SignSignature(provider, previous_scripts[0], modified_proposal, first_index, amount, legacy_mode));
+    BOOST_REQUIRE(VerifyScript(modified_proposal.vin[first_index].scriptSig, previous_scripts[0],
+                               STANDARD_SCRIPT_VERIFY_FLAGS,
+                               MutableTransactionSignatureChecker(&modified_proposal, first_index, amount,
+                                                                  MissingDataBehavior::ASSERT_FAIL)));
+    check_rejected(0, modified_proposal.vin[first_index]);
+    // A signature with a value too many on the stack passes consensus rules only: it would keep the final transaction out of the mempool.
+    CTxIn padded{signed_inputs[0]};
+    padded.scriptSig.insert(padded.scriptSig.begin(), OP_1);
+    BOOST_REQUIRE(VerifyScript(padded.scriptSig, previous_scripts[0], SCRIPT_VERIFY_P2SH,
+                               MutableTransactionSignatureChecker(&final, first_index, amount,
+                                                                  MissingDataBehavior::ASSERT_FAIL)));
+    check_rejected(0, padded);
+
+    submit(0, signed_inputs[0]);
+    BOOST_CHECK(!rejected(*peers[0]));
+    // Multiple entries on this connection can receive the same final proposal again.
+    submit(0, signed_inputs[0]);
+    BOOST_CHECK(!rejected(*peers[0]));
+    CTxIn invalid_retry{signed_inputs[0]};
+    invalid_retry.scriptSig.clear();
+    check_rejected(0, invalid_retry);
+    // Another good signature of the same input is no fault, and the first one stays.
+    CMutableTransaction signed_again{final};
+    BOOST_REQUIRE(SignSignature(provider, previous_scripts[0], signed_again, first_index, amount, SIGHASH_ALL));
+    BOOST_REQUIRE(signed_again.vin[first_index].scriptSig != signed_inputs[0].scriptSig);
+    submit(0, signed_again.vin[first_index]);
+    BOOST_CHECK(!rejected(*peers[0]));
+    const bool first_one_stays{server.FinalTransaction().vin[first_index].scriptSig == signed_inputs[0].scriptSig};
+    BOOST_CHECK(first_one_stays);
+    for (int i{1}; i < participants; ++i) {
+        submit(i, signed_inputs[i]);
+        BOOST_CHECK(!rejected(*peers[i == participants - 1 ? 0 : i]));
+    }
+    BOOST_CHECK(m_node.mempool->exists(final.GetHash()));
+    BOOST_CHECK_EQUAL(server.GetState(), int{POOL_STATE_IDLE});
 }
 
 BOOST_AUTO_TEST_CASE(server_signfinaltx_nonparticipant_cannot_abort_session)
