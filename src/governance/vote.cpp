@@ -239,7 +239,7 @@ bool CGovernanceVote::CheckSignature(const CBLSPublicKey& pubKey) const
     sig.SetBytes(vchSig, false);
     const bool valid{sig.VerifyInsecure(pubKey, sigHash, false)};
     if (!valid) {
-        LogPrintf("CGovernanceVote::CheckSignature -- VerifyInsecure() failed\n");
+        LogPrint(BCLog::GOBJECT, "CGovernanceVote::CheckSignature -- VerifyInsecure() failed\n");
     }
 
     m_sig_memo.Store(fingerprint, valid);
@@ -301,36 +301,5 @@ bool operator==(const CGovernanceVote& vote1, const CGovernanceVote& vote2)
                     (vote1.nVoteOutcome == vote2.nVoteOutcome) &&
                     (vote1.nVoteSignal == vote2.nVoteSignal) &&
                     (vote1.nTime == vote2.nTime));
-    return fResult;
-}
-
-bool operator<(const CGovernanceVote& vote1, const CGovernanceVote& vote2)
-{
-    bool fResult = (vote1.masternodeOutpoint < vote2.masternodeOutpoint);
-    if (!fResult) {
-        return false;
-    }
-    fResult = (vote1.masternodeOutpoint == vote2.masternodeOutpoint);
-
-    fResult = fResult && (vote1.nParentHash < vote2.nParentHash);
-    if (!fResult) {
-        return false;
-    }
-    fResult = (vote1.nParentHash == vote2.nParentHash);
-
-    fResult = fResult && (vote1.nVoteOutcome < vote2.nVoteOutcome);
-    if (!fResult) {
-        return false;
-    }
-    fResult = (vote1.nVoteOutcome == vote2.nVoteOutcome);
-
-    fResult = fResult && (vote1.nVoteSignal == vote2.nVoteSignal);
-    if (!fResult) {
-        return false;
-    }
-    fResult = (vote1.nVoteSignal == vote2.nVoteSignal);
-
-    fResult = fResult && (vote1.nTime < vote2.nTime);
-
     return fResult;
 }

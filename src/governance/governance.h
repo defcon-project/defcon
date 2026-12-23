@@ -238,6 +238,14 @@ private:
 std::vector<COutPoint> GetMasternodesWithChangedVoteKeys(const CDeterministicMNList& old_list,
                                                          const CDeterministicMNList& new_list);
 
+/**
+ * Adds a vote whose object has not arrived yet, if there is none like it (of the same masternode, for the same object,
+ * signal and outcome, signed by the same key). Of two such votes the newer one is kept; but one that has expired, or is
+ * not valid with the masternode's current key any more, does not hold back another. Returns whether the vote was added.
+ */
+bool InsertOrphanVote(CacheMultiMap<uint256, vote_time_pair_t>& cache, const CDeterministicMNList& tip_mn_list,
+                      const vote_time_pair_t& orphan_vote);
+
 //
 // Governance Manager : Contains all proposals for the budget
 //

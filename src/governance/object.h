@@ -49,10 +49,9 @@ enum class SeenObjectStatus {
 
 using vote_time_pair_t = std::pair<CGovernanceVote, int64_t>;
 
-inline bool operator<(const vote_time_pair_t& p1, const vote_time_pair_t& p2)
-{
-    return (p1.first < p2.first);
-}
+//! The order of the votes that wait for the same object: by masternode, signal, outcome and the key that signed, but not
+//! by time. The cache keeps one vote for each of them, see InsertOrphanVote.
+bool operator<(const vote_time_pair_t& p1, const vote_time_pair_t& p2);
 
 struct vote_instance_t {
     vote_outcome_enum_t eOutcome;
