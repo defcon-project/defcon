@@ -563,8 +563,14 @@ jobs:
       # seed right and failed only at the extended key, which its vectors give
       # in BIP32's xprv encoding; it now compares the key data under this
       # chain's prefix. evo_utils_tests passed as it was.
-      #   still to triage:                       bip324_tests,
-      #                                          governance_validators_tests
+      #
+      # The last two to triage came off on 2026-12-23, both for test data of
+      # another chain. The network's magic is part of BIP324's key derivation,
+      # and bip324_tests held the values of Dash's; they were computed again
+      # for this chain's with the functional tests' own implementation, which
+      # gives Dash's values for Dash's magic. governance_validators_tests paid
+      # its proposals to Dash addresses, so every valid one was refused; they
+      # now pay to this chain's.
       #
       # The suites run one process each, as many at a time as the runner has
       # CPUs (ci/dash/unit_suites.py). In one process, one after another, they
@@ -586,7 +592,7 @@ jobs:
           cd "build-ci/DeFCoN-${{ matrix.build_target }}"
           make -j"$(nproc)" -C src test/test_defcon
           python3 "$GITHUB_WORKSPACE/ci/dash/unit_suites.py" run --binary ./src/test/test_defcon --jobs "$(nproc)" \
-            --exclude='bip324_tests:blockencodings_tests:descriptor_tests:dynamic_activation_thresholds_tests:governance_validators_tests:key_io_tests:miner_tests/CreateNewBlock_validity' \
+            --exclude='blockencodings_tests:descriptor_tests:dynamic_activation_thresholds_tests:key_io_tests:miner_tests/CreateNewBlock_validity' \
             --split=dsl_service_pose_tests \
             -- --catch_system_errors=no -l test_suite
         shell: bash
