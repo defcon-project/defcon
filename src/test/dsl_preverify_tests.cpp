@@ -18,6 +18,7 @@
 #include <evo/pose_service_preverify.h>
 #include <evo/pose_service_sentinels.h>
 #include <evo/pose_service_sigcache.h>
+#include <evo/pose_service_spread.h>
 #include <key.h>
 #include <masternode/meta.h>
 #include <masternode/node.h>
@@ -27,6 +28,7 @@
 #include <netfulfilledman.h>
 #include <primitives/transaction.h>
 #include <protocol.h>
+#include <scheduler.h>
 #include <script/script.h>
 #include <streams.h>
 #include <test/util/logging.h>
@@ -1677,6 +1679,39 @@ struct PreverifyManySetup : PreverifySetup {
 struct PreverifyActiveSetup : PreverifySetup {
     PreverifyActiveSetup() : PreverifySetup{2, /*blocksonly=*/false, MN_COUNT, /*active=*/true} {}
 };
+//! The same with the first relay of its own reports spread over a time (-dslemitspread).
+struct SpreadSetup : PreverifyActiveSetup {
+    struct Spread {
+        ~Spread() { dsl::SetEmitSpread(0s); }
+    } spread;
+    //! What the listener was sent of this node's own reports on `at`'s list, by target.
+    std::map<uint256, int> SentOwn(const CBlockIndex* at) const
+    {
+        std::map<uint256, int> out;
+        for (const auto& bytes : Relayed()) {
+            CDataStream stream{bytes, SER_NETWORK, PROTOCOL_VERSION};
+            dsl::CPoSeServiceReport report;
+            stream >> report;
+            if (report.sentinelProTxHash == protx.at(0) && report.VerifySig(KeyOf(protx.at(0)).GetPublicKey(), at->GetBlockHash())) {
+                ++out[report.targetProTxHash];
+            }
+        }
+        return out;
+    }
+    //! Every target of this node, once.
+    std::map<uint256, int> EachOwnOnce() const
+    {
+        std::map<uint256, int> out;
+        for (const auto& [target, sentinel] : Assigned()) {
+            if (sentinel == protx.at(0)) out[target] = 1;
+        }
+        return out;
+    }
+    void CheckHeld() const
+    {
+        for (const auto& own : EachOwnOnce()) BOOST_CHECK(dslman->Store().HaveReport(EPOCH, own.first, protx.at(0)));
+    }
+};
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(dsl_preverify_peerman_tests)
@@ -2976,6 +3011,125 @@ BOOST_FIXTURE_TEST_CASE(before_its_own_observation_a_masternode_takes_reports_in
     BOOST_CHECK(!dslman->Store().HaveReport(EPOCH, others.at(2).first, others.at(2).second));
     BOOST_CHECK_EQUAL(Poll()[PerfMetric::GATE_HOLD], 1U);
     RunJobs();
+}
+
+BOOST_FIXTURE_TEST_CASE(own_reports_wait_at_most_until_the_block_before_the_signing, SpreadSetup)
+{
+    BOOST_REQUIRE(!EachOwnOnce().empty());
+    dsl::SetEmitSpread(600s);
+    // Emitted at position 18: signed and in the store, but not relayed, nor at 19.
+    for (const int position : {18, 19}) {
+        MineTo(ACTIVATION_HEIGHT + position);
+        CheckHeld();
+        BOOST_CHECK(SentOwn(base).empty());
+    }
+    // Position 20 sends what waits, and the blocks after it nothing more.
+    for (const int position : {20, 21, 23}) {
+        MineTo(ACTIVATION_HEIGHT + position);
+        BOOST_CHECK(SentOwn(base) == EachOwnOnce());
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(own_reports_are_sent_at_once_without_a_spread, SpreadSetup)
+{
+    MineTo(ACTIVATION_HEIGHT + 18);
+    CheckHeld();
+    BOOST_CHECK(SentOwn(base) == EachOwnOnce());
+}
+
+BOOST_FIXTURE_TEST_CASE(waiting_own_reports_outlive_a_reorg_that_keeps_their_base, SpreadSetup)
+{
+    dsl::SetEmitSpread(600s);
+    MineTo(ACTIVATION_HEIGHT + 17);
+    const CBlockIndex* before{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip())};
+    MineTo(ACTIVATION_HEIGHT + 19);
+    const CBlockIndex* emission{WITH_LOCK(cs_main, return m_node.chainman->ActiveChain()[before->nHeight + 1])};
+    BOOST_CHECK(SentOwn(base).empty());
+    // Back to before the emission block and on again: the emission is not made twice, so the reports must not be lost.
+    Disconnect(emission);
+    Reconnect(emission);
+    MineTo(ACTIVATION_HEIGHT + 20);
+    CheckHeld();
+    BOOST_CHECK(SentOwn(base) == EachOwnOnce());
+}
+
+BOOST_FIXTURE_TEST_CASE(waiting_own_reports_of_a_replaced_base_are_not_sent, SpreadSetup)
+{
+    dsl::SetEmitSpread(600s);
+    MineTo(ACTIVATION_HEIGHT + 19);
+    CheckHeld();
+    const CBlockIndex* old{SwitchBase()};
+    MineTo(ACTIVATION_HEIGHT + 21);
+    BOOST_CHECK(SentOwn(old).empty());
+}
+
+// A masternode that leaves the list after the emission, or whose masternode sync is reset, still sends what it signed.
+BOOST_FIXTURE_TEST_CASE(waiting_own_reports_are_sent_by_a_masternode_that_left_the_list, SpreadSetup)
+{
+    for (const bool left : {true, false}) {
+        BOOST_TEST_CONTEXT((left ? "off the list" : "not synced"))
+        {
+            dsl::SetEmitSpread(600s);
+            if (left) {
+                MineTo(ACTIVATION_HEIGHT + 19);
+                BOOST_CHECK(SentOwn(base).empty());
+                const CBlockIndex* tip{nullptr};
+                {
+                    QueueBlocker blocker; // the block's tick waits for its list
+                    MineBlock(m_node, CScript{} << OP_TRUE);
+                    tip = WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip());
+                    const CDeterministicMNList before{dmnman->GetListForBlock(tip->pprev)};
+                    CDeterministicMNList list{tip->GetBlockHash(), tip->nHeight, before.GetTotalRegisteredCount()};
+                    for (size_t i{1}; i < protx.size(); ++i) list.AddMN(Assert(before.GetMN(protx[i])), /*fBumpTotalCount=*/false);
+                    m_node.evodb->Write(std::make_pair(CDeterministicMNManager::ListSnapshotDbKey(), tip->GetBlockHash()), list);
+                    dmnman->UpdatedBlockTip(tip);
+                    BOOST_REQUIRE(!dmnman->GetListAtChainTip().HasMN(protx.at(0)));
+                }
+                SyncWithValidationInterfaceQueue();
+                BOOST_CHECK(SentOwn(base) == EachOwnOnce());
+            } else {
+                base = AdvanceToNextEpoch();
+                WITH_LOCK(listener->cs_vSend, listener->vSendMsg.clear());
+                MineTo(base->nHeight + 19);
+                BOOST_CHECK(SentOwn(base).empty());
+                m_node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+                BOOST_REQUIRE(!m_node.mn_sync->IsBlockchainSynced());
+                MineTo(base->nHeight + 20);
+                BOOST_CHECK(!SentOwn(base).empty());
+            }
+        }
+    }
+}
+
+// The scheduler does not spend a report while its base block is off the chain: the peers would drop it unread.
+BOOST_FIXTURE_TEST_CASE(waiting_own_reports_stay_while_their_base_is_off_the_chain, SpreadSetup)
+{
+    dsl::SetEmitSpread(1s);
+    CScheduler scheduler;
+    peerman->StartScheduledTasks(scheduler);
+    MineTo(ACTIVATION_HEIGHT + 18);
+    Disconnect(base);
+    CheckHeld(); // below the activation height the tick does nothing, and the store keeps them
+    scheduler.m_service_thread = std::thread([&] { scheduler.serviceQueue(); });
+    std::this_thread::sleep_for(3s);
+    BOOST_CHECK(SentOwn(base).empty());
+    Reconnect(base);
+    for (int i{0}; i < 600 && SentOwn(base) != EachOwnOnce(); ++i) std::this_thread::sleep_for(100ms);
+    scheduler.stop();
+    BOOST_CHECK(SentOwn(base) == EachOwnOnce());
+}
+
+BOOST_FIXTURE_TEST_CASE(the_scheduler_sends_own_reports_as_they_fall_due, SpreadSetup)
+{
+    dsl::SetEmitSpread(1s);
+    CScheduler scheduler;
+    peerman->StartScheduledTasks(scheduler);
+    MineTo(ACTIVATION_HEIGHT + 18);
+    BOOST_CHECK(SentOwn(base).empty()); // no one runs the scheduler yet
+    scheduler.m_service_thread = std::thread([&] { scheduler.serviceQueue(); });
+    for (int i{0}; i < 600 && SentOwn(base) != EachOwnOnce(); ++i) std::this_thread::sleep_for(100ms);
+    scheduler.stop();
+    BOOST_CHECK(SentOwn(base) == EachOwnOnce());
 }
 
 BOOST_FIXTURE_TEST_CASE(a_masternode_storing_its_own_report_drops_the_jobs_of_its_key_not_started, PreverifyActiveSetup)

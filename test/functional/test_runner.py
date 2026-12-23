@@ -151,6 +151,7 @@ BASE_SCRIPTS = [
     'feature_dsl_dkg_isolation.py',
     'feature_dsl_slow_reports.py',
     'feature_dsl_held_copy_gate.py',
+    'feature_dsl_report_spread.py',
     'feature_masternode_connect_race.py',
     'feature_dsl_list_change.py',
     'feature_superblock_retirement.py',

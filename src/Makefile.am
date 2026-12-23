@@ -201,6 +201,7 @@ BITCOIN_CORE_H = \
   evo/pose_service_manager.h \
   evo/pose_service_faults.h \
   evo/pose_service_seen.h \
+  evo/pose_service_spread.h \
   evo/providertx.h \
   evo/simplifiedmns.h \
   evo/specialtx.h \
@@ -488,6 +489,7 @@ libbitcoin_server_a_SOURCES = \
   evo/pose_service_manager.cpp \
   evo/pose_service_faults.cpp \
   evo/pose_service_seen.cpp \
+  evo/pose_service_spread.cpp \
   evo/dmn_types.cpp \
   evo/providertx.cpp \
   evo/simplifiedmns.cpp \
