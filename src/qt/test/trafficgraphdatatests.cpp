@@ -174,6 +174,19 @@ void TrafficGraphDataTests::clearTests()
         trafficGraphData.update(TrafficSample(1, 1));
     }
     QCOMPARE(trafficGraphData.getCurrentRangeQueue().size(), TrafficGraphData::DESIRED_DATA_SAMPLES);
+
+    // Nor does a longer range have anything from before: samples of another size, cleared, then three of size 1 in each
+    // sample of the longer range.
+    TrafficGraphData ranges(TrafficGraphData::Range_5m);
+    for (int i = 0; i < TrafficGraphData::DESIRED_DATA_SAMPLES + 1; ++i) ranges.update(TrafficSample(100, 100));
+    ranges.clear();
+    for (int i = 0; i < TrafficGraphData::DESIRED_DATA_SAMPLES; ++i) ranges.update(TrafficSample(1, 1));
+    ranges.switchRange(TrafficGraphData::Range_15m);
+    const TrafficGraphData::SampleQueue longer{ranges.getCurrentRangeQueue()};
+    QVERIFY(!longer.isEmpty());
+    bool only_new_samples{true};
+    for (const auto& sample : longer) only_new_samples &= sample.in <= 3 && sample.out <= 3;
+    QVERIFY(only_new_samples);
 }
 
 void TrafficGraphDataTests::averageBandwidthTest()

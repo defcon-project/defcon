@@ -8,6 +8,7 @@
 
 #include <interfaces/chain.h>
 #include <interfaces/node.h>
+#include <qt/addresstablemodel.h>
 #include <qt/clientmodel.h>
 #include <qt/editaddressdialog.h>
 #include <qt/optionsmodel.h>
@@ -138,6 +139,22 @@ void TestAddAddressesToSendBook(interfaces::Node& node)
         &editAddressDialog, QString("new"), new_address, QString(""));
 
     check_addbook_size(3);
+
+    // Another address for a contact: the contact keeps its label.
+    AddressTableModel* table{walletModel.getAddressTableModel()};
+    EditAddressDialog edit_contact(EditAddressDialog::EditSendingAddress);
+    edit_contact.setModel(table);
+    edit_contact.loadRow(table->lookupAddress(preexisting_s_address));
+    const auto [replacement_dest, replacement] = build_address();
+    EditAddressAndSubmit(&edit_contact, s_label, replacement, QString(""));
+    check_addbook_size(3);
+    {
+        LOCK(wallet->cs_wallet);
+        QVERIFY(wallet->FindAddressBookEntry(s_key_dest) == nullptr);
+        const auto* contact{wallet->FindAddressBookEntry(replacement_dest)};
+        QVERIFY(contact != nullptr);
+        QCOMPARE(QString::fromStdString(contact->GetLabel()), s_label);
+    }
 }
 
 } // namespace

@@ -11,6 +11,7 @@
 #include <psbt.h>
 #include <qt/bitcoinamountfield.h>
 #include <qt/clientmodel.h>
+#include <qt/coincontroldialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/psbtoperationsdialog.h>
 #include <qt/qvalidatedlineedit.h>
@@ -26,6 +27,7 @@
 #include <key_io.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
+#include <wallet/coincontrol.h>
 #include <wallet/wallet.h>
 #include <qt/overviewpage.h>
 #include <qt/receivecoinsdialog.h>
@@ -168,6 +170,30 @@ void TestGUI(interfaces::Node& node)
     QCOMPARE(transactionTableModel->rowCount({}), 107);
     QVERIFY(FindTx(*transactionTableModel, txid1).isValid());
     QVERIFY(FindTx(*transactionTableModel, txid2).isValid());
+
+    // Three coins are selected: one the wallet does not know (the first in the order of the outpoints), one that is
+    // spent and one that is not. Only the spent one is unselected.
+    {
+        COutPoint spent, unspent;
+        {
+            LOCK(wallet->cs_wallet);
+            spent = wallet->mapWallet.at(txid1).tx->vin.at(0).prevout;
+            unspent = COutPoint(test.m_coinbase_txns.back()->GetHash(), 0);
+            QVERIFY(wallet->IsSpent(spent.hash, spent.n));
+            QVERIFY(!wallet->IsSpent(unspent.hash, unspent.n));
+        }
+        const COutPoint unknown{uint256{}, 0};
+        CCoinControl coins;
+        CoinControlDialog coins_dialog(coins, &walletModel);
+        for (const COutPoint& coin : {unknown, spent, unspent}) coins.Select(coin);
+        // The dialog says that it unselected a coin, in a message box
+        QString message;
+        ConfirmMessage(&message, 5ms);
+        CoinControlDialog::updateLabels(coins, &walletModel, &coins_dialog);
+        QCOMPARE(message, QString("Some coins were unselected because they were spent."));
+        const bool only_the_spent_one_unselected{coins.IsSelected(unknown) && !coins.IsSelected(spent) && coins.IsSelected(unspent)};
+        QVERIFY(only_the_spent_one_unselected);
+    }
 
     // Check current balance on OverviewPage
     OverviewPage overviewPage;
