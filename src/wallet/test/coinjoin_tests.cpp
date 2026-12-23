@@ -1589,6 +1589,31 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
         const auto bal{WITH_LOCK(wallet->cs_wallet, return wallet->GetBalance(0, coin_control.m_avoid_address_reuse, false, &coin_control))};
         BOOST_CHECK_MESSAGE(gui_wallet->getAvailableBalance(coin_control) == bal.m_anonymized + amount,
                             "a mixed-only payment can spend the fully mixed DFCN-scale coin");
+        // A coin the user locked stays in the mixed balance, but a payment cannot spend it, so it is not available.
+        std::vector<COutput> mixed;
+        WITH_LOCK(wallet->cs_wallet, wallet->AvailableCoins(mixed, &coin_control));
+        BOOST_REQUIRE(!mixed.empty());
+        CAmount left{gui_wallet->getAvailableBalance(coin_control)};
+        for (const auto& coin : mixed) {
+            const COutPoint outpoint{coin.tx->GetHash(), static_cast<uint32_t>(coin.i)};
+            WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(outpoint));
+            left -= coin.tx->tx->vout[coin.i].nValue;
+            BOOST_CHECK_EQUAL(gui_wallet->getAvailableBalance(coin_control), left);
+        }
+        BOOST_CHECK_EQUAL(left, 0);
+        CAmount dfcn_locked{0};
+        const auto bal_locked{WITH_LOCK(wallet->cs_wallet, return wallet->GetBalance(0, coin_control.m_avoid_address_reuse, false, &coin_control, &dfcn_locked))};
+        BOOST_CHECK_EQUAL(bal_locked.m_anonymized + dfcn_locked, bal.m_anonymized + amount);
+        const interfaces::WalletBalances shown{gui_wallet->getBalances()};
+        BOOST_CHECK_EQUAL(shown.anonymized_balance + shown.dfcn_scale_anonymized_balance, bal.m_anonymized + amount);
+        WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
+        BOOST_CHECK_EQUAL(gui_wallet->getAvailableBalance(coin_control), bal.m_anonymized + amount);
+        // Turned off with the CoinJoin Send page still open: nothing is offered; turned on again, all of it.
+        CCoinJoinClientOptions::SetEnabled(false);
+        const CAmount turned_off{gui_wallet->getAvailableBalance(coin_control)};
+        CCoinJoinClientOptions::SetEnabled(true);
+        BOOST_CHECK_EQUAL(turned_off, 0);
+        BOOST_CHECK_EQUAL(gui_wallet->getAvailableBalance(coin_control), bal.m_anonymized + amount);
         BOOST_CHECK_MESSAGE(gui_wallet->getWalletTx(chain.prevout.hash).is_denominate, "a DFCN-scale mix shows as a mixing transaction");
         // The balances the GUI shows (QT-CJ4): the fully mixed DFCN-scale coin in a field of its own, from the same
         // walk as the old mixed balance, which keeps the five old amounts; a change of that field alone is a change.
