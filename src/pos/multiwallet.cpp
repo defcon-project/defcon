@@ -4,7 +4,9 @@
 
 #include <pos/multiwallet.h>
 
+#include <memory>
 #include <set>
+#include <vector>
 
 int stakable_sz;
 RecursiveMutex stakable_mutex;
@@ -121,20 +123,24 @@ bool SetWalletStaking(const std::string& name, bool enable)
     return false;
 }
 
-int ReturnActiveStakingWallets()
+std::optional<StakingWalletCounts> TryCountStakingWallets()
 {
-    LOCK(stakable_mutex);
-
-    int active_wallets = 0;
-    for (int y = 0; y < stakable_sz; y++)
+    // Let go of without the list's lock: the last reference to a wallet that is being unloaded may be one of these
+    std::vector<std::shared_ptr<CWallet>> wallets;
     {
-        const std::shared_ptr<CWallet> this_wallet = stakable_wallets[y].GetWallet();
-        if (!this_wallet)
-            continue;
-        if (stakable_wallets[y].CanStake())
-            active_wallets += 1;
+        TRY_LOCK(stakable_mutex, lock);
+        if (!lock) return std::nullopt;
+        for (CStakeWallet& entry : stakable_wallets) {
+            if (entry.CanStake()) wallets.push_back(entry.GetWallet());
+        }
     }
-    return active_wallets;
+    StakingWalletCounts counts;
+    for (const auto& wallet : wallets) {
+        if (!wallet) continue;
+        ++counts.switched_on;
+        if (wallet->m_is_staking == IS_STAKING) ++counts.staking;
+    }
+    return counts;
 }
 
 bool IsWalletStaking(const std::string& name)
