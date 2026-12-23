@@ -25,6 +25,7 @@ private Q_SLOTS:
     void stakingCombinationLabels();
     void stakingTransactionDetails();
     void psbtFeeRow();
+    void transactionSortKeys();
 };
 
 #endif // BITCOIN_QT_TEST_WALLETTESTS_H

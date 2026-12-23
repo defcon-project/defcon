@@ -1718,6 +1718,8 @@ void BitcoinGUI::setClientModel(ClientModel *_clientModel, interfaces::BlockAndH
             // Disable context menu on tray icon
             trayIconMenu->clear();
         }
+        // The menus too: their actions use the wallet controller, which is about to be deleted
+        appMenuBar->clear();
         // Propagate cleared model to child objects
         rpcConsole->setClientModel(nullptr);
 #ifdef ENABLE_WALLET
