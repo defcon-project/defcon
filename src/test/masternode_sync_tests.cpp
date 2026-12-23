@@ -269,6 +269,54 @@ BOOST_AUTO_TEST_CASE(vote_sync_wait_starts_anew_with_the_stage)
     BOOST_CHECK(mn_sync->VoteSyncDone(second, /*tick=*/3, /*votes=*/0));
 }
 
+// Where superblocks are retired, staking waits for the governance stage for five minutes, and then no longer, however much
+// data keeps arriving. The stage goes on. Below that height staking waits for the whole sync, as it always has.
+BOOST_AUTO_TEST_CASE(staking_and_a_governance_stage_that_stays_open)
+{
+    constexpr int RETIRED{1000};
+    auto& params = const_cast<Consensus::Params&>(Params().GetConsensus());
+    struct Restore {
+        Consensus::Params& params;
+        const int retired{params.nSuperblocksRetiredHeight};
+        ~Restore() { params.nSuperblocksRetiredHeight = retired; }
+    } restore{params};
+    params.nSuperblocksRetiredHeight = RETIRED;
+
+    // Never before the blockchain stage is done
+    SetMockTime(std::chrono::seconds{START});
+    mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+    SetMockTime(std::chrono::seconds{START + 1000});
+    const bool allowed_without_the_chain{mn_sync->AllowsStakingAt(RETIRED)};
+    BOOST_CHECK(!allowed_without_the_chain);
+
+    const int64_t start{START + 1000};
+    mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE_EQUAL(mn_sync->GetAssetID(), MASTERNODE_SYNC_GOVERNANCE);
+    // Something arrives every ten seconds
+    for (int64_t passed{0}; passed <= 300; passed += 10) {
+        SetMockTime(std::chrono::seconds{start + passed});
+        mn_sync->BumpAssetLastTime("test");
+        BOOST_CHECK(!mn_sync->AllowsStakingAt(RETIRED));
+    }
+    SetMockTime(std::chrono::seconds{start + 301});
+    mn_sync->BumpAssetLastTime("test");
+    const bool allowed_after_five_minutes{mn_sync->AllowsStakingAt(RETIRED) && mn_sync->AllowsStakingAt(RETIRED + 1)};
+    BOOST_CHECK(allowed_after_five_minutes);
+    const bool allowed_with_superblocks{mn_sync->AllowsStakingAt(RETIRED - 1)};
+    BOOST_CHECK(!allowed_with_superblocks);
+    BOOST_CHECK(!mn_sync->IsSynced());
+    BOOST_CHECK_EQUAL(mn_sync->GetAssetID(), MASTERNODE_SYNC_GOVERNANCE);
+
+    // A sync that starts anew is waited for anew
+    mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+    mn_sync->SwitchToNextAsset();
+    BOOST_CHECK(!mn_sync->AllowsStakingAt(RETIRED));
+    // Finished: at every height, at once
+    mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(mn_sync->IsSynced());
+    BOOST_CHECK(mn_sync->AllowsStakingAt(RETIRED) && mn_sync->AllowsStakingAt(RETIRED - 1));
+}
+
 // A trusted peer (noban, or a connection made by hand) is exempt from the sync's per-peer restrictions: once in
 // this process everything fulfilled for it is forgotten (marks stored by an earlier run too), and once in each
 // sync the "full-sync" mark of the sync before. The exemption used to be marked once per process only (a function

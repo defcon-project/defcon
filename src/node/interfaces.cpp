@@ -186,6 +186,10 @@ public:
         }
         return false;
     }
+    bool allowsStakingAt(int height) override
+    {
+        return context().mn_sync != nullptr && context().mn_sync->AllowsStakingAt(height);
+    }
     bool isBlockchainSynced() override
     {
         if (context().mn_sync != nullptr) {

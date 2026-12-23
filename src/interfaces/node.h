@@ -89,6 +89,8 @@ public:
     virtual ~Sync() {}
     virtual bool isBlockchainSynced() = 0;
     virtual bool isSynced() = 0;
+    //! Whether the sync lets the node stake a block at this height
+    virtual bool allowsStakingAt(int height) = 0;
     virtual std::string getSyncStatus() =  0;
     virtual void setContext(NodeContext* context) {}
 };

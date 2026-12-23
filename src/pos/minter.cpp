@@ -292,7 +292,7 @@ void PoSMiner(NodeContext& node)
                 continue;
             }
 
-            if (!mn_sync.IsSynced()) {
+            if (!mn_sync.AllowsStakingAt(nBestHeight + 1)) {
                 fIsStaking = false;
                 fTryToSync = true;
                 LogPrint(BCLog::POS, "%s: IsMasternodeSynced\n", __func__);

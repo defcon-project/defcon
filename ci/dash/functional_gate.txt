@@ -107,6 +107,7 @@
 140  feature_governance.py                  # governance on a reward with no governance share: a zero budget, proposals relayed and voted on, no trigger, superblocks that pay none of them
 134  feature_import_corrupt_pos_block.py    # a damaged copy of a staked block on -loadblock or -reindex (bad signature, damaged coinstake, signature past the size limit) leaves the header unmarked, and the good block comes in
 132  p2p_unbacked_deep_fork.py              # headers on a branch too deep to take: taken from a peer added by hand or with noban; an outbound peer offering such a chain raises a warning
+130  feature_pos_staking_governance_sync.py # staking with the governance stage of the masternode sync open: after five minutes where superblocks are retired, not at all where they are not
 127  feature_pos_mixingonly_unlock.py       # a wallet unlocked for mixing only stakes, and still refuses to send or export keys
 110  p2p_instantsend.py                     # InstantSend: the unconfirmed double spend is refused; a full mempool keeps a locked transaction and its lock
 96   wallet_basic.py                        # the wallet's basic calls: balances, sends, locked outputs, fee rates, rescan and reindex

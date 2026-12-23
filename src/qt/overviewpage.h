@@ -87,7 +87,7 @@ public:
     //! The node's side of the staking thread's gates, as the window reads them.
     struct StakingGates {
         bool mainnet{false};
-        bool masternodes_synced{false};
+        bool masternodes_synced{false}; //!< as far as the thread waits for the masternode data (CMasternodeSync::AllowsStakingAt)
         bool initial_download{false};
         size_t peers{0};
         int height{0};
