@@ -157,6 +157,7 @@ BITCOIN_TESTS =\
   test/masternode_sync_tests.cpp \
   test/coinjoin_dstx_relay_tests.cpp \
   test/coinjoin_inouts_tests.cpp \
+  test/coinjoin_queue_tests.cpp \
   test/hash_tests.cpp \
   test/i2p_tests.cpp \
   test/interfaces_tests.cpp \
