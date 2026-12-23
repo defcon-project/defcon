@@ -566,8 +566,9 @@ void CCoinJoinServer::CheckForCompleteQueue()
         LogPrint(BCLog::COINJOIN, "CCoinJoinServer::CheckForCompleteQueue -- queue is ready, signing and relaying (%s) " /* Continued */
                                      "with %d participants\n", dsq.ToString(), vecSessionCollaterals.size());
         dsq.Sign(*m_mn_activeman);
-        m_peerman->RelayDSQ(dsq);
+        // In the list first: this is the scheduler's thread, and a peer can ask for the queue as soon as it is announced
         WITH_LOCK(cs_vecqueue, vecCoinJoinQueue.push_back(dsq));
+        m_peerman->RelayDSQ(dsq);
     }
 }
 
