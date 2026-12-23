@@ -90,6 +90,7 @@ bool DoAttemptForTest(CCoinJoinClientSession& session, ChainstateManager& chainm
 }
 
 uint256 CollateralTxHashForTest(const CCoinJoinClientSession& session) { return session.txMyCollateral.GetHash(); }
+COutPoint CollateralCoinForTest(const CCoinJoinClientSession& session) { return session.txMyCollateral.vin.at(0).prevout; }
 
 bool CreateDenominatedForTest(CCoinJoinClientSession& session, CAmount nBalanceToDenominate)
 {
@@ -481,6 +482,60 @@ private:
     std::list<std::function<void(const std::string&)>>::iterator m_connection;
 };
 } // namespace
+
+// A mixing session releases the locks it took, and no lock that somebody else asked for before or since: the user, for
+// good or not, or another session.
+BOOST_FIXTURE_TEST_CASE(coinjoin_session_releases_only_its_own_locks, CTransactionBuilderTestSetup)
+{
+    LOCK(wallet->cs_wallet);
+    const auto locked = [&](const COutPoint& coin) EXCLUSIVE_LOCKS_REQUIRED(wallet->cs_wallet) { return wallet->IsLockedCoin(coin.hash, coin.n); };
+    const COutPoint own{uint256::ONE, 0}, before{uint256::ONE, 1}, since{uint256::ONE, 2}, shared{uint256::ONE, 3};
+
+    const auto own_id{wallet->LockCoinForMixing(own)};
+    BOOST_REQUIRE(own_id);
+    wallet->LockCoin(before);
+    BOOST_CHECK(!wallet->LockCoinForMixing(before));
+    const auto since_id{wallet->LockCoinForMixing(since)};
+    BOOST_REQUIRE(since_id);
+    WalletBatch batch(wallet->GetDatabase());
+    BOOST_REQUIRE(wallet->LockCoin(since, &batch)); // as lockunspent false [...] true
+    // the user releases the coin of one session, and another one takes it
+    const auto first_id{wallet->LockCoinForMixing(shared)};
+    wallet->UnlockCoin(shared);
+    const auto second_id{wallet->LockCoinForMixing(shared)};
+    BOOST_REQUIRE(first_id && second_id && *first_id != *second_id);
+
+    wallet->UnlockCoinForMixing(own, *own_id);
+    BOOST_CHECK(!locked(own));
+    wallet->UnlockCoinForMixing(since, *since_id);
+    const bool users_stays{locked(since) && locked(before)};
+    BOOST_CHECK(users_stays);
+    wallet->UnlockCoinForMixing(shared, *first_id);
+    const bool other_sessions_stays{locked(shared)};
+    BOOST_CHECK(other_sessions_stays);
+    wallet->UnlockCoinForMixing(shared, *second_id);
+    BOOST_CHECK(!locked(shared));
+}
+
+// The balance the client mixes from is kept until something changes it, the release of all locks among these.
+BOOST_FIXTURE_TEST_CASE(coinjoin_balance_after_all_coins_are_released, CTransactionBuilderTestSetup)
+{
+    struct RestoreEnabled {
+        const bool before{CCoinJoinClientOptions::IsEnabled()};
+        ~RestoreEnabled() { CCoinJoinClientOptions::SetEnabled(before); }
+    } restore_enabled;
+    CCoinJoinClientOptions::SetEnabled(true); // the balance is 0 while mixing is disabled
+    const CKey key{NewWalletKey()};
+    const CScript script{GetScriptForDestination(PKHash(key.GetPubKey()))};
+    const COutPoint coin{OutputOf(PayOutputs({{script, COIN}}, true), script, COIN)};
+    LockAllBut({coin});
+    BOOST_CHECK_EQUAL(wallet->GetAnonymizableBalance(), COIN);
+    LockAllBut({});
+    BOOST_CHECK_EQUAL(wallet->GetAnonymizableBalance(), 0);
+    WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
+    const bool counted_again{wallet->GetAnonymizableBalance() >= COIN};
+    BOOST_CHECK(counted_again);
+}
 
 // CJ4-B2b2: the selector lists the wallet's coins for a DFCN-scale bit (5-7), as for an old one (CJ4-A turned these bits
 // away), while an nDenom that is no single bit of the wire table returns before any coin is listed, as in v23.0.0.
@@ -2422,9 +2477,9 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
 
     // r13/R4 and r13/R7, one collateral input Q. The first attempt takes Q for its collateral transaction and walks the
     // queues: it takes the bit-5 queue, which the old walk leaves untried, and leaves the old bit's; no new queue starts,
-    // and Q stays locked. The second has no free collateral and makes one from the recipe's second 0.01 DFCN. Once that
-    // is mined, the third passes the presence check, keeps its collateral transaction (Q locked again, as in v23.0.0)
-    // and reaches the queue search.
+    // and Q is free again. Then the user locks Q: the second has no free collateral and makes one from the recipe's
+    // second 0.01 DFCN. Once that is mined, the third passes the presence check, makes a collateral transaction without Q
+    // in place of the one it kept, and reaches the queue search.
     queues.Add(1 << 0);
     queues.Add(1 << 5);
     LockAllBut({mixed, cand, collateral, recipe2});
@@ -2433,7 +2488,10 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     BOOST_CHECK_MESSAGE(queues.Tried(1 << 5) && !queues.Tried(1 << 0),
                         "the DFCN-scale walk takes the bit-5 queue and leaves the old bit's");
     BOOST_CHECK_EQUAL(session.GetStatus(/*fWaitForBlock=*/true).original, "No compatible Masternode found.");
-    BOOST_CHECK(tx_count() == txes && locked(collateral) && !Spent(collateral));
+    const bool free_after_no_queue{!locked(collateral)};
+    BOOST_CHECK(free_after_no_queue);
+    BOOST_CHECK(tx_count() == txes && !Spent(collateral));
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(collateral));
     const uint256 kept{CollateralTxHashForTest(session)};
     BOOST_CHECK(attempt(true));
     BOOST_CHECK_MESSAGE(Spent(recipe2) && !Spent(collateral) && locked(collateral) && !Spent(mixed) && !Spent(cand),
@@ -2445,8 +2503,26 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     BOOST_CHECK(!attempt(true));
     BOOST_CHECK_MESSAGE(log.Logged("StartNewDfcnScaleQueue -- Can't find random Masternode."),
                         "with the new collateral the next attempt reaches the queue search");
-    BOOST_CHECK_MESSAGE(tx_count() == txes && locked(collateral) && CollateralTxHashForTest(session) == kept,
-                        "the third attempt keeps the first one's collateral transaction");
+    BOOST_CHECK_MESSAGE(tx_count() == txes && locked(collateral) && CollateralTxHashForTest(session) != kept,
+                        "the third attempt makes another collateral transaction");
+    const COutPoint third_coin{CollateralCoinForTest(session)};
+    BOOST_CHECK_MESSAGE(third_coin != collateral, "the third attempt's collateral does not spend the coin the user locked");
+    // The user frees Q and spends the coin of the third attempt's collateral, in a payment only the wallet knows of: the
+    // fourth attempt does not keep that collateral, and takes Q.
+    WITH_LOCK(wallet->cs_wallet, wallet->UnlockCoin(collateral));
+    CMutableTransaction payment;
+    payment.vin.emplace_back(third_coin);
+    payment.vout.emplace_back(CoinJoin::GetCollateralAmount(), p2pkh(NewWalletKey()));
+    {
+        LOCK2(wallet->cs_wallet, cs_main);
+        BOOST_REQUIRE(wallet->SignTransaction(payment));
+        wallet->CommitTransaction(MakeTransactionRef(payment), {}, {});
+    }
+    BOOST_REQUIRE(Spent(third_coin));
+    BOOST_CHECK(!attempt(true));
+    const bool spent_coin_left_out{CollateralCoinForTest(session) == collateral};
+    BOOST_CHECK(spent_coin_left_out);
+    txes = tx_count();
     BOOST_CHECK_MESSAGE(tosses == 0, "the old path's stops take no toss");
 
     // A new DFCN-scale queue starts only for a bit the wallet can still fill: the work read while C was free, C then
@@ -2495,7 +2571,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     // DFCN-scale attempt wait in single-session mode, as v23.0.0's attempt waits; with several sessions it goes on.
     LockAllBut({out(f, 5 * COIN)});
     PayOutputs({{p2pkh(NewWalletKey()), CoinJoin::DenominationToAmount(1 << 1)}}, false);
-    std::set<COutPoint> keep{mixed, cand};
+    std::set<COutPoint> keep{mixed, cand, collateral};
     for (uint32_t i = 0; i < made->vout.size(); ++i) keep.emplace(made->GetHash(), i);
     LockAllBut(keep);
     BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->GetBalance().m_denominated_untrusted_pending) > 0);

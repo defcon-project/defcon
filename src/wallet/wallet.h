@@ -1144,6 +1144,11 @@ public:
      * but also shouldn't try to use it again. */
     std::set<COutPoint> setLockedCoins GUARDED_BY(cs_wallet);
 
+    /** The locks of setLockedCoins that a mixing session took and nobody else asked for since, each with the id of its
+     *  taking. A session releases only a lock with the id it got, so a lock of the user or of another session stays. */
+    std::map<COutPoint, uint64_t> m_mixing_locks GUARDED_BY(cs_wallet);
+    uint64_t m_last_mixing_lock_id GUARDED_BY(cs_wallet){0};
+
     int64_t nKeysLeftSinceAutoBackup;
 
     /** Registered interfaces::Chain::Notifications handler. */
@@ -1227,6 +1232,12 @@ public:
     bool LockCoin(const COutPoint& output, WalletBatch* batch = nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool UnlockCoin(const COutPoint& output, WalletBatch* batch = nullptr) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool UnlockAllCoins() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Locks a coin for a mixing session, in memory only, and returns the id of the lock; nothing if the coin is locked. */
+    std::optional<uint64_t> LockCoinForMixing(const COutPoint& output) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Whether the coin still has the lock with this id. */
+    bool IsLockedForMixing(const COutPoint& output, uint64_t id) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** Releases the lock with this id, if the coin still has it. */
+    void UnlockCoinForMixing(const COutPoint& output, uint64_t id) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     std::vector<COutPoint> ListLockedCoins() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     std::vector<COutPoint> ListProTxCoins() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     std::vector<COutPoint> ListProTxCoins(const std::set<COutPoint>& utxos) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);

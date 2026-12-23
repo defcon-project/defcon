@@ -174,7 +174,12 @@ private:
     // Track node type
     const bool m_is_masternode;
 
-    std::vector<COutPoint> vecOutPointLocked;
+    std::vector<std::pair<COutPoint, uint64_t>> m_locked_coins; // the coins the session locked, with the ids of the locks
+
+    /// Locks a coin for the session; false if it is locked already
+    bool LockCoin(const COutPoint& outpoint) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
+    /// Whether the session still holds the coins of its collateral: nobody else locked, released or spent them
+    bool HoldsCollateral() const EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
 
     bilingual_str strLastMessage;
     bilingual_str strAutoDenomResult;
@@ -202,6 +207,7 @@ private:
     friend bool StartNewDfcnScaleQueueForTest(CCoinJoinClientSession& session, const std::array<CAmount, 3>& work,
                                               CConnman& connman);
     friend uint256 CollateralTxHashForTest(const CCoinJoinClientSession& session);
+    friend COutPoint CollateralCoinForTest(const CCoinJoinClientSession& session);
 
     CKeyHolderStorage keyHolderStorage; // storage for keys used in PrepareDenominate
 
