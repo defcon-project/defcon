@@ -10,6 +10,7 @@
 
 #include <serialize.h>
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,9 @@ namespace Governance
 class Object
 {
 public:
+    //! The longest signature an object can have: a BLS one
+    static constexpr size_t MAX_SIGNATURE_SIZE{96};
+
     Object() = default;
 
     Object(const uint256& nHashParent, int nRevision, int64_t nTime, const uint256& nCollateralHash, const std::string& strDataHex);
@@ -77,7 +81,13 @@ public:
                 obj.masternodeOutpoint
                 );
         if (!(s.GetType() & SER_GETHASH)) {
-            READWRITE(obj.vchSig);
+            // Only what a peer sends is limited here. governance.dat may have an object with a longer signature from an
+            // older version, and has to stay readable: GovernanceStore leaves that object out after loading.
+            if (ser_action.ForRead() && (s.GetType() & SER_NETWORK)) {
+                READWRITE(LIMITED_VECTOR(obj.vchSig, MAX_SIGNATURE_SIZE));
+            } else {
+                READWRITE(obj.vchSig);
+            }
         }
     }
 };
