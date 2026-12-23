@@ -1738,11 +1738,7 @@ bool CCoinJoinClientSession::MakeCollateralAmountsOrdinary()
     });
     vecTally.erase(std::remove_if(vecTally.begin(), vecTally.end(),
                                   [](const CompactTallyItem& item) {
-                                      return item.vecInputCoins.empty() ||
-                                             std::any_of(item.vecInputCoins.begin(), item.vecInputCoins.end(),
-                                                         [](const CInputCoin& coin) {
-                                                             return CoinJoin::IsDenominatedAmount(coin.txout.nValue);
-                                                         });
+                                      return item.vecInputCoins.empty() || item.fHasDenominated;
                                   }),
                    vecTally.end());
 
