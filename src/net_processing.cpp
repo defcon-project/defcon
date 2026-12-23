@@ -77,6 +77,7 @@
 #include <evo/pose_service_preverify.h>
 #include <evo/pose_service_sigcache.h>
 #include <evo/pose_service_seen.h>
+#include <evo/pose_service_spread.h>
 #include <evo/pose_service_faults.h>
 #include <evo/simplifiedmns.h>
 #include <llmq/blockprocessor.h>
@@ -885,6 +886,11 @@ private:
     /** Flood a DSL probe message to every full-relay peer except `skip_id`. */
     template <typename T>
     void RelayDSLMessage(const std::string& msg_type, const T& obj, NodeId skip_id);
+    /** The first relay of own reports taken from m_dsl_waiting. One goes back to wait while its epoch's base block is
+     *  not on the active chain, where the peers would not take it, or while no peer is there to send it to. One the
+     *  store no longer holds -- a reorg replaced the base -- or whose epoch is over is dropped. Called by the scheduler
+     *  for those due and by the tick for all; no lock is held. */
+    void RelayWaitingDSLReports(std::vector<dsl::WaitingReports::Entry> entries);
     /**
      * Whether a relayed Sentinel commitment is one a block producer here may
      * carry for its epoch: the format its boundary requires, bitfields the size
@@ -1066,6 +1072,8 @@ private:
      *  thread writes them. */
     std::atomic<int64_t> m_dsl_last_announced_epoch{-1};
     std::atomic<int64_t> m_dsl_last_emitted_epoch{-1};
+    /** This node's own reports, signed and stored, whose first relay is spread over dsl::EmitSpread(). */
+    dsl::WaitingReports m_dsl_waiting;
     std::atomic<int64_t> m_dsl_last_signed_epoch{-1};
     /** What this node asked the quorum to sign for m_dsl_last_signed_epoch:
      *  the message hash and the quorum. The later ticks of the signing window
@@ -2845,6 +2853,10 @@ void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
     // schedule next run for 10-15 minutes in the future
     const std::chrono::milliseconds delta = 10min + GetRandMillis(5min);
     scheduler.scheduleFromNow([&] { ReattemptInitialBroadcast(scheduler); }, delta);
+
+    if (dsl::EmitSpread() > 0s) {
+        scheduler.scheduleEvery([this] { RelayWaitingDSLReports(m_dsl_waiting.TakeDue(dsl::WaitingReports::Clock::now())); }, 1s);
+    }
 }
 
 /**
@@ -6732,6 +6744,35 @@ void PeerManagerImpl::RelayDSLMessage(const std::string& msg_type, const T& obj,
     m_dsl_seen.NoteRelayed(seen_key, obj.nEpoch, sent);
 }
 
+void PeerManagerImpl::RelayWaitingDSLReports(std::vector<dsl::WaitingReports::Entry> entries)
+{
+    const Consensus::Params& consensus = m_chainparams.GetConsensus();
+    for (auto& entry : entries) {
+        const dsl::CPoSeServiceReport& report{entry.report};
+        CDataStream bytes{SER_NETWORK, PROTOCOL_VERSION};
+        bytes << report;
+        const auto wire = dsl::PeekReportWire(MakeUCharSpan(bytes));
+        const int64_t base_height{static_cast<int64_t>(report.nEpoch) * consensus.nDSLEpochInterval};
+        const auto [on_chain, over] = WITH_LOCK(cs_main,
+            const CChain& chain{m_chainman.ActiveChain()};
+            const CBlockIndex* const base{base_height <= chain.Height() ? chain[static_cast<int>(base_height)] : nullptr};
+            return std::make_pair(base != nullptr && base->GetBlockHash() == entry.epoch_base && chain.Height() >= consensus.nDSLActivationHeight,
+                                  chain.Height() >= base_height + consensus.nDSLEpochInterval));
+        if (over || !wire || !m_dslman->Store().HaveIdenticalReport(*wire)) {
+            LogPrint(BCLog::DSL, "DSL -- own report on %s for epoch %u not relayed: %s\n", report.targetProTxHash.ToString(),
+                     report.nEpoch, over ? "its epoch is over" : "no longer held");
+            continue;
+        }
+        bool anyone{false};
+        m_connman.ForEachNode([&](CNode* pnode) { anyone |= !pnode->IsBlockOnlyConn(); });
+        if (!on_chain || !anyone) {
+            m_dsl_waiting.Add(std::move(entry));
+            continue;
+        }
+        RelayDSLMessage(NetMsgType::POSEREPORT, report, /*skip_id=*/-1);
+    }
+}
+
 /** The masternode count the DSL bounds below are sized for when the real list
  *  is smaller. A list this small cannot generate enough honest traffic for them
  *  to bind, and sizing strictly by it would throttle the lab networks the layer
@@ -7904,6 +7945,15 @@ try
     if (m_dslman == nullptr || m_dmnman == nullptr) return;
     const Consensus::Params& consensus = m_chainparams.GetConsensus();
     if (pindexNew->nHeight < consensus.nDSLActivationHeight) return;
+    // The last block before the signing window: from here on an own report no longer waits for its first relay. One tick
+    // can stand for several blocks, so any position outside the wait sends what is left, before anything below can end
+    // the tick: the reports are signed and valid whether or not this node may still speak for the epoch.
+    const uint32_t emit_pos{static_cast<uint32_t>(consensus.nDSLEpochInterval - consensus.nDSLEpochInterval / 4)};
+    const uint32_t last_wait_pos{static_cast<uint32_t>(consensus.nDSLEpochInterval - consensus.nDSLEpochInterval / 8 - 1)};
+    if (const uint32_t tick_pos{static_cast<uint32_t>(pindexNew->nHeight % consensus.nDSLEpochInterval)};
+        tick_pos >= last_wait_pos || tick_pos < emit_pos) {
+        RelayWaitingDSLReports(m_dsl_waiting.TakeAll());
+    }
     if (!blockchain_synced) {
         LogPrint(BCLog::NET, "DSL -- tick at height %d skipped, masternode sync not finished\n", pindexNew->nHeight);
         return;
@@ -8129,13 +8179,21 @@ try
         // Tests only: the emission reserved, the observation copy not made yet; no lock is held here.
         if (const auto hook = g_dsl_emit_test_hook.load()) hook();
         const auto reports = m_dslman->EmitReports(mn_list, myProTxHash, signer, consensus);
-        LogPrint(BCLog::NET, "DSL -- emitting %d sentinel reports for epoch %d\n", reports.size(), epoch);
+        // Every masternode emits on the same block. So that their reports do not reach every node at once, each report's
+        // first relay waits for its place in the spread; the block before the signing sends what still waits (below).
+        const std::chrono::seconds spread{pos < last_wait_pos ? dsl::EmitSpread() : 0s};
+        const auto now = dsl::WaitingReports::Clock::now();
+        LogPrint(BCLog::NET, "DSL -- emitting %d sentinel reports for epoch %d, spread over %d s\n", reports.size(), epoch,
+                 spread.count());
         for (const auto& report : reports) {
-            if (m_dslman->ProcessReport(report, mn_list, pindexBase->GetBlockHash(), consensus)) {
+            if (!m_dslman->ProcessReport(report, mn_list, pindexBase->GetBlockHash(), consensus)) continue;
+            if (spread > 0s) {
+                m_dsl_waiting.Add({now + dsl::EmitOffset(pindexBase->GetBlockHash(), report, spread), pindexBase->GetBlockHash(), report});
+            } else {
                 RelayDSLMessage(NetMsgType::POSEREPORT, report, /*skip_id=*/-1);
             }
         }
-        // This node's own observation of the epoch is done: its reports emitted, kept and relayed by this very tick.
+        // This node's own observation of the epoch is done: its reports emitted and kept by this very tick.
         // The wave window may open (DSLWaveWindow), unless a rewind or branch switch came since this tick's event
         // was queued. A later tick never marks it: after a rewind that kept the base, the window stays shut.
         if (obs_generation) m_dsl_obs->Publish(*obs_generation, epoch, pindexBase->GetBlockHash());

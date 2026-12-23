@@ -1030,6 +1030,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'feature_pos_double_sign.py',
             'wallet_combineoutputs.py',
             'feature_dsl_dkg_isolation.py', 'feature_dsl_slow_reports.py', 'feature_dsl_held_copy_gate.py',
+            'feature_dsl_report_spread.py',
             'feature_masternode_connect_race.py',
             'feature_dsl_list_change.py',
             'rpc_help.py', 'tool_wallet.py',
