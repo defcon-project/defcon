@@ -2969,6 +2969,8 @@ static RPCHelpMan setcoinjoinrounds()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid number of rounds");
 
     CCoinJoinClientOptions::SetRounds(nRounds);
+    // The number is every wallet's: how much of each is mixed is worked out again. The coins' own round counts stay.
+    for (const auto& each_wallet : GetWallets()) each_wallet->MarkDirty();
 
     return NullUniValue;
 },

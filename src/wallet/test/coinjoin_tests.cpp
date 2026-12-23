@@ -39,11 +39,14 @@
 #include <util/translation.h>
 #include <policy/settings.h>
 #include <pow.h>
+#include <rpc/request.h>
+#include <rpc/server.h>
 #include <random.h>
 #include <validation.h>
 #include <txmempool.h>
 #include <consensus/validation.h>
 #include <wallet/coincontrol.h>
+#include <wallet/rpcwallet.h>
 #include <wallet/walletutil.h>
 #include <wallet/wallet.h>
 
@@ -68,6 +71,21 @@ namespace llmq {
 // Defined in instantsend_queue_tests.cpp, which holds the manager's test seam: stores a lock as a verified one.
 void StoreInstantSendLockForTest(CInstantSendManager& manager, const CInstantSendLock& islock);
 } // namespace llmq
+
+// setcoinjoinrounds through the RPC; it goes to the one loaded wallet, and to every wallet with its effect.
+static void SetRoundsByRpc(int rounds)
+{
+    const CRPCCommand* set{nullptr};
+    for (const CRPCCommand& command : GetWalletRPCCommands()) {
+        if (command.name == "setcoinjoinrounds") set = &command;
+    }
+    BOOST_REQUIRE(set);
+    JSONRPCRequest request;
+    request.params.setArray();
+    request.params.push_back(rounds);
+    UniValue result;
+    BOOST_REQUIRE(set->actor(request, result, /*last_handler=*/true));
+}
 
 // The client session's test seams (friends of CCoinJoinClientSession): the ready step's selection and the whole ready
 // step with a given session budget, one dry PrepareDenominate over a range of round counts, the collateral maker and the
@@ -1657,6 +1675,12 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
             wallet->AvailableCoins(ready, &coin_control);
         }
         BOOST_CHECK_MESSAGE(rounds(link.prevout) == 18, "the old amounts' round count follows v23.0.0's query order");
+        // setcoinjoinrounds changes what counts as mixed, not how many rounds a coin has behind it
+        const int rounds_before{CCoinJoinClientOptions::GetRounds()};
+        SetRoundsByRpc(MAX_COINJOIN_ROUNDS);
+        CCoinJoinClientOptions::SetRounds(rounds_before);
+        const bool count_kept{rounds(link.prevout) == 18};
+        BOOST_CHECK(count_kept);
     }
 
     // Coin types 1 and 2 walk and limit every other coin as v23.0.0 does, and the DFCN-scale coins join after the walk
@@ -2685,6 +2709,43 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     LockAllBut({mixed, mixed_small});
     BOOST_CHECK(MakeCollateralAmountsForTest(session));
     BOOST_CHECK(Spent(mixed) && Spent(mixed_small));
+}
+
+// The mixed balance follows the number of rounds that setcoinjoinrounds sets, also right after a balance was read.
+BOOST_FIXTURE_TEST_CASE(coinjoin_balance_follows_the_rounds, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int rounds{CCoinJoinClientOptions::GetRounds()};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            CCoinJoinClientOptions::SetRounds(rounds);
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true); // the mixed balance is 0 while mixing is disabled
+    // the call goes to the one loaded wallet, which must be this one
+    BOOST_REQUIRE_EQUAL(GetWallets().size(), 1u);
+    BOOST_REQUIRE_EQUAL(GetWallets()[0].get(), wallet.get());
+
+    // the lowest setting from the start: what the wallet works out while the coin is mixed is for this number
+    CCoinJoinClientOptions::SetRounds(MIN_COINJOIN_ROUNDS);
+    const CAmount amount{CoinJoin::DenominationToAmount(1 << 1)}; // 1.00001
+    const auto script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
+    const CScript first{script()};
+    COutPoint coin{OutputOf(PayOutputs({{first, amount}}, true), first, amount)};
+    // enough rounds to be fully mixed at the lowest setting for sure, and not at a high one
+    const int rounds{MIN_COINJOIN_ROUNDS + CCoinJoinClientOptions::GetRandomRounds()};
+    for (int i = 0; i < rounds; ++i) coin = MixOnce(coin, amount, script());
+
+    SetRoundsByRpc(MIN_COINJOIN_ROUNDS);
+    BOOST_CHECK_EQUAL(wallet->GetBalance().m_anonymized, amount);
+    SetRoundsByRpc(MAX_COINJOIN_ROUNDS);
+    const CAmount after_more_rounds{wallet->GetBalance().m_anonymized};
+    BOOST_CHECK_EQUAL(after_more_rounds, 0);
+    SetRoundsByRpc(MIN_COINJOIN_ROUNDS);
+    const CAmount after_fewer_rounds{wallet->GetBalance().m_anonymized};
+    BOOST_CHECK_EQUAL(after_fewer_rounds, amount);
 }
 
 // The CoinJoin salt is written and read under cs_wallet (QT-CJ4, review r6, R13). The wallet's balances, which the GUI
