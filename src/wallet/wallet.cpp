@@ -5173,9 +5173,9 @@ bool CWallet::LockCoin(const COutPoint& output, WalletBatch* batch)
     AssertLockHeld(cs_wallet);
     setLockedCoins.insert(output);
     RecalculateMixedCredit(output.hash);
-    if (batch) {
-        return batch->WriteLockedUTXO(output);
-    }
+    // a lock that could not be written stays the mixing session's, if it was
+    if (batch && !batch->WriteLockedUTXO(output)) return false;
+    m_mixing_locks.erase(output);
     return true;
 }
 
@@ -5183,6 +5183,7 @@ bool CWallet::UnlockCoin(const COutPoint& output, WalletBatch* batch)
 {
     AssertLockHeld(cs_wallet);
     bool was_locked = setLockedCoins.erase(output);
+    m_mixing_locks.erase(output);
     RecalculateMixedCredit(output.hash);
     if (batch && was_locked) {
         return batch->EraseLockedUTXO(output);
@@ -5197,9 +5198,33 @@ bool CWallet::UnlockAllCoins()
     WalletBatch batch(GetDatabase());
     for (auto it = setLockedCoins.begin(); it != setLockedCoins.end(); ++it) {
         success &= batch.EraseLockedUTXO(*it);
+        RecalculateMixedCredit(it->hash);
     }
     setLockedCoins.clear();
+    m_mixing_locks.clear();
     return success;
+}
+
+std::optional<uint64_t> CWallet::LockCoinForMixing(const COutPoint& output)
+{
+    AssertLockHeld(cs_wallet);
+    if (!setLockedCoins.insert(output).second) return std::nullopt;
+    m_mixing_locks[output] = ++m_last_mixing_lock_id;
+    RecalculateMixedCredit(output.hash);
+    return m_last_mixing_lock_id;
+}
+
+bool CWallet::IsLockedForMixing(const COutPoint& output, uint64_t id) const
+{
+    AssertLockHeld(cs_wallet);
+    const auto it{m_mixing_locks.find(output)};
+    return it != m_mixing_locks.end() && it->second == id;
+}
+
+void CWallet::UnlockCoinForMixing(const COutPoint& output, uint64_t id)
+{
+    AssertLockHeld(cs_wallet);
+    if (IsLockedForMixing(output, id)) UnlockCoin(output);
 }
 
 bool CWallet::IsLockedCoin(uint256 hash, unsigned int n) const

@@ -308,12 +308,31 @@ void CCoinJoinClientSession::UnlockCoins()
             UninterruptibleSleep(std::chrono::milliseconds{50});
             continue;
         }
-        for (const auto& outpoint : vecOutPointLocked)
-            m_wallet->UnlockCoin(outpoint);
+        for (const auto& [outpoint, id] : m_locked_coins)
+            m_wallet->UnlockCoinForMixing(outpoint, id);
         break;
     }
 
-    vecOutPointLocked.clear();
+    m_locked_coins.clear();
+}
+
+bool CCoinJoinClientSession::LockCoin(const COutPoint& outpoint)
+{
+    AssertLockHeld(m_wallet->cs_wallet);
+    const auto id{m_wallet->LockCoinForMixing(outpoint)};
+    if (id) m_locked_coins.emplace_back(outpoint, *id);
+    return id.has_value();
+}
+
+bool CCoinJoinClientSession::HoldsCollateral() const
+{
+    AssertLockHeld(m_wallet->cs_wallet);
+    return std::all_of(txMyCollateral.vin.begin(), txMyCollateral.vin.end(), [&](const CTxIn& txin) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
+        return !m_wallet->IsSpent(txin.prevout.hash, txin.prevout.n) &&
+               std::any_of(m_locked_coins.begin(), m_locked_coins.end(), [&](const auto& locked) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
+                   return locked.first == txin.prevout && m_wallet->IsLockedForMixing(locked.first, locked.second);
+               });
+    });
 }
 
 bilingual_str CCoinJoinClientSession::GetStatus(bool fWaitForBlock) const
@@ -1017,7 +1036,11 @@ std::optional<bool> CCoinJoinClientSession::PrepareAttempt(ChainstateManager& ch
             return false;
         }
     } else {
-        if (!CoinJoin::IsCollateralValid(chainman, m_isman, mempool, CTransaction(txMyCollateral))) {
+        // the one kept from an earlier attempt, unless its coin was locked by the user or another session or spent since
+        const bool taken{std::any_of(txMyCollateral.vin.begin(), txMyCollateral.vin.end(), [&](const CTxIn& txin) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
+            return m_wallet->IsLockedCoin(txin.prevout.hash, txin.prevout.n) || m_wallet->IsSpent(txin.prevout.hash, txin.prevout.n);
+        })};
+        if (taken || !CoinJoin::IsCollateralValid(chainman, m_isman, mempool, CTransaction(txMyCollateral))) {
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- invalid collateral, recreating...\n");
             if (!CreateCollateralTransaction(txMyCollateral, strReason)) {
                 WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- create collateral error: %s\n", strReason);
@@ -1027,8 +1050,7 @@ std::optional<bool> CCoinJoinClientSession::PrepareAttempt(ChainstateManager& ch
     }
     // lock the funds we're going to use for our collateral
     for (const auto& txin : txMyCollateral.vin) {
-        m_wallet->LockCoin(txin.prevout);
-        vecOutPointLocked.push_back(txin.prevout);
+        if (!LockCoin(txin.prevout)) return false; // not reached: the collateral spends no locked coin
     }
     return std::nullopt;
 }
@@ -1057,6 +1079,8 @@ bool CCoinJoinClientSession::DoAttempt(ChainstateManager& chainman, CConnman& co
         if (StartNewQueue(nBalanceNeedsAnonymized, connman)) return true;
     }
 
+    // no session: the collateral is free for the next attempt
+    UnlockCoins();
     strAutoDenomResult = _("No compatible Masternode found.");
     return false;
 }
@@ -1433,6 +1457,18 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
 {
     if (!pendingDsaRequest) return false;
 
+    // The wallet is held from the look at the collateral's coin until the request is sent, so nobody takes the coin in
+    // between. While it is busy the request waits for the next round of the maintenance.
+    TRY_LOCK(m_wallet->cs_wallet, lockWallet);
+    if (!lockWallet) return false;
+    if (!HoldsCollateral()) {
+        WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- the coin of the collateral was taken, the request to %s is dropped\n",
+                         __func__, pendingDsaRequest.GetAddr().ToStringAddrPort());
+        UnlockCoins();
+        WITH_LOCK(cs_coinjoin, SetNull());
+        return false;
+    }
+
     bool fDone = connman.ForNode(pendingDsaRequest.GetAddr(), [this, &connman](CNode* pnode) {
         WalletCJLogPrint(m_wallet, "-- processing dsa queue for addr=%s\n", pnode->addr.ToStringAddrPort());
         nTimeLastSuccessfulStep = GetTime();
@@ -1446,6 +1482,8 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
     } else if (pendingDsaRequest.IsExpired()) {
         WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- failed to connect to %s\n", __func__,
                          pendingDsaRequest.GetAddr().ToStringAddrPort());
+        // the session ends here, before its own timeout: its collateral is free for the next attempt
+        UnlockCoins();
         WITH_LOCK(cs_coinjoin, SetNull());
     }
 
@@ -1633,8 +1671,7 @@ bool CCoinJoinClientSession::PrepareDenominate(int nMinRounds, int nMaxRounds, s
     }
 
     for (const auto& [txDsIn, txDsOut] : vecPSInOutPairsRet) {
-        m_wallet->LockCoin(txDsIn.prevout);
-        vecOutPointLocked.push_back(txDsIn.prevout);
+        LockCoin(txDsIn.prevout);
     }
 
     return true;
@@ -1824,9 +1861,8 @@ bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& tx
     const auto& output = vCoins.at(GetRand(vCoins.size()));
     const CTxOut txout = output.tx->tx->vout[output.i];
 
-    txCollateral.vin.clear();
-    txCollateral.vin.emplace_back(output.tx->GetHash(), output.i);
-    txCollateral.vout.clear();
+    CMutableTransaction tx;
+    tx.vin.emplace_back(output.tx->GetHash(), output.i);
 
     // pay collateral charge in fees
     // NOTE: no need for protobump patch here,
@@ -1836,22 +1872,26 @@ bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& tx
         CScript scriptChange;
         CTxDestination dest;
         ReserveDestination reserveDest(m_wallet.get());
-        bool success = reserveDest.GetReservedDestination(dest, true);
-        assert(success); // should never fail, as we just unlocked
+        // a wallet can have no address of its own for the change (one with imported external descriptors only)
+        if (!reserveDest.GetReservedDestination(dest, true)) {
+            strReason = "No address for the change of the collateral transaction!";
+            return false;
+        }
         scriptChange = GetScriptForDestination(dest);
         reserveDest.KeepDestination();
         // return change
-        txCollateral.vout.emplace_back(txout.nValue - CoinJoin::GetCollateralAmount(), scriptChange);
+        tx.vout.emplace_back(txout.nValue - CoinJoin::GetCollateralAmount(), scriptChange);
     } else { // txout.nValue < CoinJoin::GetCollateralAmount() * 2
         // create dummy data output only and pay everything as a fee
-        txCollateral.vout.emplace_back(0, CScript() << OP_RETURN);
+        tx.vout.emplace_back(0, CScript() << OP_RETURN);
     }
 
-    if (!m_wallet->SignTransaction(txCollateral)) {
+    if (!m_wallet->SignTransaction(tx)) {
         strReason = "Unable to sign collateral transaction!";
         return false;
     }
 
+    txCollateral = tx;
     return true;
 }
 
