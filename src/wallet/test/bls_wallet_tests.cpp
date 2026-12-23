@@ -481,6 +481,39 @@ BOOST_AUTO_TEST_CASE(a_locked_wallet_still_knows_its_bls_outputs)
     BOOST_CHECK(Signs(*wallet, second));
 }
 
+// From a full unlock back to mixing and staking only, as the GUI goes when it has unlocked the wallet fully for one
+// action: the BLS secrets go as they do with a lock, and the wallet stays unlocked for mixing.
+BOOST_AUTO_TEST_CASE(going_back_to_mixing_only_takes_the_bls_secrets_away)
+{
+    const SecureString passphrase{"bls-wallet-test-passphrase"};
+    auto wallet = MakeWallet(m_node, "bls-back-to-mixing", /*descriptors=*/false);
+    BOOST_REQUIRE(wallet->EncryptWallet(passphrase));
+    BOOST_REQUIRE(wallet->Unlock(passphrase));
+    CPubKey pubkey;
+    const CScript held = NewBLSScript(*wallet, &pubkey);
+    BOOST_REQUIRE(wallet->Lock());
+    BOOST_REQUIRE(wallet->Unlock(passphrase, /*fForMixingOnly=*/true));
+    BOOST_REQUIRE(wallet->Unlock(passphrase));
+    CKey secret;
+    BOOST_REQUIRE(wallet->GetBLSKey(pubkey.GetID(), secret));
+
+    BOOST_REQUIRE(wallet->Lock(/*fForMixing=*/true));
+    BOOST_CHECK(wallet->IsLocked());
+    BOOST_CHECK(!wallet->IsLocked(/*fForMixing=*/true));
+    LegacyScriptPubKeyMan* spk_man = wallet->GetLegacyScriptPubKeyMan();
+    BOOST_REQUIRE(spk_man);
+    BOOST_CHECK(!spk_man->HaveBLSKey(pubkey.GetID()));
+    BOOST_CHECK(!wallet->GetBLSKey(pubkey.GetID(), secret));
+    BOOST_CHECK_EQUAL(Mine(*wallet, held), ISMINE_SPENDABLE);
+
+    // Nor can the wallet sign with it, and it says so the same way as after an unlock for mixing only.
+    BOOST_CHECK(!Signs(*wallet, held));
+
+    BOOST_REQUIRE(wallet->Unlock(passphrase));
+    BOOST_CHECK(wallet->GetBLSKey(pubkey.GetID(), secret));
+    BOOST_CHECK(Signs(*wallet, held));
+}
+
 // A wallet file with one BLS key, in the three states the tests below open it in.
 struct OpenedWalletSetup : public WalletTestingSetup {
     const SecureString passphrase{"bls-wallet-test-passphrase"};

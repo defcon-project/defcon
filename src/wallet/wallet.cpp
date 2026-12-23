@@ -6529,8 +6529,10 @@ bool CWallet::Lock(bool fAllowMixing)
                 memory_cleanse(vMasterKey.data(), vMasterKey.size() * sizeof(decltype(vMasterKey)::value_type));
                 vMasterKey.clear();
             }
-            ClearBLSSecrets();
         }
+        // Not only when locked: an unlock for mixing and staking only decrypts no BLS key either, so none stays decrypted
+        // when the wallet goes back to that from a full unlock.
+        ClearBLSSecrets();
         // Under the same lock as the key. Written after it was released, an unlock for mixing only
         // that completed in between kept its key but lost its restriction: the wallet was then fully
         // unlocked, which neither call asked for.
@@ -6599,6 +6601,7 @@ bool CWallet::Unlock(const CKeyingMaterial& vMasterKeyIn, bool fForMixingOnly, b
         }
         vMasterKey = vMasterKeyIn;
         fOnlyMixingAllowed = fForMixingOnly;
+        if (fForMixingOnly) ClearBLSSecrets();
         if (!fForMixingOnly && (!MigrateLegacyBLSKeys() || !LoadCryptedBLSKeys())) {
             memory_cleanse(vMasterKey.data(), vMasterKey.size() * sizeof(decltype(vMasterKey)::value_type));
             vMasterKey.clear();
