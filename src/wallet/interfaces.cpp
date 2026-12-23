@@ -5,6 +5,7 @@
 #include <interfaces/wallet.h>
 
 #include <coinjoin/client.h>
+#include <coinjoin/options.h>
 #include <consensus/amount.h>
 #include <interfaces/chain.h>
 #include <interfaces/coinjoin.h>
@@ -452,14 +453,10 @@ public:
     }
     CAmount getAvailableBalance(const CCoinControl& coin_control) override
     {
-        if (coin_control.IsUsingCoinJoin()) {
-            // What a "mixed only" payment can spend: fully mixed coins of all eight amounts (CJ4).
-            CAmount dfcn_scale_anonymized{0};
-            const auto bal{m_wallet->GetBalance(0, coin_control.m_avoid_address_reuse, false, &coin_control, &dfcn_scale_anonymized)};
-            return bal.m_anonymized + dfcn_scale_anonymized;
-        } else {
-            return m_wallet->GetAvailableBalance(&coin_control);
-        }
+        // The coins the payment itself chooses from. With CoinJoin its coin type leaves the fully mixed ones, of all eight
+        // amounts (CJ4), without those the user locked; with CoinJoin turned off meanwhile there is nothing to offer.
+        if (coin_control.IsUsingCoinJoin() && !CCoinJoinClientOptions::IsEnabled()) return 0;
+        return m_wallet->GetAvailableBalance(&coin_control);
     }
     isminetype txinIsMine(const CTxIn& txin) override
     {
