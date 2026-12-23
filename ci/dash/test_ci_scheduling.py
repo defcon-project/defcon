@@ -804,11 +804,11 @@ class SchedulingTest(unittest.TestCase):
     def test_original_unit_selection_is_preserved(self):
         # The exceptions are the ones the single process was given as '!name' filters, less the suites brought back
         # since (denialofservice_tests, transaction_tests, validation_chainstate_tests: 2026-11-15; bip39_tests,
-        # evo_utils_tests, util_tests: 2026-11-17), and nothing else selects.
+        # evo_utils_tests, util_tests: 2026-11-17; bip324_tests, governance_validators_tests: 2026-12-23), and nothing
+        # else selects.
         unit = run_script(step_text(self.checks, 'Unit suites (all but the named exceptions)'))
-        self.assertEqual(['bip324_tests:blockencodings_tests:'
-                          'descriptor_tests:dynamic_activation_thresholds_tests:'
-                          'governance_validators_tests:key_io_tests:miner_tests/CreateNewBlock_validity'],
+        self.assertEqual(['blockencodings_tests:descriptor_tests:dynamic_activation_thresholds_tests:'
+                          'key_io_tests:miner_tests/CreateNewBlock_validity'],
                          re.findall(r"--exclude='([^']+)'", unit))
         self.assertNotIn('--run_test', unit)
         self.assertEqual(1, unit.count('./src/test/test_defcon'))
