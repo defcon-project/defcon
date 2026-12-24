@@ -254,6 +254,7 @@ static RPCHelpMan gobject_list_prepared()
 {
     std::shared_ptr<CWallet> const wallet = GetWalletForJSONRPCRequest(request);
     if (!wallet) return NullUniValue;
+    LOCK(wallet->cs_wallet);
     EnsureWalletIsUnlocked(*wallet);
 
     int64_t nCount = request.params.empty() ? 10 : ParseInt64V(request.params[0], "count");
@@ -261,7 +262,6 @@ static RPCHelpMan gobject_list_prepared()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Negative count");
     }
     // Get a list of all prepared governance objects stored in the wallet
-    LOCK(wallet->cs_wallet);
     std::vector<const Governance::Object*> vecObjects = wallet->GetGovernanceObjects();
     // Sort the vector by the object creation time/hex data
     std::sort(vecObjects.begin(), vecObjects.end(), [](const Governance::Object* a, const Governance::Object* b) {
@@ -270,7 +270,8 @@ static RPCHelpMan gobject_list_prepared()
     });
 
     UniValue jsonArray(UniValue::VARR);
-    for (auto it = vecObjects.begin() + std::max<int>(0, vecObjects.size() - nCount); it != vecObjects.end(); ++it) {
+    const size_t nSkipped = vecObjects.size() - std::min<uint64_t>(vecObjects.size(), nCount);
+    for (auto it = vecObjects.begin() + nSkipped; it != vecObjects.end(); ++it) {
         jsonArray.push_back((*it)->ToJson());
     }
 

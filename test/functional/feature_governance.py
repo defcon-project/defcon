@@ -84,6 +84,9 @@ class DashGovernanceTest(DashTestFramework):
                     for i in range(3)]
         self.mine(6)
         assert_equal(len(self.nodes[0].gobject("list-prepared")), 3)
+        # A count far above the number of objects returns them all
+        for count in [2**32, 2**32 - 1, 2**63 - 1]:
+            assert_equal(len(self.nodes[0].gobject("list-prepared", count)), 3)
         hashes = [self.nodes[0].gobject("submit", "0", 1, proposal_time, p["hex"], p["collateralHash"]) for p in prepared]
         for node in self.nodes:
             self.wait_until(lambda: len(node.gobject("list", "valid", "proposals")) == 3)
