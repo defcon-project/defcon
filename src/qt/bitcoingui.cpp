@@ -3014,9 +3014,21 @@ void BitcoinGUI::setStakingStatus()
 {
     const auto icon = [this](const char* classic, const char* glyph, GUIUtil::ThemedColor color) {
         const QSize size(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
+        const QString svg{QString(":/icons/tabler/") + glyph + ".svg"};
         if (GUIUtil::isModernTheme()) {
-            GUIUtil::setTintedSvgPixmap(labelStakingIcon, QString(":/icons/tabler/") + glyph + ".svg",
-                size, GUIUtil::getThemedQColor(color));
+            GUIUtil::setTintedSvgPixmap(labelStakingIcon, svg, size, GUIUtil::getThemedQColor(color));
+        } else if (GUIUtil::dashThemeActive()) {
+            // Light and Dark: the same glyphs. setTintedSvgPixmap draws in the modern theme only; here the next tick
+            // follows a move to a screen with another scale. Two tints are not the themed ones, which would be
+            // fainter than the pictures these glyphs replace: red for a stall on the light bar (the orange gives
+            // 2.5:1), and the picture's own green for staking on the dark one.
+            QColor tint{GUIUtil::getThemedQColor(color)};
+            if (GUIUtil::themeIsDark()) {
+                if (color == GUIUtil::ThemedColor::GREEN) tint = QColor(83, 189, 92);
+            } else if (color == GUIUtil::ThemedColor::ORANGE) {
+                tint = GUIUtil::getThemedQColor(GUIUtil::ThemedColor::RED);
+            }
+            labelStakingIcon->setPixmap(GUIUtil::getTintedSvgPixmap(svg, size, tint, labelStakingIcon->devicePixelRatioF()));
         } else {
             labelStakingIcon->setPixmap(QIcon(QString(":/icons/") + classic).pixmap(size));
         }
