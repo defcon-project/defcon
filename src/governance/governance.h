@@ -420,6 +420,8 @@ private:
 
     bool ProcessVote(CNode* pfrom, const CGovernanceVote& vote, CGovernanceException& exception, CConnman& connman);
 
+    //! Announces a trigger that this node keeps once more, when it is old enough for every peer to take it.
+    void ScheduleTriggerRelay(const CGovernanceObject& govobj) EXCLUSIVE_LOCKS_REQUIRED(cs);
 
     void CheckOrphanVotes(CGovernanceObject& govobj, PeerManager& peerman);
 

@@ -18,10 +18,15 @@
 #include <governance/vote.h>
 #include <key.h>
 #include <masternode/meta.h>
+#include <masternode/sync.h>
 #include <messagesigner.h>
+#include <net.h>
+#include <net_processing.h>
 #include <netbase.h>
+#include <netfulfilledman.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
+#include <protocol.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
 #include <script/sign.h>
@@ -29,6 +34,7 @@
 #include <script/standard.h>
 #include <streams.h>
 #include <sync.h>
+#include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
 #include <util/time.h>
@@ -37,9 +43,12 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -180,13 +189,36 @@ struct VoteChainSetup : public TestChainSetup {
         return tx;
     }
 
-    // A trigger for the next superblock, signed by the masternode as it comes from a peer
-    CGovernanceObject MakeTrigger() const
+    // The node takes and relays governance objects, and checks the rate of a masternode's triggers
+    void Sync()
+    {
+        BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+        m_node.mn_sync->SwitchToNextAsset();
+        m_node.mn_sync->SwitchToNextAsset();
+        BOOST_REQUIRE(m_node.mn_sync->IsSynced());
+        BOOST_REQUIRE(!WITH_LOCK(::cs_main, return m_node.chainman->ActiveChainstate().IsInitialBlockDownload()));
+    }
+
+    // A trigger for the next superblock
+    CGovernanceObject MakeTrigger() const { return MakeTrigger(GetTime()); }
+    CGovernanceObject MakeTrigger(int64_t time) const
     {
         int last{0}, next{0};
         CSuperblock::GetNearestSuperblocksHeights(m_node.govman->GetCachedBlockHeight(), last, next);
         const CGovernancePayment payment{PKHash{owner_key.GetPubKey()}, COIN, uint256::ONE};
-        CGovernanceObject trigger{uint256{}, 1, GetTime(), uint256{}, CSuperblock{next, {payment}}.GetHexStrData()};
+        return SignedTrigger(time, CSuperblock{next, {payment}}.GetHexStrData());
+    }
+
+    // A trigger that names no superblock: it is valid by itself, and AddNewTrigger refuses it once it is stored
+    CGovernanceObject MakeRefusedTrigger(int64_t time) const
+    {
+        return SignedTrigger(time, "7b2274797065223a327d"); // {"type":2}
+    }
+
+    // Signed by the masternode, as it comes from a peer
+    CGovernanceObject SignedTrigger(int64_t time, const std::string& data_hex) const
+    {
+        CGovernanceObject trigger{uint256{}, 1, time, uint256{}, data_hex};
         trigger.SetMasternodeOutpoint(collateral);
         Governance::Object data{trigger.Object()};
         data.vchSig = operator_key.Sign(trigger.GetSignatureHash(), /*specificLegacyScheme=*/false).ToByteVector(false);
@@ -197,6 +229,22 @@ struct VoteChainSetup : public TestChainSetup {
         return received;
     }
 };
+
+// How often the messages queued for the peer announce the object
+size_t CountAnnouncements(CNode& peer, const uint256& hash)
+{
+    LOCK(peer.cs_vSend);
+    size_t count{0};
+    for (const auto& msg : peer.vSendMsg) {
+        if (msg.m_type != NetMsgType::INV) continue;
+        CDataStream stream{msg.data, SER_NETWORK, PROTOCOL_VERSION};
+        std::vector<CInv> invs;
+        stream >> invs;
+        count += std::count_if(invs.begin(), invs.end(),
+                               [&](const CInv& inv) { return inv.type == MSG_GOVERNANCE_OBJECT && inv.hash == hash; });
+    }
+    return count;
+}
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(governance_vote_processing_tests, VoteSetup)
@@ -294,6 +342,73 @@ BOOST_AUTO_TEST_CASE(rejected_vote_leaves_no_record)
     BOOST_CHECK(object.ProcessVote(*m_node.mn_metaman, *m_node.govman, list, VotingKeyVote(mn, NOW), exception));
     BOOST_REQUIRE(object.GetCurrentMNVotes(mn.collateral, record));
     BOOST_CHECK_EQUAL(record.mapInstances.at(VOTE_SIGNAL_FUNDING).nCreationTime, NOW);
+}
+
+// A trigger that is refused after it was stored counts in the rate of its masternode, as one that is kept does. Before
+// (dash#7521), a masternode with no trigger that was kept had no rate, and the node checked and stored every one.
+BOOST_FIXTURE_TEST_CASE(refused_triggers_count_in_the_masternodes_rate, VoteChainSetup)
+{
+    Sync();
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    auto& manager = *Assert(m_node.govman);
+    const auto peer{MakeTestPeer(31)};
+    m_node.peerman->InitializeNode(*peer, NODE_NETWORK);
+    const int64_t now{GetTime()};
+    int stored{0};
+    for (int i{0}; i < 3 * RATE_BUFFER_SIZE; ++i) {
+        const CGovernanceObject trigger{MakeRefusedTrigger(now + i)};
+        const uint256 hash{trigger.GetHash()};
+        AnnounceInv(*m_node.peerman, *peer, CInv{MSG_GOVERNANCE_OBJECT, hash});
+        CDataStream stream{SER_NETWORK, PROTOCOL_VERSION};
+        stream << trigger;
+        SendMessage(*m_node.peerman, *peer, NetMsgType::MNGOVERNANCEOBJECT, std::move(stream));
+        if (!manager.HaveObjectForHash(hash)) continue;
+        ++stored;
+        const bool marked_for_deletion{
+            WITH_LOCK(manager.cs, return manager.FindConstGovernanceObject(hash)->IsSetCachedDelete())};
+        BOOST_CHECK(marked_for_deletion);
+    }
+    // There is a rate once the buffer is full, and one trigger a second is far above the limit
+    BOOST_CHECK_EQUAL(stored, RATE_BUFFER_SIZE - 1);
+    BOOST_CHECK_EQUAL(MisbehaviorScore(*m_node.peerman, *peer), 0);
+    m_node.peerman->FinalizeNode(*peer);
+}
+
+// A trigger created almost an hour ahead is announced once more when it is older. A refused one is not, although it
+// counts in the rate.
+BOOST_FIXTURE_TEST_CASE(a_refused_trigger_is_not_announced_later, VoteChainSetup)
+{
+    Sync();
+    auto& manager = *Assert(m_node.govman);
+    const int64_t now{GetTime()};
+    CGovernanceObject kept{MakeTrigger(now + 3550)};
+    CGovernanceObject refused{MakeRefusedTrigger(now + 3550)};
+    manager.AddGovernanceObject(kept, *m_node.peerman);
+    manager.AddGovernanceObject(refused, *m_node.peerman);
+    BOOST_REQUIRE(manager.HaveObjectForHash(kept.GetHash()));
+    BOOST_REQUIRE(manager.HaveObjectForHash(refused.GetHash()));
+
+    // A peer that connects after the first announcement
+    const auto peer{MakeTestPeer(32)};
+    m_node.peerman->InitializeNode(*peer, NODE_NETWORK);
+    struct Connection {
+        CConnman& connman;
+        CNode& node;
+        Connection(CConnman& connman_in, CNode& node_in) : connman(connman_in), node(node_in) { ConnmanTestMsg::AddNodeTo(connman, node); }
+        ~Connection() { ConnmanTestMsg::RemoveNodeFrom(connman, node); }
+    };
+    const Connection connection{*m_node.connman, *peer};
+    const auto announced = [&](const CGovernanceObject& trigger) {
+        LOCK(NetEventsInterface::g_msgproc_mutex);
+        manager.CheckPostponedObjects(*m_node.peerman);
+        m_node.peerman->SendMessages(peer.get());
+        return CountAnnouncements(*peer, trigger.GetHash());
+    };
+    BOOST_CHECK_EQUAL(announced(kept), 0U);
+    SetMockTime(now + 120);
+    BOOST_CHECK_EQUAL(announced(kept), 1U);
+    BOOST_CHECK_EQUAL(announced(refused), 0U);
+    m_node.peerman->FinalizeNode(*peer);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
