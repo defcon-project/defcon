@@ -412,8 +412,12 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
     // question and its details have to name the wallet alike.
     const bool multiwallet = model->isMultiwallet();
     const QString wallet_name = model->getWalletName();
-    for (const SendCoinsRecipient &rcp : m_current_transaction->getRecipients())
+    const QList<SendCoinsRecipient> paid = m_current_transaction->getRecipients();
+    for (int i = 0; i < paid.size(); ++i)
     {
+        const SendCoinsRecipient& rcp = paid.at(i);
+        // The amount shown is the one the recipient gets: less than the one entered if the fee is taken out of it.
+        const bool fee_subtracted = rcp.amount < recipients.at(i).amount;
         const auto element = [&](bool rich) -> QString {
             const auto users = [rich](const QString& text) { return rich ? GUIUtil::HtmlEscape(text) : text; };
             // generate amount string with wallet name in case of multiwallet
@@ -421,10 +425,14 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
             if (multiwallet) {
                 amount.append(tr(" from wallet '%1'").arg(users(wallet_name)));
             }
+            QString line;
             if (rcp.label.length() > 0) { // label with address
-                return tr("%1 to '%2'").arg(amount, users(rcp.label)) + QString(" (%1)").arg(rcp.address);
+                line = tr("%1 to '%2'").arg(amount, users(rcp.label)) + QString(" (%1)").arg(rcp.address);
+            } else {
+                line = tr("%1 to %2").arg(amount, rcp.address); // just address
             }
-            return tr("%1 to %2").arg(amount, rcp.address); // just address
+            //: %1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".
+            return fee_subtracted ? tr("%1 (fee subtracted from amount)").arg(line) : line;
         };
         formatted.append(element(true));
         formatted_plain.append(element(false));

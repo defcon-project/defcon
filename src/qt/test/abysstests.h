@@ -136,6 +136,7 @@ private Q_SLOTS:
     void sidebarMoreWalletGate();
     void quickButtonsCompact();
     void sendConfirmationEscapes();
+    void sendConfirmationFeeNote();
     void closedPageConnections();
     void optionsLanguageGone();
     void optionsCancelTheme();
