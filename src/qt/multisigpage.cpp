@@ -112,10 +112,13 @@ MultisigPage::MultisigPage(QWidget* parent) :
     // the raw data (kept collapsed so the default view stays simple).
     m_details_group = new QGroupBox(tr("Selected profile"), this);
     auto* details = new QVBoxLayout(m_details_group);
+    // The names come from a cosigner's setup file: they are text, whatever they look like.
     m_details_header = new QLabel(m_details_group);
+    m_details_header->setTextFormat(Qt::PlainText);
     m_details_header->setTextInteractionFlags(Qt::TextSelectableByMouse);
     details->addWidget(m_details_header);
     m_details_cosigners = new QLabel(m_details_group);
+    m_details_cosigners->setTextFormat(Qt::PlainText);
     m_details_cosigners->setWordWrap(true);
     m_details_cosigners->setTextInteractionFlags(Qt::TextSelectableByMouse);
     details->addWidget(m_details_cosigners);
@@ -565,11 +568,11 @@ void MultisigPage::updateDetailsPanel()
     m_details_group->setVisible(true);
 
     const QString network = entry.network.isEmpty() ? MultisigUtil::CurrentNetworkId() : entry.network;
+    // All at once: a name with "%1" in it would take the next value.
     m_details_header->setText(tr("%1 — %2-of-%3 multisig • %4")
-        .arg(entry.label.isEmpty() ? tr("(unnamed profile)") : entry.label)
-        .arg(entry.required_sigs)
-        .arg(entry.totalKeys())
-        .arg(MultisigUtil::NetworkDisplayName(network)));
+        .arg(entry.label.isEmpty() ? tr("(unnamed profile)") : entry.label,
+             QString::number(entry.required_sigs), QString::number(entry.totalKeys()),
+             MultisigUtil::NetworkDisplayName(network)));
 
     QStringList cosigner_lines;
     for (int i = 0; i < entry.pubkeys.size(); ++i) {

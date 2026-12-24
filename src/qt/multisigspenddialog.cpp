@@ -190,6 +190,7 @@ void MultisigSpendDialog::setupUi(bool with_build_stage)
     auto* manage_layout = new QVBoxLayout(m_manage_group);
 
     m_progress_label = new QLabel(m_manage_group);
+    m_progress_label->setTextFormat(Qt::PlainText); // names cosigners, as a setup file gave them
     m_progress_label->setWordWrap(true);
     manage_layout->addWidget(m_progress_label);
 
@@ -650,7 +651,9 @@ void MultisigSpendDialog::populateValidationPanel()
         }
         QString text = icon + QLatin1Char(' ') + check.text;
         if (!check.detail.isEmpty()) text += QStringLiteral(" — ") + check.detail;
-        auto* row = new QLabel(text, m_validation_layout->parentWidget());
+        auto* row = new QLabel(m_validation_layout->parentWidget());
+        row->setTextFormat(Qt::PlainText); // can name cosigners
+        row->setText(text);
         row->setWordWrap(true);
         row->setStyleSheet(GUIUtil::getThemedStyleQString(style));
         m_validation_layout->addWidget(row);
