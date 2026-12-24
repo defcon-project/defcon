@@ -139,6 +139,7 @@ public:
     {
         m_wallet->MarkDirty();
     }
+    uint64_t getDirtyCount() override { return m_wallet->GetDirtyCount(); }
     bool encryptWallet(const SecureString& wallet_passphrase) override
     {
         return m_wallet->EncryptWallet(wallet_passphrase);

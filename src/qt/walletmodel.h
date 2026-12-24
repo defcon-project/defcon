@@ -192,10 +192,11 @@ private:
     EncryptionStatus cachedEncryptionStatus;
     QTimer* timer;
     int cachedNumISLocks;
-    int cachedCoinJoinRounds;
 
     // Block hash denoting when the last balance update was done.
     uint256 m_cached_last_update_tip{};
+    // The wallet's getDirtyCount() at that update.
+    uint64_t m_cached_dirty_count{0};
 
     void subscribeToCoreSignals();
     void unsubscribeFromCoreSignals();

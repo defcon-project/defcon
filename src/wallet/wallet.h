@@ -957,6 +957,9 @@ private:
     /** WalletFlags set on this wallet. */
     std::atomic<uint64_t> m_wallet_flags{0};
 
+    //! See GetDirtyCount().
+    std::atomic<uint64_t> m_dirty_count{0};
+
     bool SetAddressBookWithDB(WalletBatch& batch, const CTxDestination& address, const std::string& strName, const std::string& strPurpose);
 
     //! Unsets a wallet flag and saves it to disk
@@ -1288,6 +1291,8 @@ public:
     DBErrors ReorderTransactions();
 
     void MarkDirty();
+    /** How many times MarkDirty() dropped the transactions' cached amounts: a balance read before the last one can be old. */
+    uint64_t GetDirtyCount() const { return m_dirty_count; }
 
     //! Callback for updating transaction metadata in mapWallet.
     //!
