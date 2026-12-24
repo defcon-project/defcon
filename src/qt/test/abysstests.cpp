@@ -1195,6 +1195,106 @@ void AbyssTests::cliFontDoesNotPersist()
     QCOMPARE(GUIUtil::hasExplicitFontFamily(), marker == 1);
 }
 
+void AbyssTests::storedFontsNotValid()
+{
+    // U13-D: a stored font setting that the wallet does not start with gives way to the default, as if none had been
+    // stored. Before, an unknown family left the start with an exception, and a weight or a scale out of range ended it
+    // as an argument would. Any other stays as it is, also one that is read as another number than it looks, and all do
+    // while an argument is given.
+    RestoreAppearance restore;
+    QSettings settings;
+    std::vector<std::pair<QString, QVariant>> old_settings;
+    for (const char* key : {"fontFamily", "fontFamilyExplicit", "fontScale", "fontWeightNormal", "fontWeightNormalExplicit", "fontWeightBold"}) {
+        old_settings.emplace_back(key, settings.value(key));
+    }
+    std::vector<std::pair<std::string, std::optional<std::string>>> old_args;
+    for (const char* arg : {"font-family", "font-scale", "font-weight-normal", "font-weight-bold"}) {
+        const std::string name{std::string("-") + arg};
+        old_args.emplace_back(arg, gArgs.IsArgSet(name) ? std::make_optional(gArgs.GetArg(name, "")) : std::nullopt);
+    }
+    // A model sets the weights of the family it sets: each family gets its own back, as in abyssNormalWeight.
+    const GUIUtil::FontFamily old_family = GUIUtil::getFontFamily();
+    const bool old_family_explicit = GUIUtil::hasExplicitFontFamily();
+    const bool old_weight_explicit = GUIUtil::hasExplicitFontWeightNormal();
+    std::vector<std::tuple<GUIUtil::FontFamily, QFont::Weight, QFont::Weight>> old_weights;
+    if (GUIUtil::fontsLoaded()) {
+        for (const auto family : {GUIUtil::FontFamily::SystemDefault, GUIUtil::FontFamily::Montserrat, GUIUtil::FontFamily::Roboto}) {
+            GUIUtil::setFontFamily(family, old_family_explicit);
+            old_weights.emplace_back(family, GUIUtil::getFontWeightNormal(), GUIUtil::getFontWeightBold());
+        }
+        GUIUtil::setFontFamily(old_family, old_family_explicit);
+    }
+    const auto restore_fonts = interfaces::MakeHandler([&] {
+        for (const auto& [arg, value] : old_args) {
+            if (value) gArgs.ForceSetArg("-" + arg, *value); else gArgs.ForceRemoveArg(arg);
+        }
+        for (const auto& [key, value] : old_settings) {
+            if (value.isValid()) settings.setValue(key, value); else settings.remove(key);
+        }
+        for (const auto& [family, normal, bold] : old_weights) {
+            GUIUtil::setFontFamily(family, old_family_explicit);
+            GUIUtil::setFontWeightNormal(normal, old_weight_explicit);
+            GUIUtil::setFontWeightBold(bold);
+        }
+    });
+
+    struct Setting {
+        QString key;
+        std::string arg;
+        QString fallback;
+        QString chosen;
+        std::vector<QVariant> ending; // the start
+        std::vector<QVariant> starting;
+    };
+    const std::vector<Setting> fonts{
+        {"fontFamily", "-font-family", GUIUtil::fontFamilyToString(GUIUtil::getFontFamilyDefault()), "fontFamilyExplicit",
+         {"Open Sans", "", "montserrat", QString(QString(QChar(0xfeff)) + "Roboto") /* "Roboto" as an argument */}, {"Montserrat", "Roboto", "SystemDefault"}},
+        {"fontScale", "-font-scale", QString::number(GUIUtil::getFontScaleDefault()), "",
+         {101, -101, "200%"}, {100, -100, 0, "25%", "large"}},
+        {"fontWeightNormal", "-font-weight-normal", QString::number(GUIUtil::weightToArg(GUIUtil::getFontWeightNormalDefault())), "fontWeightNormalExplicit",
+         {9, -1, "9"}, {0, 8, "thin"}},
+        {"fontWeightBold", "-font-weight-bold", QString::number(GUIUtil::weightToArg(GUIUtil::getFontWeightBoldDefault())), "",
+         {9, 9e-8 /* 0 as a number, "9e-08" as an argument */}, {0, 8, QChar('2') /* 50 as a number */}},
+    };
+    // What is stored for the key, whether a choice is, and the argument, after a start with `stored`.
+    const auto start = [&](const Setting& font, const QVariant& stored, const std::optional<std::string>& given) {
+        for (const auto& [arg, value] : old_args) gArgs.ForceRemoveArg(arg);
+        for (const auto& [key, value] : old_settings) settings.remove(key);
+        settings.setValue(font.key, stored);
+        if (!font.chosen.isEmpty()) settings.setValue(font.chosen, true);
+        if (given) gArgs.ForceSetArg(font.arg, *given);
+        try {
+            OptionsModel options;
+        } catch (const std::exception& e) {
+            return QStringList{e.what()};
+        }
+        const bool chosen = !font.chosen.isEmpty() && settings.value(font.chosen).toBool();
+        return QStringList{settings.value(font.key).toString(), chosen ? "chosen" : "", QString::fromStdString(gArgs.GetArg(font.arg, ""))};
+    };
+    // With the fonts loaded, Init fits a stored weight to the family in use, unless one is given: one that the family
+    // does not have becomes the lightest, or the second lightest for the bold.
+    const auto fitted = [](const Setting& font, const QVariant& stored) {
+        if (!GUIUtil::fontsLoaded() || !font.key.startsWith("fontWeight")) return stored.toString();
+        QFont::Weight weight;
+        if (GUIUtil::weightFromArg(stored.toInt(), weight) && GUIUtil::isSupportedWeight(weight)) return stored.toString();
+        const std::vector<QFont::Weight> supported = GUIUtil::getSupportedWeights();
+        return QString::number(GUIUtil::weightToArg(supported[font.key == "fontWeightBold" && supported.size() > 1 ? 1 : 0]));
+    };
+    for (const Setting& font : fonts) {
+        const QString chosen = font.chosen.isEmpty() ? "" : "chosen";
+        for (const QVariant& stored : font.ending) {
+            QStringList after = start(font, stored, std::nullopt);
+            QVERIFY2(after == QStringList({fitted(font, font.fallback), "", font.fallback}), qPrintable(QString("%1 '%2': %3").arg(font.key, stored.toString(), after.join("|"))));
+            after = start(font, stored, font.fallback.toStdString());
+            QVERIFY2(after == QStringList({stored.toString(), chosen, font.fallback}), qPrintable(QString("%1 '%2', given: %3").arg(font.key, stored.toString(), after.join("|"))));
+        }
+        for (const QVariant& stored : font.starting) {
+            const QStringList after = start(font, stored, std::nullopt);
+            QVERIFY2(after == QStringList({fitted(font, stored), chosen, stored.toString()}), qPrintable(QString("%1 '%2': %3").arg(font.key, stored.toString(), after.join("|"))));
+        }
+    }
+}
+
 void AbyssTests::appearanceFonts()
 {
     if (!GUIUtil::fontsLoaded()) QSKIP("Font preferences require minimal:enable_fonts or a native platform");
