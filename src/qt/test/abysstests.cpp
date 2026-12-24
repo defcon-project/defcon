@@ -733,6 +733,8 @@ void AbyssTests::qrPixels_data()
         QTest::newRow((QString(theme) + "-address").toUtf8()) << QString(theme) << QString("defcon:XtestAddress123456789");
         QTest::newRow((QString(theme) + "-payment").toUtf8()) << QString(theme) << QString("defcon:XtestAddress123456789?amount=1234.56789&label=Regression");
         QTest::newRow((QString(theme) + "-long").toUtf8()) << QString(theme) << QString(900, 'A');
+        // The largest that the wallet makes a code of (MAX_QR_PAYLOAD), in bytes: 177 modules, one pixel each before.
+        QTest::newRow((QString(theme) + "-largest").toUtf8()) << QString(theme) << QString(2900, 'a');
     }
 }
 
@@ -744,7 +746,7 @@ void AbyssTests::qrPixels()
     QFETCH(QString, payload);
     Theme(theme.toUtf8().constData());
     QRImageWidget widget;
-    QVERIFY(widget.setQR(payload, "Black caption on white", 1200));
+    QVERIFY(widget.setQR(payload, "Black caption on white", 2900));
     const QImage image = widget.exportImage();
     QVERIFY(!image.isNull());
     QRcode* code = QRcode_encodeString(payload.toUtf8().constData(), 0, QR_ECLEVEL_L, QR_MODE_8, 1);
@@ -753,7 +755,8 @@ void AbyssTests::qrPixels()
     qInfo() << "QR physical pixels / DPR" << image.size() << image.devicePixelRatio();
     const int side = image.width();
     const int module = side / (code->width + 8);
-    QVERIFY(module >= 1);
+    QVERIFY(module >= 2);
+    if (payload.size() == 2900) QCOMPARE(code->width, 177);
     const int offset = (side - code->width * module) / 2;
     QVERIFY(offset >= 4 * module);
     QVERIFY(side - offset - code->width * module >= 4 * module);
@@ -11398,6 +11401,65 @@ void AbyssTests::savedFilesReported()
             dialog.exportSetupTo(file);
             return Report{dialog.m_status_label->text(), is_error(dialog.m_status_label)};
         });
+    }
+}
+
+void AbyssTests::multisigNamesAreText()
+{
+    // U13-D: the names in a multisig setup file come from a cosigner. The labels that show them show them as they are;
+    // before, one with a tag was read as HTML. On the Multisig page, and in the window that signs and sends.
+    RestoreAppearance restore;
+    WalletFixture fixture(m_node);
+    std::vector<CPubKey> pubkeys;
+    MultisigUtil::Entry entry;
+    for (int i = 0; i < 2; ++i) {
+        CKey key;
+        key.MakeNewKey(true);
+        pubkeys.push_back(key.GetPubKey());
+        entry.pubkeys << QString::fromStdString(HexStr(pubkeys.back()));
+    }
+    const CScript redeem_script = GetScriptForMultisig(2, pubkeys);
+    entry.label = "<b>Treasury</b> %1";
+    entry.cosigner_labels = QStringList{"<b>First</b>", "<b>Second</b>"};
+    entry.address = QString::fromStdString(EncodeDestination(ScriptHash(redeem_script)));
+    entry.redeem_script_hex = QString::fromStdString(HexStr(redeem_script));
+    entry.required_sigs = 2;
+    const auto shows = [](const QLabel* label, const QStringList& names) {
+        for (const QString& name : names) {
+            if (!label->text().contains(name)) return false;
+        }
+        return label->textFormat() == Qt::PlainText;
+    };
+    {
+        QVERIFY(MultisigUtil::AddEntry(QString(), entry));
+        const auto forget = interfaces::MakeHandler([&entry] { MultisigUtil::RemoveEntry(QString(), entry.address); });
+        MultisigPage page;
+        page.refresh();
+        page.m_table->selectRow(page.m_table->rowCount() - 1);
+        page.updateDetailsPanel();
+        QVERIFY2(shows(page.m_details_header, {entry.label}), qPrintable(page.m_details_header->text()));
+        QVERIFY2(shows(page.m_details_cosigners, entry.cosigner_labels), qPrintable(page.m_details_cosigners->text()));
+    }
+    // A spend that neither has signed.
+    CMutableTransaction fund;
+    fund.vin.emplace_back(COutPoint(uint256S("0d00000000000000000000000000000000000000000000000000000000000000"), 0));
+    fund.vout.emplace_back(10 * COIN, GetScriptForDestination(ScriptHash(redeem_script)));
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint(fund.GetHash(), 0));
+    tx.vout.emplace_back(9 * COIN, GetScriptForDestination(PKHash(pubkeys[0])));
+    PartiallySignedTransaction psbtx(tx);
+    psbtx.inputs[0].redeem_script = redeem_script;
+    psbtx.inputs[0].non_witness_utxo = MakeTransactionRef(fund);
+    MultisigSpendDialog dialog(nullptr, fixture.model.get(), fixture.client.get(), entry);
+    dialog.setPsbt(psbtx);
+    QVERIFY2(shows(dialog.m_progress_label, entry.cosigner_labels), qPrintable(dialog.m_progress_label->text()));
+    // The checks name the cosigners whose key the wallet has.
+    dialog.populateValidationPanel();
+    QVERIFY(dialog.m_validation_layout && dialog.m_validation_layout->count() > 0);
+    for (int i = 0; i < dialog.m_validation_layout->count(); ++i) {
+        const auto* row = qobject_cast<QLabel*>(dialog.m_validation_layout->itemAt(i)->widget());
+        QVERIFY(row);
+        QVERIFY2(shows(row, {}), qPrintable(row->text()));
     }
 }
 
