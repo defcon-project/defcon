@@ -30,6 +30,9 @@
 #include <QSettings>
 #include <QStringList>
 
+#include <functional>
+#include <stdexcept>
+
 const char *DEFAULT_GUI_PROXY_HOST = "127.0.0.1";
 
 static const QString GetDefaultProxyAddress();
@@ -43,6 +46,19 @@ OptionsModel::OptionsModel(QObject *parent, bool resetSettings) :
 void OptionsModel::addOverriddenOption(const std::string &option)
 {
     strOverriddenByCommandLine += QString::fromStdString(option) + "=" + QString::fromStdString(gArgs.GetArg(option, "")) + " ";
+}
+
+//! Hands a stored font setting on as an argument; false if one was given. The start ends at an argument that is not
+//! valid: a stored setting that would do that gives way to the default, as if none had been stored or chosen.
+static bool SoftSetFontArg(QSettings& settings, const char* arg, const char* key, const QVariant& fallback, const char* chosen, const std::function<bool()>& valid)
+{
+    if (!gArgs.SoftSetArg(arg, settings.value(key).toString().toStdString())) return false;
+    if (valid()) return true;
+    LogPrintf("The stored setting %s is not valid and is set to its default: %s\n", key, gArgs.GetArg(arg, ""));
+    settings.setValue(key, fallback);
+    if (chosen) settings.remove(chosen);
+    gArgs.ForceSetArg(arg, fallback.toString().toStdString());
+    return true;
 }
 
 // Writes all missing QSettings with their default values
@@ -93,7 +109,14 @@ void OptionsModel::Init(bool resetSettings)
 
     if (!settings.contains("fontFamily"))
         settings.setValue("fontFamily", GUIUtil::fontFamilyToString(GUIUtil::getFontFamilyDefault()));
-    m_font_family_overridden = !gArgs.SoftSetArg("-font-family", settings.value("fontFamily").toString().toStdString());
+    m_font_family_overridden = !SoftSetFontArg(settings, "-font-family", "fontFamily", GUIUtil::fontFamilyToString(GUIUtil::getFontFamilyDefault()), "fontFamilyExplicit", [&settings] {
+        try {
+            GUIUtil::fontFamilyFromString(settings.value("fontFamily").toString()); // as below; a known name is the same as an argument
+            return true;
+        } catch (const std::invalid_argument&) {
+            return false;
+        }
+    });
     if (!m_font_family_overridden) {
         if (GUIUtil::fontsLoaded()) {
             // Older settings always wrote SystemDefault, even if untouched. Preserve
@@ -109,7 +132,10 @@ void OptionsModel::Init(bool resetSettings)
 
     if (!settings.contains("fontScale"))
         settings.setValue("fontScale", GUIUtil::getFontScaleDefault());
-    if (gArgs.SoftSetArg("-font-scale", settings.value("fontScale").toString().toStdString())) {
+    if (SoftSetFontArg(settings, "-font-scale", "fontScale", GUIUtil::getFontScaleDefault(), nullptr, [] {
+            const int scale = gArgs.GetArg("-font-scale", 0);
+            return scale >= -100 && scale <= 100; // as GuiMain checks it
+        })) {
         if (GUIUtil::fontsLoaded()) {
             GUIUtil::setFontScale(settings.value("fontScale").toInt());
         }
@@ -119,12 +145,15 @@ void OptionsModel::Init(bool resetSettings)
 
     if (!settings.contains("fontWeightNormal"))
         settings.setValue("fontWeightNormal", GUIUtil::weightToArg(GUIUtil::getFontWeightNormalDefault()));
-    m_font_weight_normal_overridden = !gArgs.SoftSetArg("-font-weight-normal", settings.value("fontWeightNormal").toString().toStdString());
+    m_font_weight_normal_overridden = !SoftSetFontArg(settings, "-font-weight-normal", "fontWeightNormal", GUIUtil::weightToArg(GUIUtil::getFontWeightNormalDefault()), "fontWeightNormalExplicit", [] {
+        QFont::Weight weight;
+        return GUIUtil::weightFromArg(gArgs.GetArg("-font-weight-normal", 0), weight);
+    });
     if (!m_font_weight_normal_overridden) {
         if (GUIUtil::fontsLoaded()) {
             const int stored_weight = settings.value("fontWeightNormal").toInt();
             QFont::Weight weight;
-            GUIUtil::weightFromArg(stored_weight, weight);
+            const bool known = GUIUtil::weightFromArg(stored_weight, weight);
             // Every start writes the weight (above), so the stored default
             // alone does not say it was chosen; a separate marker does, as for
             // the family. Older settings have none: a stored weight other than
@@ -132,7 +161,7 @@ void OptionsModel::Init(bool resetSettings)
             // stored, before the fallback below rewrites it.
             const bool explicit_weight = settings.value("fontWeightNormalExplicit",
                 stored_weight != GUIUtil::weightToArg(GUIUtil::getFontWeightNormalDefault())).toBool();
-            if (!GUIUtil::isSupportedWeight(weight)) {
+            if (!known || !GUIUtil::isSupportedWeight(weight)) {
                 // If the currently selected weight is not supported fallback to the lightest weight for normal font.
                 weight = GUIUtil::getSupportedWeights().front();
                 settings.setValue("fontWeightNormal", GUIUtil::weightToArg(weight));
@@ -149,11 +178,13 @@ void OptionsModel::Init(bool resetSettings)
 
     if (!settings.contains("fontWeightBold"))
         settings.setValue("fontWeightBold", GUIUtil::weightToArg(GUIUtil::getFontWeightBoldDefault()));
-    if (gArgs.SoftSetArg("-font-weight-bold", settings.value("fontWeightBold").toString().toStdString())) {
+    if (SoftSetFontArg(settings, "-font-weight-bold", "fontWeightBold", GUIUtil::weightToArg(GUIUtil::getFontWeightBoldDefault()), nullptr, [] {
+            QFont::Weight weight;
+            return GUIUtil::weightFromArg(gArgs.GetArg("-font-weight-bold", 0), weight);
+        })) {
         if (GUIUtil::fontsLoaded()) {
             QFont::Weight weight;
-            GUIUtil::weightFromArg(settings.value("fontWeightBold").toInt(), weight);
-            if (!GUIUtil::isSupportedWeight(weight)) {
+            if (!GUIUtil::weightFromArg(settings.value("fontWeightBold").toInt(), weight) || !GUIUtil::isSupportedWeight(weight)) {
                 // If the currently selected weight is not supported fallback to the second lightest weight for bold font
                 // or the lightest if there is only one.
                 auto vecSupported = GUIUtil::getSupportedWeights();

@@ -25,6 +25,7 @@ private Q_SLOTS:
     void themeSwitchFromUnpolished();
     void cliFontDoesNotPersist_data();
     void cliFontDoesNotPersist();
+    void storedFontsNotValid();
     void appearanceFonts();
     void abyssNormalWeight();
     void cssStates();
