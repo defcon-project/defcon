@@ -1353,7 +1353,8 @@ void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
     if(model && model->getOptionsModel())
     {
         CAmount balance = 0;
-        if (model->wallet().privateKeysDisabled()) {
+        // A descriptor wallet without private keys reports what it watches as its own balance.
+        if (model->wallet().privateKeysDisabled() && !model->wallet().isDescriptorWallet()) {
             balance = balances.watch_only_balance;
             ui->labelBalanceName->setText(tr("Watch-only balance:"));
         } else if (m_coin_control->IsUsingCoinJoin()) {

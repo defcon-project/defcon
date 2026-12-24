@@ -285,6 +285,9 @@ public:
     //! Return whether is a legacy wallet
     virtual bool isLegacy() = 0;
 
+    //! Return whether the wallet has the descriptors flag, also while it has no keys or descriptors yet.
+    virtual bool isDescriptorWallet() = 0;
+
     //! Register handler for unload message.
     using UnloadFn = std::function<void()>;
     virtual std::unique_ptr<Handler> handleUnload(UnloadFn fn) = 0;

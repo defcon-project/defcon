@@ -531,6 +531,7 @@ public:
         RemoveWallet(m_wallet, false /* load_on_start */);
     }
     bool isLegacy() override { return m_wallet->IsLegacy(); }
+    bool isDescriptorWallet() override { return m_wallet->IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS); }
     std::unique_ptr<Handler> handleUnload(UnloadFn fn) override
     {
         return MakeHandler(m_wallet->NotifyUnload.connect(fn));
