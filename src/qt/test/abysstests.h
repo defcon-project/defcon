@@ -136,6 +136,8 @@ private Q_SLOTS:
     void transactionTypeList();
     void transactionTypeSaved();
     void transactionTypeNoSuchRow();
+    void transactionDateNoSuchRow();
+    void sendTabOrder();
     void transactionWatchOnlyFilter();
     void transactionFiltersInWindow();
     void overviewDiscreetHeader();

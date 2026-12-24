@@ -728,6 +728,11 @@ void AbyssTests::cleanup()
     // QTest calls cleanup even after a QVERIFY/QSKIP returns from a case.
     auto restore = std::move(m_restore_test_settings);
     if (restore) restore();
+    // A key sent with a modifier leaves the application with that modifier
+    // held, and views select by it (QTableView::selectRow), also in the suites
+    // that run after this one. A release without it takes it away.
+    QWidget keys;
+    QTest::keyRelease(&keys, Qt::Key_Shift);
 }
 
 void AbyssTests::qrPixels_data()
@@ -12912,6 +12917,102 @@ void AbyssTests::transactionTypeSaved()
             QVERIFY2(table->model()->rowCount() == 1, qPrintable(QString("%1: lists %2 rows").arg(what).arg(table->model()->rowCount())));
             QVERIFY2(QSettings().value("transactionType").toInt() == opens_on,
                      qPrintable(QString("%1: saves \"%2\"").arg(what, QSettings().value("transactionType").toString())));
+        }
+    }
+}
+
+void AbyssTests::transactionDateNoSuchRow()
+{
+    // F53: a saved date filter that the box does not have, as in settings changed by hand, is the first one, every date.
+    // Before, the box was empty.
+    QSettings settings;
+    const QVariant old_date = settings.value("transactionDate");
+    const auto restore_date = interfaces::MakeHandler([&] {
+        if (old_date.isValid()) settings.setValue("transactionDate", old_date); else settings.remove("transactionDate");
+    });
+    for (const int saved : {-1, 0, 3, 7, 1000}) {
+        settings.setValue("transactionDate", saved);
+        TransactionView view;
+        QComboBox* date = nullptr;
+        for (auto* box : view.findChildren<QComboBox*>()) {
+            if (box->findText(TransactionView::tr("This week")) >= 0) date = box;
+        }
+        QVERIFY(date);
+        QCOMPARE(date->count(), 7);
+        QCOMPARE(date->currentIndex(), saved == 3 ? 3 : 0);
+    }
+}
+
+void AbyssTests::sendTabOrder()
+{
+    // F50: Tab goes through the Send page, from the first recipient's address to every control that takes the focus,
+    // once, and back, and Shift+Tab the other way round. Before, it went round from the first amount to Add Recipient and back to the amount: the address
+    // and the label before it were reached once, and some of the controls, as the coin control's, not at all.
+    if (QGuiApplication::styleHints()->tabFocusBehavior() != Qt::TabFocusAllControls) QSKIP("Tab goes to the text fields only here");
+    RestoreAppearance restore;
+    WalletFixture fixture(m_node);
+    for (const char* theme : {"Abyss", "Light", "Dark", "Traditional"}) {
+        Theme(theme);
+        for (const int recipients : {1, 2}) {
+            SendCoinsDialog send(false);
+            send.setModel(fixture.model.get());
+            QVERIFY(QMetaObject::invokeMethod(&send, "coinControlFeatureChanged", Q_ARG(bool, true)));
+            for (int i = 1; i < recipients; ++i) send.addEntry();
+            send.show();
+            QApplication::setActiveWindow(&send);
+            Settle();
+            const auto name = [](const QWidget* w) { return w->objectName().isEmpty() && w->parentWidget() ? w->parentWidget()->objectName() : w->objectName(); };
+            QSet<QWidget*> controls;
+            for (auto* w : send.findChildren<QWidget*>()) {
+                if ((w->focusPolicy() & Qt::TabFocus) == Qt::TabFocus && !w->focusProxy() && w->isVisible() && w->isEnabled()) controls.insert(w);
+            }
+            const auto entries = send.findChildren<SendCoinsEntry*>();
+            QCOMPARE(entries.size(), recipients);
+            auto* inputs = send.findChild<QPushButton*>("pushButtonCoinControl");
+            QVERIFY(inputs && controls.contains(inputs));
+            QWidget* const first = entries.front()->addressField();
+            first->setFocus(Qt::OtherFocusReason);
+            Settle();
+            QCOMPARE(QApplication::focusWidget(), first);
+            QSet<QWidget*> reached;
+            QStringList order;
+            QList<QWidget*> path;
+            for (QWidget* w = first; w && !reached.contains(w); w = QApplication::focusWidget()) {
+                reached.insert(w);
+                order << name(w);
+                path << w;
+                QTest::keyClick(w, Qt::Key_Tab);
+                Settle();
+            }
+            const QString seen = QString("%1, %2 recipient(s): %3").arg(theme).arg(recipients).arg(order.join(", "));
+            QVERIFY2(QApplication::focusWidget() == first, qPrintable(QString("%1; then %2").arg(seen, QApplication::focusWidget() ? name(QApplication::focusWidget()) : "nothing")));
+            QStringList missed;
+            for (const QWidget* w : controls - reached) missed << name(w);
+            QVERIFY2(missed.isEmpty(), qPrintable(seen + "; not reached: " + missed.join(", ")));
+            // Each recipient's address, label, amount and the two controls of its row, one recipient after the other, and
+            // then the Send button.
+            QList<QWidget*> in_order;
+            for (auto* entry : entries) {
+                auto* amount = entry->findChild<BitcoinAmountField*>("payAmount");
+                QVERIFY(amount);
+                in_order << entry->addressField() << entry->findChild<QLineEdit*>("addAsLabel") << amount->focusProxy();
+                QWidget* subtract = entry->findChild<QCheckBox*>("checkboxSubtractFeeFromAmount");
+                QWidget* available = entry->findChild<QPushButton*>("useAvailableBalanceButton");
+                if (qstrcmp(theme, "Abyss") == 0) in_order << available << subtract; else in_order << subtract << available;
+            }
+            in_order << send.findChild<QPushButton*>("sendButton");
+            for (int i = 0, at = -1; i < in_order.size(); ++i) {
+                const int next = path.indexOf(in_order[i]);
+                QVERIFY2(next > at, qPrintable(QString("%1; %2 is not after the one before it").arg(seen).arg(i)));
+                at = next;
+            }
+            QList<QWidget*> back;
+            do {
+                QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab, Qt::ShiftModifier);
+                Settle();
+                back.prepend(QApplication::focusWidget());
+            } while (back.front() && back.front() != first && back.size() <= path.size());
+            QVERIFY2(back == path, qPrintable(QString("%1; Shift+Tab goes another way, %2 steps").arg(seen).arg(back.size())));
         }
     }
 }
