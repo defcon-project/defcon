@@ -41,16 +41,27 @@ The exit status is 0 only when the signatures and the files are right. Otherwise
 
    ```
    contrib/release-manifest/release_manifest.py make --dir release --network main --version 23.1.2 --commit <40 hex digits> \
-     --kind recommended \
+     --first --mandatory 23.0.0@144768 --mandatory 23.1.1@191232 --withdrawn 23.1.0 \
      --package linux64=defcon-linux.tgz=unpacked/linux64 \
      --package win64=defcon-windows.zip=unpacked/win64 \
      --package macos=defcon-apple.tgz=unpacked/macos
    ```
 
-   A mandatory release is `--kind mandatory --mandatory-height <block>`. `--withdrawn` lists versions nobody should run any
-   more, `--rollback-to` older versions that are safe to return to.
-3. The command prints the text to sign. `text --dir release` prints it again. Each signer compares the archives with their own
-   copy first, then signs the text with their own key:
+   `--mandatory 23.1.1@191232` is a rule: every version below 23.1.1 has to be replaced before block 191232. The earliest
+   block of the rules that a version falls under counts. A version under `--withdrawn` has to be replaced at once, whatever
+   the rules say. `--rollback-to` lists older versions that are safe to return to; after the block of a rule, a version below
+   it is not.
+
+   `--first` is for the first manifest of a network only. Later ones have `--previous DIR`: the directory with `release.json`
+   and `release.signatures.json` of the release just before, as downloaded from its page. Its rules and its withdrawn versions
+   go on in the new manifest. A server that has missed a release only ever sees the newest one, so that has to say all that
+   still holds.
+
+   When a mandatory release is withdrawn, its rule goes with it. Give the rule that holds now, for example with a later block:
+   `--withdrawn 23.2.0 --mandatory 23.2.1@260000`. If the change it was for does not happen at all, say so with
+   `--rule-cancelled`.
+3. The command prints the text to sign. `text --dir release` prints it again. Each signer first reads `release.json`, above
+   all the rules and the version lists, and compares the archives with their own copy, then signs the text with their own key:
 
    ```
    defcon-cli signmessage <address> "DeFCoN release manifest v23.1.2 sha256 <hash>"
@@ -70,6 +81,9 @@ The exit status is 0 only when the signatures and the files are right. Otherwise
    with the archives.
 
 Any change of an archive or of `release.json` needs new signatures.
+
+A tool refuses a manifest with a field it does not know. So once a manifest of this form is signed, every later release has one
+of this form; if another form is needed one day, it gets a file name of its own.
 
 ## Change the signers
 
