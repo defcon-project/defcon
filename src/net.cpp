@@ -621,6 +621,10 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
     if (!connected) {
         return nullptr;
     }
+    if (!SocketFitsMode(sock->Get(), socketEventsMode)) {
+        LogPrintf("Connection dropped: the socket's descriptor is too high for select\n");
+        return nullptr;
+    }
 
     // Add node
     NodeId id = GetNewNodeId();
@@ -2059,6 +2063,11 @@ void CConnman::CreateNodeFromAcceptedSocket(std::unique_ptr<Sock>&& sock,
 
     if (!sock->IsSelectable()) {
         LogPrintf("%s: non-selectable socket\n", strDropped);
+        return;
+    }
+
+    if (!SocketFitsMode(sock->Get(), socketEventsMode)) {
+        LogPrintf("%s: the socket's descriptor is too high for select\n", strDropped);
         return;
     }
 
@@ -4142,6 +4151,12 @@ bool CConnman::BindListenPort(const CService& addrBind, bilingual_str& strError,
         return false;
     }
 
+    if (!SocketFitsMode(sock->Get(), socketEventsMode)) {
+        strError = Untranslated("Couldn't use the socket for incoming connections: its descriptor is too high for select");
+        LogPrintLevel(BCLog::NET, BCLog::Level::Error, "%s\n", strError.original);
+        return false;
+    }
+
     // Allow binding if the port is still in TIME_WAIT state after
     // the program was closed and restarted.
     if (sock->SetSockOpt(SOL_SOCKET, SO_REUSEADDR, (sockopt_arg_type)&nOne, sizeof(int)) == SOCKET_ERROR) {
@@ -4408,6 +4423,9 @@ bool CConnman::Start(CDeterministicMNManager& dmnman, CMasternodeMetaMan& mn_met
     if (!m_wakeup_pipe->IsValid()) {
         /* We log the error but do not halt initialization */
         LogPrintf("Unable to initialize WakeupPipe instance\n");
+        m_wakeup_pipe.reset();
+    } else if (!SocketFitsMode(m_wakeup_pipe->m_pipe[0], socketEventsMode)) {
+        LogPrintf("Not using a WakeupPipe instance: its descriptor is too high for select\n");
         m_wakeup_pipe.reset();
     }
 #endif /* USE_WAKEUP_PIPE */

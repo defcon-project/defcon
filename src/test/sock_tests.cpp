@@ -79,6 +79,24 @@ BOOST_AUTO_TEST_CASE(release)
     BOOST_REQUIRE(CloseSocket(s));
 }
 
+// The connection manager does not take a descriptor that has no room in an fd_set when it waits with select(). Only the
+// numbers are looked at, nothing is open.
+BOOST_AUTO_TEST_CASE(sockets_that_fit_the_socket_events_mode)
+{
+#ifdef WIN32
+    constexpr bool high_fits_select{true};
+#else
+    constexpr bool high_fits_select{false};
+#endif
+    BOOST_CHECK(SocketFitsMode(FD_SETSIZE - 1, SocketEventsMode::Select));
+    BOOST_CHECK_EQUAL(SocketFitsMode(FD_SETSIZE, SocketEventsMode::Select), high_fits_select);
+    BOOST_CHECK_EQUAL(SocketFitsMode(FD_SETSIZE + 1000, SocketEventsMode::Select), high_fits_select);
+    for (const auto mode : {SocketEventsMode::Poll, SocketEventsMode::EPoll, SocketEventsMode::KQueue}) {
+        BOOST_CHECK(SocketFitsMode(FD_SETSIZE - 1, mode));
+        BOOST_CHECK(SocketFitsMode(FD_SETSIZE + 1000, mode));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(reset)
 {
     const SOCKET s = CreateSocket();
