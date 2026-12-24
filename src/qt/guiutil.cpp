@@ -74,6 +74,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPixmapCache>
+#include <QPlainTextEdit>
 #include <QPluginLoader>
 #include <QPointer>
 #include <QProgressDialog>
@@ -211,7 +212,7 @@ static const std::map<ThemedColor, QColor> themedColors = {
 static const std::map<ThemedColor, QColor> themedDarkColors = {
     { ThemedColor::DEFAULT, QColor(199, 199, 199) },
     { ThemedColor::UNCONFIRMED, QColor(170, 170, 170) },
-    { ThemedColor::BLUE, QColor(0, 89, 154) },
+    { ThemedColor::BLUE, QColor(0, 141, 228) },
     { ThemedColor::ORANGE, QColor(199, 147, 4) },
     { ThemedColor::RED, QColor(168, 72, 50) },
     { ThemedColor::GREEN, QColor(94, 140, 65) },
@@ -1006,6 +1007,39 @@ bool LabelOutOfFocusEventFilter::eventFilter(QObject* watched, QEvent* event)
                 label->setTextInteractionFlags(Qt::NoTextInteraction);
                 label->setTextInteractionFlags(flags);
             }
+        }
+    }
+
+    return QObject::eventFilter(watched, event);
+}
+
+HintColorFilter::HintColorFilter(QObject* parent)
+    : QObject(parent)
+{
+}
+
+bool HintColorFilter::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::PaletteChange && (qobject_cast<QLineEdit*>(watched) || qobject_cast<QPlainTextEdit*>(watched))) {
+        const QString theme = getActiveTheme();
+        if ((theme == lightTheme || theme == darkTheme) && !isStyleSheetDirectoryCustom()) {
+            // Only what Qt made of the theme's text colour is replaced, and only on the theme's own field ground:
+            // a palette without the style sheet, which Qt puts back when the theme changes, has to stay as it was,
+            // and the colour is not made for another ground, such as the red one of an invalid field.
+            const QColor ground = getThemedQColor(ThemedColor::BACKGROUND_WIDGET);
+            QColor half_strength = getThemedQColor(ThemedColor::DEFAULT);
+            half_strength.setAlpha(128);
+            const QColor hint = theme == darkTheme ? QColor(148, 148, 148) : QColor(105, 105, 105);
+            auto* field = static_cast<QWidget*>(watched);
+            QPalette palette = field->palette();
+            bool changed{false};
+            for (const auto group : {QPalette::Active, QPalette::Inactive}) {
+                if (palette.color(group, QPalette::PlaceholderText) == half_strength && palette.color(group, QPalette::Base) == ground) {
+                    palette.setColor(group, QPalette::PlaceholderText, hint);
+                    changed = true;
+                }
+            }
+            if (changed) field->setPalette(palette);
         }
     }
 

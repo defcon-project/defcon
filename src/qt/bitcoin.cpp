@@ -629,6 +629,8 @@ int GuiMain(int argc, char* argv[])
     /// 9. Main GUI initialization
     // Install global event filter that makes sure that out-of-focus labels do not contain text cursor.
     app.installEventFilter(new GUIUtil::LabelOutOfFocusEventFilter(&app));
+    // The hints of empty fields, readable in Light and Dark.
+    app.installEventFilter(new GUIUtil::HintColorFilter(&app));
     // Frame every window in the theme the wallet is using, dialogs opened later
     // included. A no-op everywhere except Windows.
     GUIUtil::installWindowFrameThemeFilter();
