@@ -1275,7 +1275,7 @@ void RPCConsole::clear(bool keep_prompt)
                 "table { }"
                 "td.time { " + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_SECONDARY) + " font-size: %1pt; } "
                 "td.message { " + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_PRIMARY) + " font-size: %1pt; white-space:pre-wrap; } "
-                "td.cmd-request, b { " + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_COMMAND) + " } "
+                "td.cmd-request, b { " + GUIUtil::getLinkStyleQString(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_COMMAND)) + " } "
                 "td.cmd-error, .secwarning { " + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR) + " }"
             ).arg(consoleFontSize)
         );

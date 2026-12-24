@@ -36,6 +36,7 @@ private Q_SLOTS:
     void lightControlContrast();
     void fieldHintContrast();
     void darkIconContrast();
+    void darkLinkContrast();
     void abyssContrast();
     void controlContrast();
     void styleSheetImages();

@@ -156,7 +156,9 @@
 #include <QVBoxLayout>
 #include <QTest>
 #include <QTextStream>
+#include <QTextBlock>
 #include <QTextDocument>
+#include <QTextEdit>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolTip>
@@ -488,6 +490,9 @@ public:
         QStyleOptionSlider option;
         initStyleOption(&option);
         option.subControls = QStyle::SC_All;
+        // On a real desktop the pointer can be over the probe.
+        option.state.setFlag(QStyle::State_MouseOver, false);
+        option.state.setFlag(QStyle::State_Sunken, false);
         option.state |= extra;
         option.activeSubControls = active;
         QImage image = Canvas(this, size(), Qt::black);
@@ -2341,6 +2346,103 @@ void AbyssTests::darkIconContrast()
     }
 }
 
+void AbyssTests::darkLinkContrast()
+{
+    // F369: links and the console's commands read at 4.5:1 or more in Dark (1.8:1 and 1.9:1 before). Their colour is
+    // part of a window's text: in a window left open while another theme is previewed it goes back to the one the text
+    // was written with, and comes again with Dark. It goes by the style sheet in use, not by the stored theme, and
+    // leaves style sheets of the user's own alone.
+    RestoreAppearance restore;
+    const auto colours = [](const QString& html) {
+        const QRegularExpression link("<a style=\"color:(#[0-9a-f]{6});\"");
+        QStringList found;
+        for (auto it = link.globalMatch(html); it.hasNext();) found << it.next().captured(1);
+        found.removeDuplicates();
+        return found;
+    };
+    const auto reads = [](const QStringList& found) {
+        return found.size() == 1 && Contrast(QColor(found.front()), QColor("#323233")) >= 4.5 && Contrast(QColor(found.front()), QColor("#2d2d2e")) >= 4.5;
+    };
+    const QStringList dark_written{"#00599a"}, light_written{"#008de4"};
+    WalletFixture fixture(m_node);
+    const auto windows = [&] {
+        std::vector<std::unique_ptr<QDialog>> made;
+        made.push_back(std::make_unique<HelpMessageDialog>(nullptr, HelpMessageDialog::about));
+        auto request = std::make_unique<ReceiveRequestDialog>();
+        request->setModel(fixture.model.get());
+        request->setInfo(SendCoinsRecipient("XtestAddress123456789", "a label", 100000000, "a message"));
+        made.push_back(std::move(request));
+        for (auto& window : made) window->ensurePolished(); // As when it was shown once.
+        return made;
+    };
+    const auto text = [](const std::unique_ptr<QDialog>& window) {
+        auto* label = window->findChild<QLabel*>("aboutMessage");
+        if (!label) label = window->findChild<QLabel*>("uri_content");
+        return label ? label->text() : QString();
+    };
+
+    Theme("Dark");
+    const auto made_in_dark = windows();
+    for (const auto& window : made_in_dark) QVERIFY2(reads(colours(text(window))), qPrintable(text(window)));
+    const QString request = text(made_in_dark.back());
+    QCOMPARE(request.count("defcon:"), 2);
+    for (const char* theme : {"Light", "Abyss", "Traditional"}) {
+        Theme(theme);
+        for (const auto& window : made_in_dark) QCOMPARE(colours(text(window)), dark_written);
+        Theme("Dark");
+        for (const auto& window : made_in_dark) QVERIFY2(reads(colours(text(window))), theme);
+        QCOMPARE(text(made_in_dark.back()), request);
+    }
+    Theme("Light");
+    const auto made_in_light = windows();
+    for (const auto& window : made_in_light) QCOMPARE(colours(text(window)), light_written);
+    Theme("Dark");
+    for (const auto& window : made_in_light) QVERIFY(reads(colours(text(window))));
+    Theme("Light");
+    for (const auto& window : made_in_light) QCOMPARE(colours(text(window)), light_written);
+
+    // Another running wallet stored Dark; this one still wears Light.
+    QSettings().setValue("theme", "Dark");
+    for (const auto& window : windows()) QCOMPARE(colours(text(window)), dark_written);
+
+    // The console starts its text anew when the style changes. Its commands: those named in the welcome, and those typed.
+    Theme("Dark");
+    RPCConsole console(m_node, nullptr, Qt::Window);
+    console.ensurePolished();
+    const auto colour = [&console](const QString& written) {
+        const QTextDocument* document = console.findChild<QTextEdit*>("messagesWidget")->document();
+        for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                if (it.fragment().text() == written) return it.fragment().charFormat().foreground().color().name();
+            }
+        }
+        return QString("no text %1").arg(written);
+    };
+    const auto commands = [&] {
+        console.message(RPCConsole::CMD_REQUEST, "a-request");
+        QStringList found{colour("help-console"), colour("a-request")};
+        found.removeDuplicates();
+        return found;
+    };
+    QVERIFY2(reads(commands()), qPrintable(commands().join(",")));
+    Theme("Light");
+    QCOMPARE(commands(), light_written);
+    Theme("Dark");
+    QVERIFY2(reads(commands()), qPrintable(commands().join(",")));
+
+    // Dark from a folder of the user's own.
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    for (const auto& sheet : std::vector<std::pair<QString, QString>>{{"general", "general.css"}, {"Dark", "dark.css"}}) {
+        QVERIFY(QFile::copy(":css/" + sheet.first, folder.filePath(sheet.second)));
+    }
+    const auto built_in = interfaces::MakeHandler([] { GUIUtil::setStyleSheetDirectory(":css"); });
+    GUIUtil::setStyleSheetDirectory(folder.path());
+    Theme("Dark");
+    for (const auto& window : windows()) QCOMPARE(colours(text(window)), dark_written);
+    QCOMPARE(commands(), dark_written);
+}
+
 void AbyssTests::abyssContrast()
 {
     // U11-A: the white text on Abyss's blue buttons reads at 4.5:1 or more in
@@ -2533,6 +2635,7 @@ void AbyssTests::controlContrast()
         auto* slider = new StateSlider(Qt::Horizontal, &page);
         slider->setValue(50);
         auto* tree = new QTreeWidget(&page);
+        tree->setLayoutDirection(Qt::LeftToRight); // the arrows are looked for at the left edge
         tree->setHeaderHidden(true);
         for (const bool open : {false, true}) {
             auto* group = new QTreeWidgetItem(tree, {"H"});
