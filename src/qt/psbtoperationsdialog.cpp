@@ -13,6 +13,7 @@
 #include <qt/bitcoinunits.h>
 #include <qt/forms/ui_psbtoperationsdialog.h>
 #include <qt/guiutil.h>
+#include <qt/multisigutil.h>
 #include <qt/optionsmodel.h>
 #include <util/strencodings.h>
 
@@ -81,12 +82,12 @@ void PSBTOperationsDialog::openWithPSBT(PartiallySignedTransaction psbtx)
 
 void PSBTOperationsDialog::signTransaction()
 {
-    bool complete;
-    size_t n_signed;
+    bool complete = false;
+    int signed_inputs = 0;
 
     WalletModel::UnlockContext ctx(m_wallet_model->requestUnlock());
 
-    TransactionError err = m_wallet_model->wallet().fillPSBT(SIGHASH_ALL, true /* sign */, true /* bip32derivs */, &n_signed, m_transaction_data, complete);
+    const TransactionError err = MultisigUtil::SignPSBT(*m_wallet_model, m_transaction_data, complete, signed_inputs);
 
     if (err != TransactionError::OK) {
         showStatus(tr("Failed to sign transaction: %1")
@@ -96,17 +97,19 @@ void PSBTOperationsDialog::signTransaction()
 
     updateTransactionDisplay();
 
-    if (!complete && !ctx.isValid()) {
-        showStatus(tr("Cannot sign inputs while wallet is locked."), StatusLevel::WARN);
-    } else if (!complete && n_signed < 1) {
-        showStatus(tr("Could not sign any more inputs."), StatusLevel::WARN);
-    } else if (!complete) {
-        showStatus(tr("Signed %1 inputs, but more signatures are still required.").arg(n_signed),
-            StatusLevel::INFO);
-    } else {
+    if (complete) {
         showStatus(tr("Signed transaction successfully. Transaction is ready to broadcast."),
             StatusLevel::INFO);
         m_ui->broadcastTransactionButton->setEnabled(true);
+    } else if (!ctx.isValid()) {
+        showStatus(tr("Cannot sign inputs while wallet is locked."), StatusLevel::WARN);
+    } else if (signed_inputs > 0) {
+        showStatus(tr("Signed %1 inputs, but more signatures are still required.").arg(signed_inputs),
+            StatusLevel::INFO);
+    } else if (m_wallet_model->wallet().isLocked(/*fForMixing=*/false)) { // locked again meanwhile
+        showStatus(tr("Cannot sign inputs while wallet is locked."), StatusLevel::WARN);
+    } else {
+        showStatus(tr("Could not sign any more inputs."), StatusLevel::WARN);
     }
 }
 

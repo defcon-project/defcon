@@ -9,12 +9,15 @@
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
 #include <key_io.h>
+#include <psbt.h>
 #include <pubkey.h>
 #include <qt/guiutil.h>
 #include <qt/qrimagewidget.h>
 #include <qt/walletmodel.h>
 #include <script/script.h>
 #include <script/standard.h>
+#include <script/interpreter.h>
+#include <util/error.h>
 #include <util/strencodings.h>
 #include <univalue.h>
 
@@ -35,6 +38,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <variant>
 
 namespace {
@@ -190,6 +194,19 @@ KeyTokenType ClassifyKeyToken(const QString& token)
     }
     if (IsValidDestinationString(str)) return KeyTokenType::ADDRESS;
     return KeyTokenType::INVALID;
+}
+
+TransactionError SignPSBT(WalletModel& wallet_model, PartiallySignedTransaction& psbtx, bool& complete, int& signed_inputs)
+{
+    const PartiallySignedTransaction before{psbtx};
+    size_t completed_inputs{0};
+    const TransactionError err = wallet_model.wallet().fillPSBT(SIGHASH_ALL, /*sign=*/true, /*bip32derivs=*/true, &completed_inputs, psbtx, complete);
+    signed_inputs = static_cast<int>(completed_inputs);
+    if (signed_inputs > 0) return err;
+    for (size_t i{0}; i < std::min(before.inputs.size(), psbtx.inputs.size()); ++i) {
+        if (psbtx.inputs[i].partial_sigs.size() > before.inputs[i].partial_sigs.size()) ++signed_inputs;
+    }
+    return err;
 }
 
 std::string WalletRpcUri(const WalletModel& wallet_model)

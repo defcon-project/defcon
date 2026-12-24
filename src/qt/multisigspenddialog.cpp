@@ -664,22 +664,24 @@ void MultisigSpendDialog::signTransaction()
     WalletModel::UnlockContext ctx(m_wallet_model->requestUnlock());
 
     bool complete = false;
-    size_t n_signed = 0;
-    const TransactionError err = m_wallet_model->wallet().fillPSBT(SIGHASH_ALL, true /* sign */, true /* bip32derivs */, &n_signed, *m_psbt, complete);
+    int signed_inputs = 0;
+    const TransactionError err = MultisigUtil::SignPSBT(*m_wallet_model, *m_psbt, complete, signed_inputs);
     updateManageUi();
 
     if (err != TransactionError::OK) {
         setStatus(tr("Failed to sign transaction: %1").arg(QString::fromStdString(TransactionErrorString(err).translated)), true);
         return;
     }
-    if (!complete && !ctx.isValid()) {
-        setStatus(tr("Cannot sign inputs while the wallet is locked."), true);
-    } else if (!complete && n_signed < 1) {
-        setStatus(tr("This wallet holds none of the missing keys — pass the PSBT to a cosigner instead."), true);
-    } else if (!complete) {
-        setStatus(tr("Signed with this wallet's key. Copy or save the PSBT and pass it to the next cosigner."), false);
-    } else {
+    if (complete) {
         setStatus(tr("All required signatures collected. You can broadcast the transaction now."), false);
+    } else if (!ctx.isValid()) {
+        setStatus(tr("Cannot sign inputs while the wallet is locked."), true);
+    } else if (signed_inputs > 0) {
+        setStatus(tr("Signed with this wallet's key. Copy or save the PSBT and pass it to the next cosigner."), false);
+    } else if (m_wallet_model->wallet().isLocked(/*fForMixing=*/false)) { // locked again meanwhile
+        setStatus(tr("Cannot sign inputs while the wallet is locked."), true);
+    } else {
+        setStatus(tr("This wallet holds none of the missing keys — pass the PSBT to a cosigner instead."), true);
     }
 }
 
