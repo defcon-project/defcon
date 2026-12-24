@@ -89,6 +89,7 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QPlainTextEdit>
 #include <QSet>
 #include <QStringList>
 #include <QAction>
@@ -2189,6 +2190,108 @@ void AbyssTests::lightControlContrast()
             QVERIFY2(unselected.contrast >= 3.0, qPrintable(text(what + " unselected", unselected)));
             QVERIFY2(selected.contrast > unselected.contrast, qPrintable(QString("%1: selected %2, unselected %3").arg(what, text("", selected), text("", unselected))));
         }
+    }
+}
+
+void AbyssTests::fieldHintContrast()
+{
+    // F369: the hint of an empty field reads at 4.5:1 or more in Light and Dark (2.2:1 and 3.2:1 before), at 3:1 or
+    // more on the focused field's own ground, and stays weaker than typed text. Qt's own hint stays in a disabled
+    // field, in an invalid one, whose ground is red, in the other themes, also after a switch from the two, and with
+    // style sheets of the user's own.
+    RestoreAppearance restore;
+    QDialog page;
+    page.setObjectName("fieldHintProbe");
+    auto* layout = new QVBoxLayout(&page);
+    auto* line = new QValidatedLineEdit(&page);
+    auto* area = new QPlainTextEdit(&page);
+    auto* elsewhere = new QPushButton("H", &page);
+    line->setPlaceholderText("HHH");
+    area->setPlaceholderText("HHH");
+    layout->addWidget(line);
+    layout->addWidget(area);
+    layout->addWidget(elsewhere);
+    page.resize(400, 300);
+    const std::vector<QWidget*> fields{line, area};
+    const auto hint = [](const QWidget* field, QPalette::ColorGroup group = QPalette::Active) { return field->palette().color(group, QPalette::PlaceholderText); };
+    const auto show = [&](const char* theme) {
+        Theme(theme);
+        page.show();
+        QApplication::setActiveWindow(&page);
+        elsewhere->setFocus();
+        Settle();
+    };
+    // Without the filter: Qt's own hint of an enabled and of a disabled field, by theme.
+    struct Own { QColor enabled, disabled; };
+    std::map<QString, std::vector<Own>> own;
+    for (const char* theme : {"Traditional", "Light", "Dark", "Abyss"}) {
+        show(theme);
+        for (const QWidget* field : fields) own[theme].push_back({hint(field), hint(field, QPalette::Disabled)});
+    }
+
+    GUIUtil::HintColorFilter filter(nullptr);
+    qApp->installEventFilter(&filter);
+    for (const QString theme : {"Traditional", "Light", "Dark", "Abyss", "Dark", "Light", "Traditional"}) {
+        show(qPrintable(theme));
+        for (size_t i{0}; i < fields.size(); ++i) {
+            QWidget* const field = fields[i];
+            const QString what = QString("%1 %2").arg(theme, field->metaObject()->className());
+            const QColor ink = hint(field);
+            QCOMPARE(hint(field, QPalette::Disabled), own[theme][i].disabled);
+            if (theme != "Light" && theme != "Dark") {
+                QVERIFY2(ink == own[theme][i].enabled, qPrintable(QString("%1: %2, Qt's own is %3").arg(what, ink.name(QColor::HexArgb), own[theme][i].enabled.name(QColor::HexArgb))));
+                continue;
+            }
+            const QImage plain = field->grab().toImage();
+            const QColor ground = Ground(plain, Logical(plain));
+            QCOMPARE(ink.alpha(), 255);
+            QCOMPARE(hint(field, QPalette::Inactive), ink);
+            QVERIFY2(Contrast(ink, ground) >= 4.5, qPrintable(QString("%1: %2 on %3 is %4:1").arg(what, ink.name(), ground.name()).arg(Contrast(ink, ground), 0, 'f', 2)));
+            QVERIFY2(Contrast(field->palette().color(QPalette::Active, QPalette::Text), ground) > Contrast(ink, ground), qPrintable(what));
+            field->setFocus();
+            Settle();
+            QVERIFY2(field->hasFocus(), qPrintable(what));
+            const QImage focused = field->grab().toImage();
+            const QColor focused_ground = Ground(focused, Logical(focused));
+            QVERIFY2(focused_ground != ground, qPrintable(what));
+            QCOMPARE(hint(field), ink);
+            QVERIFY2(Contrast(ink, focused_ground) >= 3.0, qPrintable(QString("%1 focused: %2 on %3 is %4:1").arg(what, ink.name(), focused_ground.name()).arg(Contrast(ink, focused_ground), 0, 'f', 2)));
+            elsewhere->setFocus();
+            Settle();
+        }
+        if (theme != "Light" && theme != "Dark") continue;
+        const QColor ink = hint(line);
+        line->setValid(false);
+        Settle();
+        QCOMPARE(hint(line), own[theme][0].enabled);
+        line->setValid(true);
+        Settle();
+        QCOMPARE(hint(line), ink);
+    }
+
+    // The same style sheets from a folder, as -custom-css-dir gives them.
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const std::vector<std::pair<QString, QString>> sheets{{"general", "general.css"}, {"Light", "light.css"}, {"Dark", "dark.css"},
+                                                          {"Abyss", "defcon-dark.css"}, {"Traditional", "traditional.css"}};
+    for (const auto& sheet : sheets) QVERIFY(QFile::copy(":css/" + sheet.first, folder.filePath(sheet.second)));
+    const auto built_in = interfaces::MakeHandler([] { GUIUtil::setStyleSheetDirectory(":css"); });
+    GUIUtil::setStyleSheetDirectory(folder.path());
+    for (const QString theme : {"Light", "Dark"}) {
+        show(qPrintable(theme));
+        for (size_t i{0}; i < fields.size(); ++i) QCOMPARE(hint(fields[i]), own[theme][i].enabled);
+    }
+}
+
+void AbyssTests::darkIconContrast()
+{
+    // F369: Dark's blue icons stand out at 3:1 or more from its two grounds, the page and the fields (they had the
+    // fill colour of the buttons, 1.8:1 and 1.9:1).
+    RestoreAppearance restore;
+    Theme("Dark");
+    const QColor icon = GUIUtil::getThemedQColor(GUIUtil::ThemedColor::BLUE);
+    for (const char* ground : {"#323233", "#2d2d2e"}) {
+        QVERIFY2(Contrast(icon, QColor(ground)) >= 3.0, qPrintable(QString("%1 on %2").arg(icon.name(), ground)));
     }
 }
 

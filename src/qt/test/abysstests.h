@@ -34,6 +34,8 @@ private Q_SLOTS:
     void classicWalletFrame();
     void classicRoundTrip();
     void lightControlContrast();
+    void fieldHintContrast();
+    void darkIconContrast();
     void abyssContrast();
     void zebraRows();
     void transactionAmountBrackets();

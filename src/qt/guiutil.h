@@ -334,6 +334,20 @@ namespace GUIUtil
         bool eventFilter(QObject* watched, QEvent* event) override;
     };
 
+    /**
+     * Qt event filter that gives the hint of an empty text field a readable colour in Light and Dark. Qt 5 draws
+     * it in the text colour a style sheet sets, at half strength, and offers the style sheet no colour of its own.
+     * With -custom-css-dir the hint stays Qt's: the colours are made for the grounds of the built-in style sheets.
+     */
+    class HintColorFilter : public QObject
+    {
+        Q_OBJECT
+
+    public:
+        explicit HintColorFilter(QObject* parent);
+        bool eventFilter(QObject* watched, QEvent* event) override;
+    };
+
     bool GetStartOnSystemStartup();
     bool SetStartOnSystemStartup(bool fAutoStart);
 
