@@ -1252,6 +1252,7 @@ bool AppInitParameterInteraction(const ArgsManager& args)
 
 #ifdef USE_POLL
     int fd_max = nFD;
+    if (args.GetArg("-socketevents", DEFAULT_SOCKETEVENTS) == "select") fd_max = std::min<int>(fd_max, FD_SETSIZE);
 #else
     int fd_max = FD_SETSIZE;
 #endif

@@ -28,6 +28,19 @@ enum class SocketEventsMode : int8_t {
     Unknown = -1
 };
 
+/**
+ * Whether the connection manager can wait for a socket in this mode. select(2) has no room for a descriptor from
+ * FD_SETSIZE on: it would be written past the end of the fd_set. On Windows an fd_set is a list, which takes any.
+ */
+constexpr bool SocketFitsMode([[maybe_unused]] SOCKET s, [[maybe_unused]] SocketEventsMode mode)
+{
+#ifdef WIN32
+    return true;
+#else
+    return mode != SocketEventsMode::Select || s < FD_SETSIZE;
+#endif
+}
+
 /* Converts SocketEventsMode value to string with additional check to report modes not compiled for as unknown */
 constexpr std::string_view SEMToString(const SocketEventsMode val) {
     switch (val) {
