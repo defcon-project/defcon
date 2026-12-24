@@ -22,6 +22,7 @@
 #include <QStyle>
 
 #include <algorithm>
+#include <utility>
 
 //! Abyss: the amount field (its own row layout) and the "Use available
 //! balance" button side by side where both fit at their preferred widths,
@@ -135,6 +136,9 @@ SendCoinsEntry::SendCoinsEntry(QWidget* parent) :
 
     // normal dash address field
     GUIUtil::setupAddressWidget(ui->payTo, this, true);
+    // Without the focus proxy that this sets: Tab stops at a widget that hands the focus on, and this one, at the end of
+    // the page's chain, led back to its address. setFocus() below goes to the address itself.
+    setFocusProxy(nullptr);
 
     GUIUtil::setFont({ui->payToLabel,
                      ui->labellLabel,
@@ -404,12 +408,13 @@ QWidget *SendCoinsEntry::setupTabChain(QWidget *prev)
     QWidget *w = ui->payAmount->setupTabChain(ui->addAsLabel);
     // Abyss: the button stands in the amount's row (beside the field or under
     // it), so it comes after the field and before the check box under the row.
-    if (m_amount_row && m_amount_row->indexOf(ui->useAvailableBalanceButton) >= 0) {
-        QWidget::setTabOrder(w, ui->useAvailableBalanceButton);
-        w = ui->useAvailableBalanceButton;
-    }
-    QWidget::setTabOrder(w, ui->checkboxSubtractFeeFromAmount);
-    QWidget::setTabOrder(ui->checkboxSubtractFeeFromAmount, ui->addressBookButton);
+    // The other themes have it after the check box.
+    QWidget* second = ui->checkboxSubtractFeeFromAmount;
+    QWidget* third = ui->useAvailableBalanceButton;
+    if (m_amount_row && m_amount_row->indexOf(ui->useAvailableBalanceButton) >= 0) std::swap(second, third);
+    QWidget::setTabOrder(w, second);
+    QWidget::setTabOrder(second, third);
+    QWidget::setTabOrder(third, ui->addressBookButton);
     QWidget::setTabOrder(ui->addressBookButton, ui->pasteButton);
     QWidget::setTabOrder(ui->pasteButton, ui->deleteButton);
     return ui->deleteButton;

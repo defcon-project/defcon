@@ -247,8 +247,10 @@ bool BitcoinAmountField::eventFilter(QObject *object, QEvent *event)
 
 QWidget *BitcoinAmountField::setupTabChain(QWidget *prev)
 {
-    QWidget::setTabOrder(prev, amount);
-    return amount;
+    // This widget, with the line edit it hands the focus to: ordered without it, it stayed behind at the end of the
+    // chain, where Tab came back to the line edit.
+    QWidget::setTabOrder(prev, this);
+    return this;
 }
 
 CAmount BitcoinAmountField::value(bool *valid_out) const
