@@ -111,6 +111,16 @@ bool DoAttemptForTest(CCoinJoinClientSession& session, ChainstateManager& chainm
 uint256 CollateralTxHashForTest(const CCoinJoinClientSession& session) { return session.txMyCollateral.GetHash(); }
 COutPoint CollateralCoinForTest(const CCoinJoinClientSession& session) { return session.txMyCollateral.vin.at(0).prevout; }
 
+void CompletedTransactionForTest(CCoinJoinClientSession& session, const COutPoint& input, const COutPoint& collateral, PoolMessage message, bool has_signed)
+{
+    {
+        LOCK(session.m_wallet->cs_wallet);
+        BOOST_REQUIRE(session.LockCoin(collateral) && session.LockCoin(input));
+    }
+    if (has_signed) WITH_LOCK(session.cs_coinjoin, session.finalMutableTransaction.vin.emplace_back(input));
+    session.CompletedTransaction(message);
+}
+
 bool CreateDenominatedForTest(CCoinJoinClientSession& session, CAmount nBalanceToDenominate)
 {
     return session.CreateDenominated(nBalanceToDenominate);
@@ -534,6 +544,113 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_session_releases_only_its_own_locks, CTransacti
     BOOST_CHECK(other_sessions_stays);
     wallet->UnlockCoinForMixing(shared, *second_id);
     BOOST_CHECK(!locked(shared));
+}
+
+// The inputs of a mix that succeeded stay locked until the wallet has seen the transaction that spends them, so no other
+// session takes them; before the change the message of the success unlocked them. When the transaction does not come, a
+// synced node unlocks them after an hour, but not one it knows a spend of: that is looked at again an hour later, unless the
+// wallet knows the spend too, from a transaction it had before. The other coins of the session, and the inputs of a mix that
+// failed or that the session had not signed, are unlocked at once, as before.
+BOOST_FIXTURE_TEST_CASE(coinjoin_spent_inputs_stay_locked_until_seen, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            SetMockTime(0);
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+
+    const CAmount amount{CoinJoin::DenominationToAmount(1 << 1)}; // 1.00001
+    std::vector<std::pair<CScript, CAmount>> outputs;
+    for (int i{0}; i < 7; ++i) outputs.emplace_back(GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())), amount);
+    outputs.emplace_back(GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())), CoinJoin::GetMaxCollateralAmount());
+    const CTransactionRef pay{PayOutputs(outputs, true)};
+    std::vector<COutPoint> coins;
+    for (const auto& [script, value] : outputs) coins.push_back(OutputOf(pay, script, value));
+    const COutPoint seen{coins[0]}, lost{coins[1]}, in_mempool{coins[2]}, users{coins[3]}, came_back{coins[4]}, failed{coins[5]},
+        not_signed{coins[6]}, collateral{coins[7]};
+    const auto locked = [&](const COutPoint& coin) { return WITH_LOCK(wallet->cs_wallet, return wallet->IsLockedCoin(coin.hash, coin.n)); };
+    const auto spend_of = [&](const COutPoint& coin) {
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(coin);
+        mtx.vout.emplace_back(amount - 10000, GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())));
+        BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->SignTransaction(mtx)));
+        return MakeTransactionRef(mtx);
+    };
+    const auto to_mempool = [&](const CTransactionRef& tx) {
+        return WITH_LOCK(cs_main, return m_node.chainman->ProcessTransaction(tx).m_result_type) == MempoolAcceptResult::ResultType::VALID;
+    };
+
+    auto& walletman{*Assert(m_node.cj_ctx)->walletman};
+    const std::unique_ptr<CCoinJoinClientQueueManager> no_queue;
+    CCoinJoinClientManager manager(wallet, walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *Assert(m_node.llmq_ctx)->isman, no_queue, /*is_masternode=*/false);
+    CCoinJoinClientSession session(wallet, walletman, manager, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *m_node.llmq_ctx->isman, no_queue, /*is_masternode=*/false);
+    const auto maintain = [&] { manager.DoMaintenance(*m_node.chainman, *m_node.connman, *m_node.mempool); };
+    int64_t now{GetTime()};
+    SetMockTime(now);
+
+    // the wallet has given up a spend of one coin, which can be mixed again
+    const CTransactionRef abandoned{spend_of(came_back)};
+    {
+        LOCK2(wallet->cs_wallet, cs_main);
+        wallet->CommitTransaction(abandoned, {}, {});
+    }
+    BOOST_REQUIRE(wallet->AbandonTransaction(abandoned->GetHash()) && !Spent(came_back));
+
+    for (const auto& input : {seen, lost, in_mempool, users, came_back}) {
+        CompletedTransactionForTest(session, input, collateral, MSG_SUCCESS, /*has_signed=*/true);
+        BOOST_CHECK_MESSAGE(locked(input), "the input of a mix that succeeded was unlocked before its spend was seen");
+        BOOST_CHECK(!locked(collateral));
+        BOOST_CHECK_EQUAL(ReadyToMix(*wallet).count(input), 0U);
+    }
+    CompletedTransactionForTest(session, failed, collateral, ERR_SESSION, /*has_signed=*/true);
+    CompletedTransactionForTest(session, not_signed, collateral, MSG_SUCCESS, /*has_signed=*/false);
+    BOOST_CHECK(!locked(failed) && !locked(not_signed) && !locked(collateral));
+
+    // the wallet sees the spend of one coin; another one is spent in the mempool, which the wallet is not told
+    MixOnce(seen, amount, GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())));
+    BOOST_CHECK(!locked(seen) && Spent(seen));
+    const CTransactionRef spend{spend_of(in_mempool)};
+    BOOST_REQUIRE(to_mempool(spend));
+    // the spend that was given up comes back: the wallet is told, but had the transaction, so the lock does not end
+    BOOST_REQUIRE(to_mempool(abandoned));
+    wallet->transactionAddedToMempool(abandoned, /*nAcceptTime=*/GetTime(), /*mempool_sequence=*/0);
+    BOOST_CHECK(Spent(came_back) && locked(came_back));
+    // the user locks a coin of a mix for good
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, WalletBatch batch(wallet->GetDatabase()); return wallet->LockCoin(users, &batch)));
+
+    SetMockTime(now += COINJOIN_SPENT_INPUTS_TIMEOUT - 1);
+    maintain();
+    const bool all_wait{locked(lost) && locked(in_mempool) && locked(users)};
+    BOOST_CHECK(all_wait);
+    CCoinJoinClientOptions::SetEnabled(false); // the release does not depend on it
+    SetMockTime(now += 1);
+    maintain();
+    BOOST_CHECK_MESSAGE(!locked(lost), "a coin that nothing spent stayed locked");
+    BOOST_CHECK_MESSAGE(locked(in_mempool), "a coin spent in the mempool was unlocked");
+    BOOST_CHECK_MESSAGE(!locked(came_back), "a coin that the wallet knows as spent stayed locked");
+    BOOST_CHECK_MESSAGE(locked(users), "the user's lock was released");
+
+    // that spend leaves the mempool; while the node is not synced, the coin stays locked at the next look
+    WITH_LOCK(m_node.mempool->cs, m_node.mempool->removeRecursive(*spend, MemPoolRemovalReason::EXPIRY));
+    m_node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+    BOOST_REQUIRE(!m_node.mn_sync->IsBlockchainSynced());
+    SetMockTime(now += COINJOIN_SPENT_INPUTS_TIMEOUT);
+    maintain();
+    BOOST_CHECK_MESSAGE(locked(in_mempool), "a node that is not synced unlocked a coin");
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+    SetMockTime(now += COINJOIN_SPENT_INPUTS_TIMEOUT);
+    maintain();
+    BOOST_CHECK_MESSAGE(!locked(in_mempool), "a coin that nothing spends any more stayed locked");
 }
 
 // The balance the client mixes from is kept until something changes it, the release of all locks among these.

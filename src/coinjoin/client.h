@@ -180,6 +180,8 @@ private:
     bool LockCoin(const COutPoint& outpoint) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
     /// Whether the session still holds the coins of its collateral: nobody else locked, released or spent them
     bool HoldsCollateral() const EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
+    /// After a success: hands the locks of the inputs it signed over to the client manager, which keeps them (HoldSpentInputs)
+    void HandOverSpentInputs() EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
 
     bilingual_str strLastMessage;
     bilingual_str strAutoDenomResult;
@@ -208,6 +210,9 @@ private:
                                               CConnman& connman);
     friend uint256 CollateralTxHashForTest(const CCoinJoinClientSession& session);
     friend COutPoint CollateralCoinForTest(const CCoinJoinClientSession& session);
+    // The end of a mix with the given input, signed or not, and another locked coin, the collateral's.
+    friend void CompletedTransactionForTest(CCoinJoinClientSession& session, const COutPoint& input,
+                                            const COutPoint& collateral, PoolMessage message, bool has_signed);
 
     CKeyHolderStorage keyHolderStorage; // storage for keys used in PrepareDenominate
 
@@ -264,7 +269,7 @@ private:
     // Set the 'state' value, with some logging and capturing when the state changed
     void SetState(PoolState nStateNew);
 
-    void CompletedTransaction(PoolMessage nMessageID);
+    void CompletedTransaction(PoolMessage nMessageID) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
 
     /// As a client, check and sign the final transaction
     bool SignFinalTransaction(CNode& peer, CChainState& active_chainstate, CConnman& connman, const CTxMemPool& mempool, const CTransaction& finalTransactionNew) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
@@ -370,6 +375,15 @@ private:
 
     bool WaitForAnotherBlock() const;
 
+    //! An input of a mix that succeeded, still locked: the wallet has not seen the transaction that spends it.
+    struct SpentInput {
+        COutPoint outpoint;
+        uint64_t lock_id; // the id of the session's lock (CWallet::LockCoinForMixing)
+        int64_t check_at; // when to look whether the coin is still unspent
+    };
+    mutable Mutex m_spent_inputs_mutex;
+    std::vector<SpentInput> m_spent_inputs GUARDED_BY(m_spent_inputs_mutex);
+
     // Make sure we have enough keys since last backup
     bool CheckAutomaticBackup();
 
@@ -424,10 +438,16 @@ public:
 
     void UpdatedSuccessBlock();
 
+    /// Keeps the locks of the inputs a successful mix spends. The wallet ends each when it adds the spending transaction.
+    void HoldSpentInputs(const std::vector<std::pair<COutPoint, uint64_t>>& inputs) EXCLUSIVE_LOCKS_REQUIRED(!m_spent_inputs_mutex);
+    /// After COINJOIN_SPENT_INPUTS_TIMEOUT, unlocks the held inputs that the node still takes as mixing inputs
+    /// (Chain::findMixingInputs) or that the wallet knows as spent. The others are looked at again after the same time.
+    void ReleaseUnspentInputs() EXCLUSIVE_LOCKS_REQUIRED(!m_spent_inputs_mutex);
+
     void UpdatedBlockTip(const CBlockIndex* pindex);
 
     void DoMaintenance(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_spent_inputs_mutex);
 
     void GetJsonInfo(UniValue& obj) const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 };

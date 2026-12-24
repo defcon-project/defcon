@@ -725,6 +725,7 @@ void CCoinJoinClientSession::CompletedTransaction(PoolMessage nMessageID)
 
     if (nMessageID == MSG_SUCCESS) {
         m_clientman.UpdatedSuccessBlock();
+        HandOverSpentInputs();
         keyHolderStorage.KeepAll();
         WalletCJLogPrint(m_wallet, "CompletedTransaction -- success\n");
     } else {
@@ -734,6 +735,68 @@ void CCoinJoinClientSession::CompletedTransaction(PoolMessage nMessageID)
     UnlockCoins();
     WITH_LOCK(cs_coinjoin, SetNull());
     strLastMessage = CoinJoin::GetMessageByID(nMessageID);
+}
+
+// The masternode sends the success itself, and only announces the transaction: the message can come first. With the
+// inputs unlocked by then, another session of the wallet that gets ready in between could pick and sign them once more.
+// Only a session that has signed has a final transaction; without the signatures nothing can spend its inputs.
+void CCoinJoinClientSession::HandOverSpentInputs()
+{
+    std::vector<std::pair<COutPoint, uint64_t>> inputs;
+    {
+        LOCK(cs_coinjoin);
+        const auto end_of_others{std::stable_partition(m_locked_coins.begin(), m_locked_coins.end(), [&](const auto& locked) EXCLUSIVE_LOCKS_REQUIRED(cs_coinjoin) {
+            return !ranges::any_of(finalMutableTransaction.vin, [&](const auto& txin) { return txin.prevout == locked.first; });
+        })};
+        inputs.assign(end_of_others, m_locked_coins.end());
+        m_locked_coins.erase(end_of_others, m_locked_coins.end());
+    }
+    m_clientman.HoldSpentInputs(inputs);
+}
+
+void CCoinJoinClientManager::HoldSpentInputs(const std::vector<std::pair<COutPoint, uint64_t>>& inputs)
+{
+    const int64_t check_at{GetTime() + COINJOIN_SPENT_INPUTS_TIMEOUT};
+    LOCK(m_spent_inputs_mutex);
+    for (const auto& [outpoint, lock_id] : inputs) m_spent_inputs.push_back({outpoint, lock_id, check_at});
+}
+
+void CCoinJoinClientManager::ReleaseUnspentInputs()
+{
+    const int64_t now{GetTime()};
+    std::vector<SpentInput> due;
+    {
+        LOCK(m_spent_inputs_mutex);
+        const auto end_of_waiting{std::stable_partition(m_spent_inputs.begin(), m_spent_inputs.end(),
+                                                        [now](const auto& input) { return now < input.check_at; })};
+        due.assign(end_of_waiting, m_spent_inputs.end());
+        m_spent_inputs.erase(end_of_waiting, m_spent_inputs.end());
+    }
+    if (due.empty()) return;
+
+    // Whether the node takes each as a mixing input now: it knows of a spend that the wallet has not seen yet. While the node
+    // is behind, the spend can be in a later block.
+    std::map<COutPoint, bool> usable;
+    for (const auto& input : due) usable.emplace(input.outpoint, false);
+    if (m_mn_sync.IsBlockchainSynced()) m_wallet->chain().findMixingInputs(usable);
+
+    std::vector<SpentInput> still_locked;
+    {
+        LOCK(m_wallet->cs_wallet);
+        for (const auto& input : due) {
+            // The usual case: the wallet has seen the spend, which ended the lock. Or somebody else unlocked or locked the coin.
+            if (!m_wallet->IsLockedForMixing(input.outpoint, input.lock_id)) continue;
+            // A spend by a transaction that the wallet had before, an abandoned one that came back, does not end the lock.
+            if (usable.at(input.outpoint) || m_wallet->IsSpent(input.outpoint.hash, input.outpoint.n)) {
+                WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::%s -- unlocking %s\n", __func__, input.outpoint.ToStringShort());
+                m_wallet->UnlockCoinForMixing(input.outpoint, input.lock_id);
+            } else {
+                still_locked.push_back({input.outpoint, input.lock_id, now + COINJOIN_SPENT_INPUTS_TIMEOUT});
+            }
+        }
+    }
+    LOCK(m_spent_inputs_mutex);
+    m_spent_inputs.insert(m_spent_inputs.end(), still_locked.begin(), still_locked.end());
 }
 
 void CCoinJoinClientManager::UpdatedSuccessBlock()
@@ -2162,6 +2225,8 @@ void CCoinJoinClientQueueManager::DoMaintenance()
 
 void CCoinJoinClientManager::DoMaintenance(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool)
 {
+    ReleaseUnspentInputs(); // also while CoinJoin is off
+
     if (!CCoinJoinClientOptions::IsEnabled()) return;
     if (m_is_masternode) return; // no client-side mixing on masternodes
 
