@@ -10546,6 +10546,45 @@ void AbyssTests::coinJoinDfcnScaleShown()
     }
     QVERIFY(!mixed_outpoint.IsNull() && fixture.model->isFullyMixed(mixed_outpoint));
     QVERIFY(!fixture.model->isFullyMixed(dfcn_outpoint));
+
+    // The shown mixed balance follows the CoinJoin switch and the number of
+    // rounds, without a new block or transaction; before the change it stayed.
+    // A change of the display unit shows the same balance, not a newer one.
+    {
+        SendCoinsDialog coinjoin(true);
+        coinjoin.setModel(fixture.model.get());
+        const auto shows = [&](CAmount amount) {
+            return coinjoin.findChild<QLabel*>("labelBalance")->text() == BitcoinUnits::formatWithUnit(fixture.options->getDisplayUnit(), amount);
+        };
+        const auto poll = [&] {
+            Settle();
+            return QMetaObject::invokeMethod(fixture.model.get(), "pollBalanceChanged", Qt::DirectConnection);
+        };
+        QVERIFY(poll());
+        QVERIFY(shows(dfcn_mixed));
+        auto& options = fixture.client->coinJoinOptions();
+        options.setEnabled(false);
+        const int next_unit{unit == BitcoinUnits::mDASH ? int{BitcoinUnits::DASH} : int{BitcoinUnits::mDASH}};
+        fixture.options->setDisplayUnit(next_unit);
+        const bool other_unit = fixture.options->getDisplayUnit() != unit && shows(dfcn_mixed);
+        fixture.options->setDisplayUnit(unit);
+        const bool kept = other_unit && shows(dfcn_mixed);
+        fixture.options->emitCoinJoinEnabledChanged();
+        const bool off = poll() && shows(0);
+        options.setEnabled(true);
+        fixture.options->emitCoinJoinEnabledChanged();
+        const bool on = poll() && shows(dfcn_mixed);
+        const int rounds = options.getRounds();
+        options.setRounds(16); // more than the coin has
+        Q_EMIT fixture.options->coinJoinRoundsChanged();
+        const bool more = poll() && shows(0);
+        options.setRounds(rounds);
+        fixture.wallet->MarkDirty(); // all that setcoinjoinrounds does after it set the number
+        const bool fewer = poll() && shows(dfcn_mixed);
+        QVERIFY(kept && off && on);
+        QVERIFY(more && fewer);
+    }
+
     const QString mixed = QString::fromStdString(mixed_outpoint.hash.GetHex());
     // The coins a dialog lists: each output row keeps its transaction's hash
     // (the address column's first user role, as the dialog's own lock reads it).

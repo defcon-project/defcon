@@ -50,13 +50,18 @@ WalletModel::WalletModel(std::unique_ptr<interfaces::Wallet> wallet, ClientModel
     recentRequestsTableModel(nullptr),
     cachedEncryptionStatus(Unencrypted),
     timer(new QTimer(this)),
-    cachedNumISLocks(0),
-    cachedCoinJoinRounds(0)
+    cachedNumISLocks(0)
 {
     fHaveWatchOnly = m_wallet->haveWatchOnly();
     addressTableModel = new AddressTableModel(this);
     transactionTableModel = new TransactionTableModel(this);
     recentRequestsTableModel = new RecentRequestsTableModel(this);
+
+    if (optionsModel) {
+        // How much of the balance is mixed depends on these two. The next poll works it out again.
+        connect(optionsModel, &OptionsModel::coinJoinEnabledChanged, this, &WalletModel::updateTransaction);
+        connect(optionsModel, &OptionsModel::coinJoinRoundsChanged, this, &WalletModel::updateTransaction);
+    }
 
     subscribeToCoreSignals();
 }
@@ -103,8 +108,11 @@ void WalletModel::pollBalanceChanged()
     }
 
     // Avoid recomputing wallet balances unless a TransactionChanged or
-    // BlockTip notification was received.
-    if (!fForceCheckBalanceChanged && m_cached_last_update_tip == getLastBlockProcessed()) return;
+    // BlockTip notification was received, or the wallet was marked dirty, as
+    // setcoinjoinrounds does. The count is read before the balances: the next
+    // poll sees a change that comes while they are read.
+    const uint64_t dirty_count{m_wallet->getDirtyCount()};
+    if (!fForceCheckBalanceChanged && m_cached_last_update_tip == getLastBlockProcessed() && dirty_count == m_cached_dirty_count) return;
 
     // Try to get balances and return early if locks can't be acquired. This
     // avoids the GUI from getting stuck on periodical polls if the core is
@@ -116,13 +124,13 @@ void WalletModel::pollBalanceChanged()
         return;
     }
 
-    if (fForceCheckBalanceChanged || block_hash != m_cached_last_update_tip || node().coinJoinOptions().getRounds() != cachedCoinJoinRounds)
+    if (fForceCheckBalanceChanged || block_hash != m_cached_last_update_tip || dirty_count != m_cached_dirty_count)
     {
         fForceCheckBalanceChanged = false;
 
         // Balance and number of transactions might have changed
         m_cached_last_update_tip = block_hash;
-        cachedCoinJoinRounds = node().coinJoinOptions().getRounds();
+        m_cached_dirty_count = dirty_count;
 
         checkBalanceChanged(new_balances);
         if(transactionTableModel)

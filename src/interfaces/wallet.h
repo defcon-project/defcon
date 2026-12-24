@@ -64,6 +64,9 @@ public:
     //! Mark wallet as dirty
     virtual void markDirty() = 0;
 
+    //! How many times the wallet was marked dirty. Does not lock.
+    virtual uint64_t getDirtyCount() = 0;
+
     //! Encrypt wallet.
     virtual bool encryptWallet(const SecureString& wallet_passphrase) = 0;
 

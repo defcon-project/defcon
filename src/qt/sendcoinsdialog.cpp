@@ -1350,6 +1350,7 @@ bool SendCoinsDialog::handlePaymentRequest(const SendCoinsRecipient &rv)
 
 void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
 {
+    m_balances = balances;
     if(model && model->getOptionsModel())
     {
         CAmount balance = 0;
@@ -1370,7 +1371,8 @@ void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
 
 void SendCoinsDialog::updateDisplayUnit()
 {
-    setBalance(model->wallet().getBalances());
+    // The balance last shown, as on the Overview: the wallet's own could be newer than what the other pages show
+    setBalance(m_balances);
     coinControlUpdateLabels();
     ui->customFee->setDisplayUnit(model->getOptionsModel()->getDisplayUnit());
     updateSmartFeeLabel();

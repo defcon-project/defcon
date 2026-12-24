@@ -898,6 +898,7 @@ void CWallet::MarkDirty()
     // under the lock, as CoinJoin reads and writes them
     fAnonymizableTallyCached = false;
     fAnonymizableTallyCachedNonDenom = false;
+    ++m_dirty_count;
 }
 
 void CWallet::SetSpentKeyState(WalletBatch& batch, const uint256& hash, unsigned int n, bool used, std::set<CTxDestination>& tx_destinations)

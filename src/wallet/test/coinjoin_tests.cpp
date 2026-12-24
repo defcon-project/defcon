@@ -2833,7 +2833,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     BOOST_CHECK(Spent(mixed) && Spent(mixed_small));
 }
 
-// The mixed balance follows the number of rounds that setcoinjoinrounds sets, also right after a balance was read.
+// The mixed balance follows the number of rounds that setcoinjoinrounds sets, also right after a balance was read, and
+// each call counts as a change that the user interface has to read the balance again for.
 BOOST_FIXTURE_TEST_CASE(coinjoin_balance_follows_the_rounds, CTransactionBuilderTestSetup)
 {
     struct RestoreOptions {
@@ -2860,12 +2861,16 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_balance_follows_the_rounds, CTransactionBuilder
     const int rounds{MIN_COINJOIN_ROUNDS + CCoinJoinClientOptions::GetRandomRounds()};
     for (int i = 0; i < rounds; ++i) coin = MixOnce(coin, amount, script());
 
+    const uint64_t dirty{wallet->GetDirtyCount()};
     SetRoundsByRpc(MIN_COINJOIN_ROUNDS);
     BOOST_CHECK_EQUAL(wallet->GetBalance().m_anonymized, amount);
+    BOOST_CHECK_EQUAL(wallet->GetDirtyCount(), dirty + 1);
     SetRoundsByRpc(MAX_COINJOIN_ROUNDS);
     const CAmount after_more_rounds{wallet->GetBalance().m_anonymized};
     BOOST_CHECK_EQUAL(after_more_rounds, 0);
+    BOOST_CHECK_EQUAL(wallet->GetDirtyCount(), dirty + 2);
     SetRoundsByRpc(MIN_COINJOIN_ROUNDS);
+    BOOST_CHECK_EQUAL(wallet->GetDirtyCount(), dirty + 3);
     const CAmount after_fewer_rounds{wallet->GetBalance().m_anonymized};
     BOOST_CHECK_EQUAL(after_fewer_rounds, amount);
 }
