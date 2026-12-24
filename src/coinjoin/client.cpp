@@ -800,7 +800,8 @@ bool CCoinJoinClientManager::CheckAutomaticBackup()
             bilingual_str errorString;
             std::vector<bilingual_str> warnings;
 
-            if (!m_wallet->AutoBackupWallet("", errorString, warnings)) {
+            bool made{false};
+            if (!m_wallet->AutoBackupWallet("", errorString, warnings, &made)) {
                 if (!warnings.empty()) {
                     // There were some issues saving backup but yet more or less safe to continue
                     WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- WARNING! Something went wrong on automatic backup: %s\n", Join(warnings, Untranslated("\n")).translated);
@@ -808,6 +809,12 @@ bool CCoinJoinClientManager::CheckAutomaticBackup()
                 if (!errorString.original.empty()) {
                     // Things are really broken
                     strAutoDenomResult = _("ERROR! Failed to create automatic backup") + Untranslated(": ") + errorString;
+                    WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- %s\n", strAutoDenomResult.original);
+                    return false;
+                }
+                if (!made) {
+                    // This attempt must not use keys that are in no backup, whatever nWalletBackups says by now.
+                    strAutoDenomResult = _("ERROR! Failed to create automatic backup") + Untranslated(", ") + _("see debug.log for details.");
                     WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- %s\n", strAutoDenomResult.original);
                     return false;
                 }

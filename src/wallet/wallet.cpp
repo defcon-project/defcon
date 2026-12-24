@@ -6071,7 +6071,7 @@ bool CWallet::InitAutoBackup()
         return true;
 
     nWalletBackups = gArgs.GetArg("-createwalletbackups", 10);
-    nWalletBackups = std::max(0, std::min(10, nWalletBackups));
+    nWalletBackups = std::max(0, std::min(10, nWalletBackups.load()));
 
     return true;
 }
@@ -6098,7 +6098,26 @@ static bool IsAutoBackupOf(const std::string& filename, const std::string& walle
     return true;
 }
 
-bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings)
+bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made_out)
+{
+    bool made{false};
+    bool result{false};
+    try {
+        result = TryAutoBackupWallet(wallet_path, error_string, warnings, made);
+    } catch (const fs::filesystem_error& e) {
+        const std::string reason{fsbridge::get_filesystem_error_message(e)};
+        warnings.push_back(made ? strprintf(_("Failed to delete backup, error: %s"), reason)
+                                : strprintf(_("Failed to create backup, error: %s"), reason));
+        WalletLogPrintf("%s\n", Join(warnings, Untranslated("\n")).original);
+        // The same as a copy that fails, also for a wallet that is being loaded: mixing must not use keys that are in no
+        // backup.
+        if (!made) nWalletBackups = -1;
+    }
+    if (made_out) *made_out = made;
+    return result;
+}
+
+bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made)
 {
     std::string strWalletName = GetName();
     if (strWalletName.empty()) {
@@ -6120,7 +6139,9 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
         return false;
     }
 
-    if (nWalletBackups <= 0) {
+    // How many to keep. Another wallet's backup can turn backups off (-1, -2) while this one is made.
+    const int keep{nWalletBackups};
+    if (keep <= 0) {
         WalletLogPrintf("Automatic wallet backups are disabled!\n");
         return false;
     }
@@ -6170,13 +6191,17 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
             return false;
         }
 
+        made = true;
+
         // Update nKeysLeftSinceAutoBackup using current external keypool size
         nKeysLeftSinceAutoBackup = KeypoolCountExternalKeys();
         WalletLogPrintf("nKeysLeftSinceAutoBackup: %d\n", nKeysLeftSinceAutoBackup);
         if (IsLocked(true)) {
             warnings.push_back(_("Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool."));
             WalletLogPrintf("%s\n", Join(warnings, Untranslated("\n")).original);
-            nWalletBackups = -2;
+            // Not in place of the -1 of a backup that failed, another wallet's on its own thread: that one lasts.
+            int enabled{nWalletBackups};
+            while (enabled > 0 && !nWalletBackups.compare_exchange_weak(enabled, -2)) {}
             return false;
         }
     } else {
@@ -6196,6 +6221,7 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
         if(fs::exists(sourceFile)) {
             try {
                 fs::copy_file(sourceFile, backupFile, fs::copy_options::none);
+                made = true;
                 WalletLogPrintf("Creating backup of %s -> %s\n", fs::PathToString(sourceFile), fs::PathToString(backupFile));
             } catch(fs::filesystem_error &error) {
                 warnings.push_back(strprintf(_("Failed to create backup, error: %s"), fsbridge::get_filesystem_error_message(error)));
@@ -6239,9 +6265,9 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
     for(auto it = folder_set.rbegin(); it != folder_set.rend(); ++it) {
         std::pair<const std::time_t, fs::path> file = *it;
         counter++;
-        if (counter > nWalletBackups)
+        if (counter > std::max(keep, nWalletBackups.load()))
         {
-            // More than nWalletBackups backups: delete oldest one(s)
+            // More backups than are to be kept: delete oldest one(s)
             try {
                 fs::remove(file.second);
                 WalletLogPrintf("Old backup deleted: %s\n", fs::PathToString(file.second));
@@ -6256,8 +6282,9 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
     return true;
 }
 #elif defined(USE_SQLITE)
-bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings)
+bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made)
 {
+    if (made) *made = false;
     WalletLogPrintf("Automatic wallet backups are currently only supported with Berkeley DB!\n");
     return false;
 }
@@ -6576,7 +6603,8 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool fForMixingOnl
                 if(nWalletBackups == -2) {
                     TopUpKeyPool();
                     WalletLogPrintf("Keypool replenished, re-initializing automatic backups.\n");
-                    nWalletBackups = gArgs.GetArg("-createwalletbackups", 10);
+                    int locked{-2}; // unless a backup has failed meanwhile
+                    nWalletBackups.compare_exchange_strong(locked, gArgs.GetArg("-createwalletbackups", 10));
                 }
                 return true;
             }

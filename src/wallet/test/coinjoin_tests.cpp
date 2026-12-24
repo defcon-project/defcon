@@ -56,6 +56,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <fstream>
 #include <future>
 #include <functional>
 #include <list>
@@ -626,6 +627,102 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_maintenance_runs_for_every_wallet, CTransaction
     BOOST_CHECK(second.IsMixing());
     tick(second);
     BOOST_CHECK_MESSAGE(!second.IsMixing(), "the other wallet had no automatic attempt at its own tick");
+}
+
+// A mixing attempt that finds few keys left since the last backup, and whose new backup cannot be made, ends there: it
+// would use keys that are in no backup. Before, it went on after a copy that failed, and only the next attempt saw that
+// backups were off. Here the backups folder cannot be made, as its parent is a file.
+BOOST_FIXTURE_TEST_CASE(coinjoin_attempt_ends_when_its_backup_fails, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int backups{nWalletBackups};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            nWalletBackups = backups;
+            gArgs.ForceRemoveArg("walletbackupsdir");
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    nWalletBackups = 2;
+    const fs::path file{gArgs.GetDataDirNet() / "file"};
+    std::ofstream{file} << "not a folder";
+    gArgs.ForceSetArg("-walletbackupsdir", fs::PathToString(file / "backups"));
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+
+    const std::unique_ptr<CCoinJoinClientQueueManager> no_queue;
+    CCoinJoinClientManager manager(wallet, *Assert(m_node.cj_ctx)->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *Assert(m_node.llmq_ctx)->isman, no_queue, /*is_masternode=*/false);
+    BOOST_REQUIRE(manager.StartMixing());
+    wallet->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_STOP; // enough to go on, few enough for a new backup
+    CoinJoinLogLines log;
+    bool failed{false};
+    const auto callback{LogInstance().PushBackCallback([&failed](const std::string& line) {
+        if (line.find("Something went wrong on automatic backup") == std::string::npos) return;
+        failed = nWalletBackups == -1;
+        nWalletBackups = 2; // the attempt goes by its own backup, whatever the number is by now
+    })};
+    for (int i{0}; i < COINJOIN_AUTO_TIMEOUT_MIN; ++i) manager.DoMaintenance(*m_node.chainman, *m_node.connman, *m_node.mempool);
+    LogInstance().DeleteCallback(callback);
+    BOOST_CHECK(failed); // the attempt was made, and its backup failed
+    BOOST_CHECK_EQUAL(wallet->nKeysLeftSinceAutoBackup, COINJOIN_KEYS_THRESHOLD_STOP);
+    BOOST_CHECK_MESSAGE(!log.Logged("CheckAutomaticBackup -- Keys left since latest backup"), "the attempt went on without a backup");
+}
+
+// A database that says that it is backed up, without a file.
+class BackedUpDatabase : public DummyDatabase
+{
+public:
+    bool SupportsAutoBackup() override { return true; }
+};
+
+// A backup that failed keeps backups off, and with them mixing, until the next start. Another wallet that is locked, and
+// whose backup is made at the same time, does not put its own mark (-2) in the place of that (-1), and an unlock that
+// takes that mark away does not turn backups on over it. Before, both did.
+BOOST_FIXTURE_TEST_CASE(coinjoin_a_failed_backup_is_not_forgotten, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const int backups{nWalletBackups};
+        ~RestoreOptions() { nWalletBackups = backups; }
+    } restore_options;
+    gArgs.ForceSetArg("-keypool", "2");
+    const SecureString passphrase{"coinjoin-test-passphrase"};
+    CWallet locked(m_node.chain.get(), m_node.coinjoin_loader.get(), "locked", std::make_unique<BackedUpDatabase>());
+    WITH_LOCK(locked.cs_wallet, locked.SetupLegacyScriptPubKeyMan());
+    BOOST_REQUIRE(locked.EncryptWallet(passphrase));
+    BOOST_REQUIRE(locked.IsLocked(/*fForMixing=*/true));
+    const auto backup = [&] {
+        bilingual_str error;
+        std::vector<bilingual_str> warnings;
+        bool made{false};
+        BOOST_CHECK(!locked.AutoBackupWallet("", error, warnings, &made));
+        BOOST_CHECK(made);
+    };
+    // Another wallet's backup fails as this wallet logs a line.
+    const auto with_a_failure_at = [](const std::string& text, const std::function<void()>& work) {
+        const auto callback{LogInstance().PushBackCallback([&text](const std::string& line) {
+            if (line.find(text) != std::string::npos) nWalletBackups = -1;
+        })};
+        work();
+        LogInstance().DeleteCallback(callback);
+    };
+
+    nWalletBackups = 2;
+    backup();
+    BOOST_CHECK(nWalletBackups == -2);
+    BOOST_CHECK(locked.Unlock(passphrase));
+    BOOST_CHECK(nWalletBackups > 0);
+
+    BOOST_REQUIRE(locked.Lock());
+    nWalletBackups = 2;
+    with_a_failure_at("nKeysLeftSinceAutoBackup: ", backup);
+    BOOST_CHECK(nWalletBackups == -1);
+    nWalletBackups = -2;
+    with_a_failure_at("Keypool replenished, re-initializing automatic backups.", [&] { BOOST_CHECK(locked.Unlock(passphrase)); });
+    BOOST_CHECK(nWalletBackups == -1);
 }
 
 BOOST_FIXTURE_TEST_CASE(coinjoin_manager_start_stop_tests, CTransactionBuilderTestSetup)

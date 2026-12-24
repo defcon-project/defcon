@@ -25,6 +25,7 @@
 #include <util/settings.h>
 #include <util/time.h>
 
+#include <atomic>
 #include <exception>
 #include <map>
 #include <optional>
@@ -37,7 +38,7 @@
 //Dash only features
 
 extern bool fMasternodeMode;
-extern int nWalletBackups;
+extern std::atomic<int> nWalletBackups;
 extern const std::string gCoinJoinName;
 
 class UniValue;

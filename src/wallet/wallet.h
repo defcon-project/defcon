@@ -840,6 +840,9 @@ private:
 
     bool Unlock(const CKeyingMaterial& vMasterKeyIn, bool fForMixingOnly = false, bool accept_no_keys = false);
 
+    //! AutoBackupWallet without its catch.
+    bool TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made);
+
     //! Puts back, when it goes out of scope, the unlock mode the wallet had when it was made: locked, unlocked for mixing
     //! and staking only, or fully unlocked. For code that locks and unlocks the wallet for its own work, on every way
     //! out, an exception included. cs_wallet is held from its making to its end; the master key itself must not change in
@@ -1613,7 +1616,10 @@ public:
 
     /* AutoBackup functionality */
     static bool InitAutoBackup();
-    bool AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings);
+    //! What the file system throws on the way is a warning too, not a reason to stop loading or creating the wallet.
+    //! `made`, if given, tells whether there is a new backup: false is returned for one that is made, too, if there is
+    //! something to warn of.
+    bool AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made = nullptr);
 
     bool BackupWallet(const std::string& strDest) const;
 

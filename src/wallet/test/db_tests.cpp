@@ -945,6 +945,105 @@ BOOST_AUTO_TEST_CASE(the_files_of_a_rewrite_are_not_backups)
     }
 }
 
+// Another wallet's backup that fails, or that is made while that wallet is locked, sets nWalletBackups to -1 or -2, on
+// another thread. When that happens between a backup and its clean-up, the clean-up still keeps the number of backups
+// it started with. Before the change it removed them all, the new one too.
+BOOST_AUTO_TEST_CASE(a_backup_keeps_its_count_when_backups_are_turned_off_meanwhile)
+{
+    for (const int turned_off : {-1, -2}) {
+        BOOST_TEST_CONTEXT(turned_off)
+        {
+            const fs::path dir = gArgs.GetDataDirNet() / fs::PathFromString(strprintf("meanwhile%d", -turned_off));
+            const ForcedBackupsDir forced{dir / "backups"};
+            const KeepBackups keep{2};
+            fs::create_directories(dir / "backups");
+            const auto now{fs::file_time_type::clock::now()};
+            for (const auto& [name, age] : {std::pair{"wallet.dat.2001-01-01-00-00", 4}, std::pair{"wallet.dat.2001-01-01-01-00", 3}}) {
+                std::ofstream{dir / "backups" / name} << name;
+                fs::last_write_time(dir / "backups" / name, now - std::chrono::hours{age});
+            }
+            auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir), FILE_NAME)};
+            WriteFourRecords(*database);
+            CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "", std::move(database));
+            // This line is logged after the copy and before the clean-up.
+            const auto callback{LogInstance().PushBackCallback([turned_off](const std::string& line) {
+                if (line.find("nKeysLeftSinceAutoBackup: ") != std::string::npos) nWalletBackups = turned_off;
+            })};
+            bilingual_str error;
+            std::vector<bilingual_str> warnings;
+            const bool done{wallet.AutoBackupWallet("", error, warnings)};
+            LogInstance().DeleteCallback(callback);
+            BOOST_CHECK(done);
+            BOOST_CHECK(nWalletBackups == turned_off);
+            const std::set<std::string> names{NamesIn(dir / "backups")};
+            BOOST_CHECK_EQUAL(names.size(), 2U);
+            BOOST_CHECK_EQUAL(names.count("wallet.dat.2001-01-01-00-00"), 0U);
+            BOOST_CHECK_EQUAL(names.count("wallet.dat.2001-01-01-01-00"), 1U);
+        }
+    }
+}
+
+#ifndef WIN32
+// What the file system throws during a backup is a warning, and the wallet is still loaded or created: here for a
+// backups folder that cannot be made, and for a backup whose name is too long. It turns backups off, and with them
+// mixing, as a copy that fails does. Before the change the exception left AutoBackupWallet, and the wallet was not
+// loaded.
+BOOST_AUTO_TEST_CASE(a_backup_that_cannot_be_made_is_a_warning)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "cannot";
+    fs::create_directories(dir);
+    std::ofstream{dir / "file"} << "not a folder";
+    int folder{0};
+    for (const auto& [name, backups] : {std::pair{std::string{"w"}, dir / "file" / "backups"}, std::pair{std::string(245, 'w'), dir / "backups"}}) {
+        for (const bool loading : {false, true}) {
+            BOOST_TEST_CONTEXT(strprintf("%s, a name of %d, %s", fs::PathToString(backups), name.size(), loading ? "loading" : "open"))
+            {
+                const ForcedBackupsDir forced{backups};
+                const KeepBackups keep{2};
+                const fs::path wallet_dir{dir / fs::PathFromString(strprintf("%d", folder++))};
+                auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(wallet_dir), FILE_NAME)};
+                WriteFourRecords(*database);
+                database->Flush();
+                BOOST_REQUIRE(IsBDBFile(wallet_dir / FILE_NAME));
+                CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, name, std::move(database));
+                bilingual_str error;
+                std::vector<bilingual_str> warnings;
+                BOOST_CHECK(!wallet.AutoBackupWallet(loading ? wallet_dir / FILE_NAME : fs::path{}, error, warnings));
+                BOOST_CHECK(error.empty());
+                BOOST_REQUIRE_EQUAL(warnings.size(), 1U);
+                BOOST_CHECK_EQUAL(warnings[0].original.rfind("Failed to create backup, error: ", 0), 0U);
+                BOOST_CHECK(nWalletBackups == -1);
+            }
+        }
+    }
+}
+
+// A clean-up that cannot read the backups folder, here for a link in it that leads to itself, is a warning: the backup
+// is made, no other is removed, and backups stay on. Before the change the exception left AutoBackupWallet.
+BOOST_AUTO_TEST_CASE(a_clean_up_that_cannot_read_the_folder_removes_nothing)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "unread";
+    const fs::path backups{dir / "backups"};
+    const ForcedBackupsDir forced{backups};
+    const KeepBackups keep{1};
+    fs::create_directories(backups);
+    std::ofstream{backups / "wallet.dat.2001-01-01-00-00"} << "older";
+    fs::create_symlink("loop", backups / "loop");
+    auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir), FILE_NAME)};
+    WriteFourRecords(*database);
+    CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "", std::move(database));
+    bilingual_str error;
+    std::vector<bilingual_str> warnings;
+    BOOST_CHECK(!wallet.AutoBackupWallet("", error, warnings));
+    BOOST_CHECK(error.empty());
+    BOOST_REQUIRE_EQUAL(warnings.size(), 1U);
+    BOOST_CHECK_EQUAL(warnings[0].original.rfind("Failed to delete backup, error: ", 0), 0U);
+    BOOST_CHECK(nWalletBackups == 1);
+    // The link, the older backup and the new one.
+    BOOST_CHECK_EQUAL(NamesIn(backups).size(), 3U);
+}
+#endif // !WIN32
+
 // An environment whose DB_CONFIG sets a data directory, where Berkeley DB keeps the database file. The rewrite's names
 // would be looked at in the environment's folder only, so it stops before it draws a name or makes a file, and the
 // file keeps its records.
