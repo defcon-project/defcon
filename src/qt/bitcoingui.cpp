@@ -3025,9 +3025,7 @@ void BitcoinGUI::setStakingStatus()
     const std::optional<StakingWalletCounts> wallets{TryCountStakingWallets()};
     if (!wallets) return;
     if (wallets->switched_on > 0) {
-        // Shown as it is, as before: tr() was handed the text with the number already in it, and no catalog that is
-        // shipped has such a text.
-        const QString wallet_message{QString("Staking on %1 wallets").arg(wallets->staking)};
+        const QString wallet_message{tr("Staking on %n wallet(s)", "", wallets->staking)};
         // The thread's flag stays set when the wallet it searched with last is then locked, has no balance to stake or no
         // coin that can stake; the wallet's own state says so.
         if (fMinterRunning && fIsStaking && !fTryToSync && wallets->staking > 0) {

@@ -10279,7 +10279,7 @@ void AbyssTests::stakingWindow()
             fIsStaking = true;
             fixture.wallet->m_is_staking = IS_STAKING;
             window.setStakingStatus();
-            QCOMPARE(icon->toolTip(), QString("Staking on 1 wallets"));
+            QCOMPARE(icon->toolTip(), QString("Staking on 1 wallet(s)")); // As written: no language is loaded.
             fixture.wallet->m_is_staking = reason;
             window.setStakingStatus();
             const bool shown_as_inactive{icon->toolTip() == QString("Staking is inactive")};
@@ -10296,6 +10296,26 @@ void AbyssTests::stakingWindow()
         window.setStakingStatus();
         QCOMPARE(icon->toolTip(), QString("Staking is inactive"));
         fMinterRunning = true;
+    }
+    {
+        // Under a translation the count takes the language's own words and plural form.
+        class StakingWords : public QTranslator
+        {
+        public:
+            using QTranslator::QTranslator;
+            QString translate(const char* context, const char* source, const char* disambiguation, int n) const override
+            {
+                Q_UNUSED(disambiguation);
+                if (qstrcmp(context, "BitcoinGUI") != 0 || qstrcmp(source, "Staking on %n wallet(s)") != 0) return QString();
+                return n == 1 ? QString("Staking mit %n Wallet") : QString("Staking mit %n Wallets");
+            }
+            bool isEmpty() const override { return false; }
+        } words;
+        QVERIFY(QCoreApplication::installTranslator(&words));
+        const auto restore_words = interfaces::MakeHandler([&words] { QCoreApplication::removeTranslator(&words); });
+        fixture.wallet->m_is_staking = IS_STAKING;
+        window.setStakingStatus();
+        QCOMPARE(icon->toolTip(), QString("Staking mit 1 Wallet"));
     }
     window.setStakingStatus(); Settle();
     fTryToSync = try_before;
@@ -13789,6 +13809,70 @@ void AbyssTests::sendConfirmationEscapes()
                  qPrintable(QString("%1: %2").arg(theme, details)));
         QVERIFY2(!details.contains("&lt;u&gt;") && !details.contains("&lt;b&gt;") && !details.contains("&amp;amp;"),
                  qPrintable(QString("%1: %2").arg(theme, details)));
+    }
+}
+
+void AbyssTests::sendConfirmationFeeNote()
+{
+    // The confirmation shows the amount each recipient gets. With "Subtract
+    // fee from amount" that is less than the user entered, and the line says
+    // why; the line of a recipient who gets the amount as entered does not.
+    // In the question and in its details. Nothing is broadcast.
+    RestoreAppearance restore;
+    Theme("Abyss");
+    WalletFixture fixture(m_node);
+    AddressTableModel* addresses = fixture.model->getAddressTableModel();
+    const QString funded = addresses->addRow(AddressTableModel::Receive, "", "");
+    const QStringList payees{addresses->addRow(AddressTableModel::Receive, "", ""), addresses->addRow(AddressTableModel::Receive, "", "")};
+    QVERIFY(!funded.isEmpty() && !payees[0].isEmpty() && !payees[1].isEmpty());
+    // A payment received ten blocks deep: something to send from.
+    const CBlockIndex* tip = WITH_LOCK(::cs_main, return fixture.chain.m_node.chainman->ActiveChain().Tip());
+    QVERIFY(tip && tip->nHeight > 20);
+    {
+        LOCK(fixture.wallet->cs_wallet);
+        fixture.wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+    }
+    const CBlockIndex* deep = tip->GetAncestor(tip->nHeight - 10);
+    QVERIFY(deep);
+    CMutableTransaction fund;
+    fund.vin.emplace_back(COutPoint(uint256S("0a00000000000000000000000000000000000000000000000000000000000000"), 0));
+    fund.vout.emplace_back(10 * COIN, GetScriptForDestination(DecodeDestination(funded.toStdString())));
+    QVERIFY(fixture.wallet->AddToWallet(MakeTransactionRef(std::move(fund)), CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1)));
+    Settle();
+    const int unit = fixture.model->getOptionsModel()->getDisplayUnit();
+    const QString note = "(fee subtracted from amount)";
+    // For each recipient: is the fee taken out of its amount?
+    const std::vector<std::vector<bool>> cases{{false}, {true}, {false, false}, {true, false}, {false, true}, {true, true}};
+    for (const auto& subtract : cases) {
+        QString name;
+        for (const bool from_amount : subtract) name += from_amount ? "subtracted " : "added ";
+        SendCoinsDialog send;
+        send.setModel(fixture.model.get());
+        std::vector<CAmount> entered;
+        for (size_t i = 0; i < subtract.size(); ++i) {
+            SendCoinsEntry* entry = i == 0 ? send.findChild<SendCoinsEntry*>() : send.addEntry();
+            QVERIFY2(entry, qPrintable(name));
+            entered.push_back(CAmount(i + 1) * COIN);
+            entry->setValue(SendCoinsRecipient(payees[int(i)], i == 0 ? "Shop" : "", entered.back(), QString()));
+            auto* checkbox = entry->findChild<QCheckBox*>("checkboxSubtractFeeFromAmount");
+            QVERIFY2(checkbox, qPrintable(name));
+            checkbox->setChecked(subtract[i]);
+        }
+        QString question, informative, details;
+        QVERIFY2(send.PrepareSendText(question, informative, details), qPrintable(name));
+        QTextDocument shown;
+        shown.setHtml(question);
+        QStringList texts{shown.toPlainText()};
+        if (subtract.size() > 1) texts << details;
+        for (const QString& text : texts) {
+            QCOMPARE(text.count(note), int(std::count(subtract.begin(), subtract.end(), true)));
+            for (size_t i = 0; i < subtract.size(); ++i) {
+                const QStringList lines = text.split('\n').filter(payees[int(i)]);
+                QVERIFY2(lines.size() == 1, qPrintable(name + text));
+                QVERIFY2(lines[0].endsWith(note) == subtract[i], qPrintable(name + text));
+                QVERIFY2(lines[0].startsWith(BitcoinUnits::formatWithUnit(unit, entered[i])) == !subtract[i], qPrintable(name + text));
+            }
+        }
     }
 }
 
