@@ -4215,6 +4215,25 @@ void AbyssTests::iconPixelRatios()
     Theme("Abyss"); Settle();
     window.setStakingStatus();
     QCOMPARE(status.pixmap(Qt::ReturnByValue).devicePixelRatioF(), qreal(2));
+
+    // F369: Light and Dark draw the staking icon from the same artwork, at the
+    // screen's own pixels (their 16px picture was stretched). Traditional
+    // keeps its picture.
+    const QSize logical(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE);
+    for (const char* theme : {"Light", "Dark"}) {
+        Theme(theme); Settle();
+        for (const qreal ratio : {2.0, 1.5}) {
+            status.ratio = ratio;
+            window.setStakingStatus();
+            const QPixmap drawn = status.pixmap(Qt::ReturnByValue);
+            QCOMPARE(drawn.size(), logical * ratio);
+            QCOMPARE(drawn.devicePixelRatioF(), ratio);
+            QCOMPARE(drawn.toImage(), GUIUtil::getTintedSvgPixmap(":/icons/tabler/leaf-off.svg", logical, GUIUtil::getThemedQColor(GUIUtil::ThemedColor::UNCONFIRMED), ratio).toImage());
+        }
+    }
+    Theme("Traditional"); Settle();
+    window.setStakingStatus();
+    QCOMPARE(status.pixmap(Qt::ReturnByValue).toImage(), QIcon(":/icons/staking_inactive").pixmap(logical).toImage());
 }
 
 void AbyssTests::initialWindowGeometry_data()
@@ -10273,7 +10292,7 @@ void AbyssTests::stakingWindow()
     auto* icon = window.findChild<QLabel*>("labelStakingIcon");
     QVERIFY(icon);
     fTryToSync = false;
-    for (const char* theme : {"Light", "Abyss"}) {
+    for (const char* theme : {"Light", "Dark", "Abyss"}) {
         Theme(theme); Settle();
         for (const int reason : {NOT_STAKING_LOCKED, NOT_STAKING_BALANCE, NOT_STAKING_DEPTH}) {
             fIsStaking = true;
@@ -10296,6 +10315,27 @@ void AbyssTests::stakingWindow()
         window.setStakingStatus();
         QCOMPARE(icon->toolTip(), QString("Staking is inactive"));
         fMinterRunning = true;
+        if (qstrcmp(theme, "Abyss") == 0) continue;
+        // F369: in Light and Dark each state has its own glyph (the pictures told the states apart by their colour
+        // only), at 3:1 or more on the bar.
+        const bool dark = qstrcmp(theme, "Dark") == 0;
+        struct Shown { const char* glyph; bool searching, trying; QColor tint; };
+        for (const Shown& shown : {
+                 Shown{"leaf", true, false, dark ? QColor(83, 189, 92) : GUIUtil::getThemedQColor(GUIUtil::ThemedColor::GREEN)},
+                 Shown{"clock-pause", false, true, GUIUtil::getThemedQColor(dark ? GUIUtil::ThemedColor::ORANGE : GUIUtil::ThemedColor::RED)},
+                 Shown{"leaf-off", false, false, GUIUtil::getThemedQColor(GUIUtil::ThemedColor::UNCONFIRMED)}}) {
+            fIsStaking = shown.searching;
+            fTryToSync = shown.trying;
+            window.setStakingStatus(); Settle();
+            const QString what = QString("%1 %2").arg(theme, shown.glyph);
+            const QPixmap expected = GUIUtil::getTintedSvgPixmap(QString(":/icons/tabler/%1.svg").arg(shown.glyph), QSize(STATUSBAR_ICONSIZE, STATUSBAR_ICONSIZE), shown.tint, icon->devicePixelRatioF());
+            QVERIFY2(icon->pixmap(Qt::ReturnByValue).toImage() == expected.toImage(), qPrintable(what));
+            const QImage bar = window.statusBar()->grab().toImage();
+            const QColor ground = Ground(bar, Logical(bar));
+            QVERIFY2(Contrast(shown.tint, ground) >= 3.0, qPrintable(QString("%1: %2 on %3").arg(what, shown.tint.name(), ground.name())));
+        }
+        fIsStaking = true;
+        fTryToSync = false;
     }
     {
         // Under a translation the count takes the language's own words and plural form.
