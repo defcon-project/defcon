@@ -65,6 +65,7 @@ void ReceiveRequestDialog::setInfo(const SendCoinsRecipient &_info)
 
     QString uri_style = GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_COMMAND);
     ui->uri_content->setText(QString("<a style=\"%1\" href=\"%2\">%3</a>").arg(uri_style).arg(uri).arg(GUIUtil::HtmlEscape(uri)));
+    GUIUtil::setLinkStyle(ui->uri_content, uri_style);
     ui->address_content->setText(info.address);
 
     if (!info.amount) {

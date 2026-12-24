@@ -115,6 +115,10 @@ static RecursiveMutex cs_css;
 static const QString defaultStylesheetDirectory = ":css";
 // The actual stylesheet directory
 static QString stylesheetDirectory = defaultStylesheetDirectory;
+// The theme whose built-in stylesheet the application wears, empty before the
+// first one and with the user's own. The stored theme can be another one: the
+// window of -version has no stylesheet, and a second wallet shares the setting.
+static QString wornTheme;
 // The name of the traditional theme
 static const QString traditionalTheme = "Traditional";
 // The theme to set by default if settings are missing or incorrect. The first
@@ -289,6 +293,48 @@ QString getThemedStyleQString(ThemedStyle style)
         return themedDefconDarkStyles.at(style);
     }
     return theme == darkTheme ? themedDarkStyles.at(style) : themedStyles.at(style);
+}
+
+QString getLinkStyleQString(const QString& written)
+{
+    return wornTheme == darkTheme ? QStringLiteral("color:#3da5f4;") : written;
+}
+
+namespace {
+//! Keeps the text a label was given and writes it anew, with the link style of the moment, when the style changes.
+class LinkStyleFilter : public QObject
+{
+public:
+    LinkStyleFilter(QLabel* label, const QString& written)
+        : QObject(label), m_label(label), m_html(label->text()), m_written(written)
+    {
+        setObjectName("linkStyleFilter");
+        label->installEventFilter(this);
+        restyle();
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::StyleChange) restyle();
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void restyle()
+    {
+        const QString attribute = QStringLiteral("style=\"%1\"");
+        m_label->setText(QString(m_html).replace(attribute.arg(m_written), attribute.arg(getLinkStyleQString(m_written))));
+    }
+
+    QLabel* const m_label;
+    const QString m_html;
+    const QString m_written;
+};
+} // namespace
+
+void setLinkStyle(QLabel* label, const QString& written)
+{
+    delete label->findChild<QObject*>("linkStyleFilter", Qt::FindDirectChildrenOnly); // that of an earlier text
+    new LinkStyleFilter(label, written);
 }
 
 QIcon getIcon(const QString& strIcon, const ThemedColor color, const ThemedColor colorAlternative, const QString& strIconPath)
@@ -1276,6 +1322,9 @@ void loadStyleSheet(bool fForceUpdate)
     AssertLockNotHeld(cs_css);
     LOCK(cs_css);
 
+    // One reading for the files and for wornTheme: another running wallet can store another theme meanwhile.
+    const QString active = getActiveTheme();
+
     static std::unique_ptr<QString> stylesheet;
 
     bool fDebugCustomStyleSheets = gArgs.GetBoolArg("-debug-ui", false) && isStyleSheetDirectoryCustom();
@@ -1355,14 +1404,14 @@ void loadStyleSheet(bool fForceUpdate)
 
         std::vector<QString> vecFiles;
         // If a DeFCoN theme is used load general styles first.
-        if (dashThemeActive()) {
+        if (active != traditionalTheme) {
             vecFiles.push_back(pathToFile(generalTheme));
         }
         // Modern themes are override layers on top of the corresponding proven theme.
-        if (isDefconDarkTheme()) {
+        if (active == defconDarkTheme) {
             vecFiles.push_back(pathToFile(darkTheme));
         }
-        vecFiles.push_back(pathToFile(getActiveTheme()));
+        vecFiles.push_back(pathToFile(active));
 
         fStyleSheetChanged = loadFiles(vecFiles);
     }
@@ -1371,6 +1420,8 @@ void loadStyleSheet(bool fForceUpdate)
     bool fUpdateStyleSheet = fForceUpdate || (fDebugCustomStyleSheets && fStyleSheetChanged);
 
     if (fUpdateStyleSheet && stylesheet != nullptr) {
+        // First, as the windows that write a colour into their text ask for it while the stylesheet is being set.
+        wornTheme = isStyleSheetDirectoryCustom() ? QString() : active;
         qApp->setStyleSheet(*stylesheet);
     }
 

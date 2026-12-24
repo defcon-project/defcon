@@ -115,6 +115,16 @@ namespace GUIUtil
     /** Helper to get css style strings which are injected into rich text through qt */
     QString getThemedStyleQString(ThemedStyle style);
 
+    /** The style of links and commands in rich text, where `written` is what getThemedStyleQString(TS_COMMAND) gave.
+     *  While the application wears Dark's built-in style sheet it is a lighter blue: Dark's command style is the fill
+     *  colour of its buttons, 1.8:1 and 1.9:1 on its grounds. Otherwise, also with no style sheet and with the user's
+     *  own, it is `written`. */
+    QString getLinkStyleQString(const QString& written);
+
+    /** Give the links of a label that style, now and whenever the style sheet changes: a window can stay open while
+     *  another theme is previewed. `written` is the style its links carry; to be called after each setText(). */
+    void setLinkStyle(QLabel* label, const QString& written);
+
     /** Helper to get an icon colorized with the given color (replaces black) and colorAlternative (replaces white)  */
     QIcon getIcon(const QString& strIcon, ThemedColor color, ThemedColor colorAlternative, const QString& strIconPath = ICONS_PATH);
     QIcon getIcon(const QString& strIcon, ThemedColor color = ThemedColor::BLUE, const QString& strIconPath = ICONS_PATH);
