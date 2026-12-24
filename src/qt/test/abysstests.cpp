@@ -11043,6 +11043,140 @@ void AbyssTests::savedFilesReported()
     }
 }
 
+void AbyssTests::multisigSignStatus()
+{
+    // Signing a 2-of-3 with the wallet's one key adds the first of the two
+    // signatures. The Multisig window and the PSBT window say that it was
+    // signed; both used to say that there was nothing the wallet could sign,
+    // the Multisig window as an error. They say so when the wallet adds no
+    // signature: it is there already, or the wallet has none of the keys. A
+    // locked wallet is named as the reason, also when it can make the final
+    // script of an input from signatures that were there.
+    RestoreAppearance restore;
+    WalletFixture fixture(m_node, /*dummy_database=*/true); // to be encrypted at the end
+    std::vector<CKey> keys(4);
+    std::vector<CPubKey> pubkeys;
+    for (CKey& key : keys) {
+        key.MakeNewKey(true);
+        pubkeys.push_back(key.GetPubKey());
+    }
+    {
+        LegacyScriptPubKeyMan* spk_man = fixture.wallet->GetLegacyScriptPubKeyMan();
+        QVERIFY(spk_man);
+        LOCK2(fixture.wallet->cs_wallet, spk_man->cs_KeyStore);
+        QVERIFY(spk_man->AddKeyPubKey(keys[0], pubkeys[0]));
+    }
+    const std::vector<CPubKey> ours{pubkeys[0], pubkeys[1], pubkeys[2]}, theirs{pubkeys[1], pubkeys[2], pubkeys[3]};
+    // An unsigned spend of a coin on the 2-of-3 of each of these sets of keys, of coins of its own each time.
+    uint32_t coins{0};
+    const auto spend = [&](const std::vector<std::vector<CPubKey>>& cosigners) {
+        CMutableTransaction tx;
+        std::vector<PSBTInput> inputs;
+        for (const auto& set : cosigners) {
+            PSBTInput& input = inputs.emplace_back();
+            input.redeem_script = GetScriptForMultisig(2, set);
+            CMutableTransaction fund;
+            fund.vin.emplace_back(COutPoint(uint256S("0c00000000000000000000000000000000000000000000000000000000000000"), coins++));
+            fund.vout.emplace_back(10 * COIN, GetScriptForDestination(ScriptHash(input.redeem_script)));
+            input.non_witness_utxo = MakeTransactionRef(fund);
+            tx.vin.emplace_back(COutPoint(fund.GetHash(), 0));
+        }
+        tx.vout.emplace_back(9 * COIN, GetScriptForDestination(PKHash(pubkeys[3])));
+        PartiallySignedTransaction psbtx(tx);
+        psbtx.inputs = inputs;
+        return psbtx;
+    };
+    // The first input has the signatures of the second and the third key, enough for its final script, but not the coin it
+    // spends (`coin`). The second input has none.
+    const auto collected = [&](const std::vector<CPubKey>& first, const std::vector<CPubKey>& second, CTransactionRef& coin) {
+        PartiallySignedTransaction psbtx = spend({first, second});
+        FlatSigningProvider cosigners;
+        for (const int i : {1, 2}) {
+            cosigners.keys[pubkeys[i].GetID()] = keys[i];
+            cosigners.pubkeys[pubkeys[i].GetID()] = pubkeys[i];
+        }
+        const PrecomputedTransactionData txdata = PrecomputePSBTData(psbtx);
+        SignPSBTInput(cosigners, psbtx, 0, &txdata, SIGHASH_ALL, nullptr, /*finalize=*/false);
+        coin = psbtx.inputs[0].non_witness_utxo;
+        psbtx.inputs[0].non_witness_utxo = nullptr;
+        return psbtx;
+    };
+    CTransactionRef our_coin, mixed_coin, their_coin;
+    const PartiallySignedTransaction completed_by_us = collected(ours, theirs, our_coin);
+    const PartiallySignedTransaction mixed = collected(theirs, ours, mixed_coin);
+    const PartiallySignedTransaction completed_by_them = collected(theirs, ours, their_coin);
+    for (const auto* psbtx : {&completed_by_us, &mixed, &completed_by_them}) {
+        QCOMPARE(psbtx->inputs[0].partial_sigs.size(), size_t(2));
+        QVERIFY(!PSBTInputSigned(psbtx->inputs[0]));
+    }
+
+    const QString no_key = MultisigSpendDialog::tr("This wallet holds none of the missing keys — pass the PSBT to a cosigner instead.");
+    const auto is_error = [](const QLabel* status) { return status->styleSheet() == GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR); };
+    // Signs, and checks the signatures of the last input and what the window says.
+    const auto sign_multisig = [&](MultisigSpendDialog& dialog, size_t signatures, const QString& text, bool error) {
+        dialog.signTransaction();
+        QCOMPARE(dialog.m_psbt->inputs.back().partial_sigs.size(), signatures);
+        QCOMPARE(dialog.m_status_label->text(), text);
+        QCOMPARE(is_error(dialog.m_status_label), error);
+    };
+    const auto sign_psbt = [&](PSBTOperationsDialog& dialog, size_t signatures, const QString& text) {
+        dialog.signTransaction();
+        QCOMPARE(dialog.m_transaction_data.inputs.back().partial_sigs.size(), signatures);
+        QCOMPARE(dialog.findChild<QLabel*>("statusBar")->text(), text);
+    };
+    const QString multisig_signed = "Signed with this wallet's key. Copy or save the PSBT and pass it to the next cosigner.";
+    const QString psbt_signed = "Signed 1 inputs, but more signatures are still required.", psbt_none = "Could not sign any more inputs.";
+    {
+        MultisigSpendDialog dialog(nullptr, fixture.model.get(), fixture.client.get(), spend({ours}));
+        QVERIFY(dialog.m_psbt && dialog.m_status_label);
+        sign_multisig(dialog, 1, multisig_signed, false);
+        sign_multisig(dialog, 1, no_key, true); // Nothing to add.
+        MultisigSpendDialog other(nullptr, fixture.model.get(), fixture.client.get(), spend({theirs}));
+        sign_multisig(other, 0, no_key, true);
+        // The wallet learns of the first input's coin while the window is open: its signature goes into the final script.
+        MultisigSpendDialog completing(nullptr, fixture.model.get(), fixture.client.get(), completed_by_us);
+        QVERIFY(!PSBTInputSigned(completing.m_psbt->inputs[0]));
+        fixture.wallet->AddToWallet(our_coin, {});
+        sign_multisig(completing, 0, multisig_signed, false);
+        QVERIFY(PSBTInputSigned(completing.m_psbt->inputs[0]));
+    }
+    {
+        PSBTOperationsDialog dialog(nullptr, fixture.model.get(), fixture.client.get());
+        QVERIFY(dialog.findChild<QLabel*>("statusBar"));
+        dialog.m_transaction_data = spend({ours});
+        sign_psbt(dialog, 1, psbt_signed);
+        sign_psbt(dialog, 1, psbt_none);
+        dialog.m_transaction_data = spend({theirs});
+        sign_psbt(dialog, 0, psbt_none);
+        dialog.m_transaction_data = completed_by_us;
+        sign_psbt(dialog, 0, psbt_signed);
+        QVERIFY(PSBTInputSigned(dialog.m_transaction_data.inputs[0]));
+        // One input gets the wallet's signature, the other only its final script: not two.
+        fixture.wallet->AddToWallet(mixed_coin, {});
+        dialog.m_transaction_data = mixed;
+        sign_psbt(dialog, 1, psbt_signed);
+        QVERIFY(PSBTInputSigned(dialog.m_transaction_data.inputs[0]));
+    }
+    // Locked, and nobody answers the request to unlock.
+    QVERIFY(fixture.wallet->EncryptWallet("multisig-sign-test"));
+    QVERIFY(fixture.wallet->Lock());
+    const QString multisig_locked = "Cannot sign inputs while the wallet is locked.", psbt_locked = "Cannot sign inputs while wallet is locked.";
+    {
+        MultisigSpendDialog dialog(nullptr, fixture.model.get(), fixture.client.get(), spend({ours}));
+        sign_multisig(dialog, 0, multisig_locked, true);
+        MultisigSpendDialog completing(nullptr, fixture.model.get(), fixture.client.get(), completed_by_them);
+        QVERIFY(!PSBTInputSigned(completing.m_psbt->inputs[0]));
+        fixture.wallet->AddToWallet(their_coin, {});
+        sign_multisig(completing, 0, multisig_locked, true);
+        QVERIFY(PSBTInputSigned(completing.m_psbt->inputs[0])); // Put together without a key.
+        PSBTOperationsDialog psbt_dialog(nullptr, fixture.model.get(), fixture.client.get());
+        psbt_dialog.m_transaction_data = spend({ours});
+        sign_psbt(psbt_dialog, 0, psbt_locked);
+        psbt_dialog.m_transaction_data = completed_by_them;
+        sign_psbt(psbt_dialog, 0, psbt_locked);
+    }
+}
+
 void AbyssTests::psbtMessagesTranslated()
 {
     // The Send page of a wallet without private keys drafts a PSBT: a box says

@@ -88,6 +88,7 @@ private Q_SLOTS:
     void saveFileWhole();
     void savedFilesReported();
     void psbtMessagesTranslated();
+    void multisigSignStatus();
     void pageHeaders();
     void primaryButtons();
     void overviewColumns();

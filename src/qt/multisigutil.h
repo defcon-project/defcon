@@ -12,6 +12,8 @@
 #include <string>
 
 class WalletModel;
+enum class TransactionError;
+struct PartiallySignedTransaction;
 
 QT_BEGIN_NAMESPACE
 class QWidget;
@@ -70,6 +72,13 @@ enum class KeyTokenType {
 
 /** Classify a single key/address token typed by the user. */
 KeyTokenType ClassifyKeyToken(const QString& token);
+
+/**
+ * Sign the transaction with the wallet's keys. `signed_inputs`: the wallet's own count of the inputs it signed. That holds
+ * only those that have all their signatures now; if there is none, the number of the inputs that got a signature and
+ * still wait for others, such as a 2-of-3 with its first one. Zero if the wallet is locked.
+ */
+TransactionError SignPSBT(WalletModel& wallet_model, PartiallySignedTransaction& psbtx, bool& complete, int& signed_inputs);
 
 /** RPC URI selecting the wallet of the given model, for interfaces::Node::executeRpc. */
 std::string WalletRpcUri(const WalletModel& wallet_model);
