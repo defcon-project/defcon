@@ -453,17 +453,21 @@ void CGovernanceManager::AddGovernanceObject(CGovernanceObject& govobj, PeerMana
     LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- Before trigger block, GetDataAsPlainString = %s, nObjectType = %d\n",
                 govobj.GetDataAsPlainString(), ToUnderlying(govobj.GetObjectType()));
 
+    // Counted before AddNewTrigger can refuse it: MasternodeRateCheck lets through a masternode that has no record yet,
+    // so one whose triggers are all refused would never be held back.
+    MasternodeRateUpdate(govobj);
+
     if (govobj.GetObjectType() == GovernanceObject::TRIGGER && !AddNewTrigger(nHash)) {
         LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- undo adding invalid trigger object: hash = %s\n", nHash.ToString());
         objpair.first->second.PrepareDeletion(GetTime<std::chrono::seconds>().count());
         return;
     }
 
+    // Only a trigger that is kept: a refused one would be announced later, although it is marked for deletion.
+    ScheduleTriggerRelay(govobj);
+
     LogPrint(BCLog::GOBJECT, "CGovernanceManager::AddGovernanceObject -- %s new, received from peer %s\n", strHash, pfrom ? pfrom->GetLogString() : "nullptr");
     govobj.Relay(peerman, m_mn_sync);
-
-    // Update the rate buffer
-    MasternodeRateUpdate(govobj);
 
     m_mn_sync.BumpAssetLastTime("CGovernanceManager::AddGovernanceObject");
 
@@ -1117,15 +1121,20 @@ void CGovernanceManager::MasternodeRateUpdate(const CGovernanceObject& govobj)
         it = mapLastMasternodeObject.insert(txout_m_t::value_type(masternodeOutpoint, last_object_rec(true))).first;
     }
 
-    int64_t nTimestamp = govobj.GetCreationTime();
-    it->second.triggerBuffer.AddTimestamp(nTimestamp);
+    it->second.triggerBuffer.AddTimestamp(govobj.GetCreationTime());
+    it->second.fStatusOK = true;
+}
 
-    if (nTimestamp > GetTime() + MAX_TIME_FUTURE_DEVIATION - RELIABLE_PROPAGATION_TIME) {
-        // schedule additional relay for the object
+void CGovernanceManager::ScheduleTriggerRelay(const CGovernanceObject& govobj)
+{
+    AssertLockHeld(cs);
+
+    if (govobj.GetObjectType() != GovernanceObject::TRIGGER) return;
+
+    // Created this close to the limit, it is still too new for a peer whose clock is behind (see CheckPostponedObjects)
+    if (govobj.GetCreationTime() > GetTime() + MAX_TIME_FUTURE_DEVIATION - RELIABLE_PROPAGATION_TIME) {
         setAdditionalRelayObjects.insert(govobj.GetHash());
     }
-
-    it->second.fStatusOK = true;
 }
 
 bool CGovernanceManager::MasternodeRateCheck(const CGovernanceObject& govobj, bool fUpdateFailStatus)

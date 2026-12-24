@@ -67,6 +67,19 @@ struct ConnmanTestMsg : public CConnman {
         m_nodes.clear();
     }
 
+    //! For a connection manager that is no ConnmanTestMsg, such as the one of the test fixtures. The caller keeps the node.
+    static void AddNodeTo(CConnman& connman, CNode& node)
+    {
+        LOCK(connman.m_nodes_mutex);
+        connman.m_nodes.push_back(&node);
+    }
+
+    static void RemoveNodeFrom(CConnman& connman, CNode& node)
+    {
+        LOCK(connman.m_nodes_mutex);
+        connman.m_nodes.erase(std::remove(connman.m_nodes.begin(), connman.m_nodes.end(), &node), connman.m_nodes.end());
+    }
+
     void Handshake(CNode& node,
                    bool successfully_connected,
                    ServiceFlags remote_services,
