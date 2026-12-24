@@ -139,6 +139,7 @@ private Q_SLOTS:
     void closedPageConnections();
     void optionsLanguageGone();
     void optionsCancelTheme();
+    void newWalletTheme();
     void translationLink();
     // Last, after the window-activation checks of paymentPages: run before
     // them, its two short-lived wallet windows were followed by occasional

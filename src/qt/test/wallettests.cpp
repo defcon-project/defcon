@@ -42,7 +42,9 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QPushButton>
+#include <QSettings>
 #include <QTimer>
+#include <QVariant>
 #include <QVBoxLayout>
 #include <QTextEdit>
 #include <QListView>
@@ -99,7 +101,20 @@ QModelIndex FindTx(const QAbstractItemModel& model, const uint256& txid)
     return {};
 }
 
-//! Simple qt wallet tests.
+//! The classic theme's setting for a test's length, whatever the default is: the pages take their layout from it. The
+//! application's stylesheet stays as it is. A change of it reaches the window that AppTests leaves, which asks the node,
+//! and before and after the test the node has the context of a test that is gone.
+struct ClassicTheme {
+    const QVariant saved{QSettings().value("theme")};
+    ClassicTheme() { QSettings().setValue("theme", "Light"); }
+    ~ClassicTheme()
+    {
+        if (saved.isValid()) QSettings().setValue("theme", saved); else QSettings().remove("theme");
+    }
+};
+
+//! Simple qt wallet tests, of the classic pages: Abyss writes the balance its own way and has no message field in a
+//! payment request (AbyssTests).
 //
 // Test widgets can be debugged interactively calling show() on them and
 // manually running the event loop, e.g.:
@@ -114,6 +129,7 @@ QModelIndex FindTx(const QAbstractItemModel& model, const uint256& txid)
 //     QT_QPA_PLATFORM=cocoa   src/qt/test/test_dash-qt  # macOS
 void TestGUI(interfaces::Node& node)
 {
+    const ClassicTheme classic;
     // Set up wallet and chain with 105 blocks (5 mature blocks for spending).
     TestChain100Setup test;
     for (int i = 0; i < 5; ++i) {

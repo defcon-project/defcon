@@ -1003,8 +1003,8 @@ void AppTests::appTests()
     QVERIFY(!GUIUtil::isValidTheme("DeFCon Light"));
 
     // What matters more than the names is where a wallet that still has one
-    // stored ends up. Falling back to the default would hand a white wallet to
-    // someone who chose a dark one, silently, on the next start -- so each
+    // stored ends up. Falling back to the default would hand a dark wallet to
+    // someone who chose a white one, silently, on the next start -- so each
     // removed theme resolves to a survivor of its own kind instead.
     {
         QSettings settings;
@@ -1053,8 +1053,8 @@ void AppTests::appTests()
         // brightness of the survivor it maps to rather than the default.
         QVERIFY(isDark("Nebula"));
         QVERIFY(!isDark("Arctic"));
-        // And a name nobody shipped follows the default, which is light.
-        QVERIFY(!isDark("NoSuchTheme"));
+        // And a name nobody shipped follows the default, which is dark.
+        QVERIFY(isDark("NoSuchTheme"));
         if (saved.isValid()) {
             settings.setValue("theme", saved);
         } else {
@@ -1095,7 +1095,7 @@ void AppTests::appTests()
         }
     }
 
-    QCOMPARE(GUIUtil::getDefaultTheme(), QString("Light"));
+    QCOMPARE(GUIUtil::getDefaultTheme(), QString("Abyss"));
 
 #ifdef Q_OS_MAC
     if (QApplication::platformName() == "minimal") {
