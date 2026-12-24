@@ -12,6 +12,8 @@
 #include <psbt.h>
 #include <rpc/server.h>
 #include <script/standard.h>
+#include <support/allocators/secure.h>
+#include <tinyformat.h>
 #include <univalue.h>
 #include <util/system.h>
 #include <util/time.h>
@@ -745,6 +747,79 @@ BOOST_AUTO_TEST_CASE(a_master_key_of_another_size_unlocks_no_encrypted_hd_wallet
     BOOST_CHECK(wallet.IsLocked(/*fForMixing=*/true));
     BOOST_CHECK(wallet.Unlock(passphrase));
     BOOST_CHECK(!wallet.IsLocked());
+}
+
+// Such a wrong passphrase as a user may type it, one in about 256: it is looked for with the wallet's own master key
+// record. It opens the wallet in neither mode, and it changes no passphrase: the record stays, and the wallet still opens
+// with its passphrase and reads its seed.
+BOOST_AUTO_TEST_CASE(a_wrong_passphrase_changes_no_passphrase_of_an_encrypted_hd_wallet)
+{
+    gArgs.ForceSetArg("-keypool", "2");
+    const SecureString passphrase{PASSPHRASE};
+    const SecureString next{"a new passphrase"};
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "hd-wrong-passphrase-test", CreateDummyWalletDatabase());
+    WITH_LOCK(wallet.cs_wallet, wallet.SetupLegacyScriptPubKeyMan());
+    bilingual_str error;
+    BOOST_REQUIRE(wallet.UpgradeToHD("", "", "", error));
+    LegacyScriptPubKeyMan& spk_man{*Assert(wallet.GetLegacyScriptPubKeyMan())};
+    CHDChain chain;
+    BOOST_REQUIRE(spk_man.GetHDChain(chain));
+    const SecureVector seed{chain.GetSeed()};
+    BOOST_REQUIRE(!seed.empty());
+    const auto reads_its_seed = [&] {
+        LOCK(wallet.cs_wallet); // before the key manager's own lock, as everywhere
+        CHDChain decrypted;
+        return spk_man.GetDecryptedHDChain(decrypted) && decrypted.GetSeed() == seed;
+    };
+    BOOST_REQUIRE(wallet.EncryptWallet(passphrase));
+    BOOST_REQUIRE(wallet.Lock());
+
+    // The wallet's master key encrypted again with one round of key derivation, to try many passphrases in a moment
+    CMasterKey original, record;
+    {
+        LOCK(wallet.cs_wallet);
+        BOOST_REQUIRE_EQUAL(wallet.mapMasterKeys.size(), 1U);
+        CMasterKey& own{wallet.mapMasterKeys.begin()->second};
+        original = own;
+        CCrypter crypter;
+        CKeyingMaterial master_key;
+        BOOST_REQUIRE(crypter.SetKeyFromPassphrase(passphrase, own.vchSalt, own.nDeriveIterations, own.nDerivationMethod));
+        BOOST_REQUIRE(crypter.Decrypt(own.vchCryptedKey, master_key));
+        own.nDeriveIterations = 1;
+        BOOST_REQUIRE(crypter.SetKeyFromPassphrase(passphrase, own.vchSalt, own.nDeriveIterations, own.nDerivationMethod));
+        BOOST_REQUIRE(crypter.Encrypt(master_key, own.vchCryptedKey));
+        record = own;
+    }
+    SecureString wrong;
+    for (int i{0}; i < 20000 && wrong.empty(); ++i) { // none found: a chance of 10^-34
+        const SecureString candidate{strprintf("wrong passphrase %d", i).c_str()};
+        CCrypter crypter;
+        CKeyingMaterial key;
+        BOOST_REQUIRE(crypter.SetKeyFromPassphrase(candidate, record.vchSalt, record.nDeriveIterations, record.nDerivationMethod));
+        if (crypter.Decrypt(record.vchCryptedKey, key)) wrong = candidate;
+    }
+    BOOST_REQUIRE(!wrong.empty());
+
+    for (const bool for_mixing_only : {true, false}) {
+        BOOST_CHECK_MESSAGE(!wallet.Unlock(wrong, for_mixing_only), "a wrong passphrase unlocks: for mixing only " << for_mixing_only);
+        BOOST_CHECK(wallet.IsLocked(/*fForMixing=*/true));
+    }
+    BOOST_CHECK_MESSAGE(!wallet.ChangeWalletPassphrase(wrong, next), "a wrong passphrase changes the passphrase");
+    const bool record_stays{WITH_LOCK(wallet.cs_wallet, return wallet.mapMasterKeys.begin()->second.vchCryptedKey == record.vchCryptedKey)};
+    BOOST_CHECK(record_stays);
+    BOOST_CHECK(wallet.IsLocked(/*fForMixing=*/true));
+    BOOST_CHECK(!wallet.Unlock(next));
+    BOOST_REQUIRE(wallet.Unlock(passphrase));
+    BOOST_CHECK(reads_its_seed());
+
+    // With the right passphrase the change is made (of the original record: the new number of rounds is reckoned from the
+    // time the old one takes)
+    BOOST_REQUIRE(wallet.Lock());
+    WITH_LOCK(wallet.cs_wallet, wallet.mapMasterKeys.begin()->second = original);
+    BOOST_REQUIRE(wallet.ChangeWalletPassphrase(passphrase, next));
+    BOOST_CHECK(!wallet.Unlock(passphrase));
+    BOOST_REQUIRE(wallet.Unlock(next));
+    BOOST_CHECK(reads_its_seed());
 }
 
 // Unlocked for mixing only with a key that no check could refuse (a wallet with no encrypted key, and another master key
