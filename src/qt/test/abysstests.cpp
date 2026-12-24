@@ -35,6 +35,7 @@
 #include <qt/coincontroltreewidget.h>
 #include <qt/emptystatewidget.h>
 #include <qt/guiutil.h>
+#include <qt/intro.h>
 #include <qt/openuridialog.h>
 #include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
@@ -14101,6 +14102,56 @@ void AbyssTests::optionsCancelTheme()
         QVERIFY2(whole, qPrintable(what + ": the page answered a dialog that was already destroyed"));
         QVERIFY2(GUIUtil::getActiveTheme() == from, qPrintable(what + ": " + GUIUtil::getActiveTheme()));
         QCOMPARE(QSettings().value("theme").toString(), from);
+    }
+}
+
+void AbyssTests::newWalletTheme()
+{
+    // With no theme stored, on the first start, the wallet is in Abyss, and so is the dialog that asks for the data
+    // directory, which comes before the options model stores one. A theme stored, chosen or not, stays.
+    RestoreAppearance restore;
+    QSettings settings;
+    settings.remove("theme");
+    QCOMPARE(GUIUtil::getActiveTheme(), QString("Abyss"));
+    {
+        Intro intro;
+        GUIUtil::loadStyleSheet(true);
+        auto* welcome = intro.findChild<QLabel*>("welcomeLabel");
+        auto* folder = intro.findChild<QPushButton*>("ellipsisButton");
+        QVERIFY(welcome && folder);
+        intro.setDataDirectory(QDir::tempPath());
+        intro.show(); Settle();
+        const QColor text = welcome->palette().color(welcome->foregroundRole());
+        const QColor background = intro.grab().toImage().pixelColor(2, 2);
+        QVERIFY2(background.lightness() < 64, qPrintable("the first dialog's background is " + background.name()));
+        QVERIFY2(text.lightness() > 160, qPrintable("the first dialog's text is " + text.name()));
+        if (GUIUtil::fontsLoaded()) { // the folder button has room for its dots
+            QStyleOptionButton option;
+            option.initFrom(folder);
+            const int room = folder->style()->subElementRect(QStyle::SE_PushButtonContents, &option, folder).width();
+            const int dots = folder->fontMetrics().horizontalAdvance(folder->text());
+            QVERIFY2(room >= dots, qPrintable(QString("the folder button's dots: %1 px in %2").arg(dots).arg(room)));
+        }
+    }
+    QVERIFY(!settings.contains("theme"));
+    {
+        // The first start stores the theme, and the appearance page, which the first start shows, has it selected.
+        OptionsModel options;
+        QCOMPARE(settings.value("theme").toString(), QString("Abyss"));
+        if (GUIUtil::fontsLoaded()) { // the page needs the application fonts
+            AppearanceWidget appearance;
+            appearance.setModel(&options);
+            auto* theme = appearance.findChild<QComboBox*>("theme");
+            QVERIFY(theme);
+            QCOMPARE(theme->currentText(), QString("Abyss"));
+            appearance.accept();
+        }
+    }
+    for (const QString& stored : GUIUtil::listThemes()) {
+        settings.setValue("theme", stored);
+        OptionsModel options;
+        QCOMPARE(settings.value("theme").toString(), stored);
+        QCOMPARE(GUIUtil::getActiveTheme(), stored);
     }
 }
 

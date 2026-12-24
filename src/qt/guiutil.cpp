@@ -116,8 +116,10 @@ static const QString defaultStylesheetDirectory = ":css";
 static QString stylesheetDirectory = defaultStylesheetDirectory;
 // The name of the traditional theme
 static const QString traditionalTheme = "Traditional";
-// The theme to set by default if settings are missing or incorrect
-static const QString defaultTheme = "Light";
+// The theme to set by default if settings are missing or incorrect. The first
+// start stores the theme, chosen or not, so a wallet that has been started
+// before keeps the one it had when this changes.
+static const QString defaultTheme = "Abyss";
 // Names of the built-in and modern DeFCoN themes
 static const QString darkTheme = "Dark";
 static const QString defconDarkTheme = "Abyss";

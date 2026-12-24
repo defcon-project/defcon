@@ -1198,6 +1198,13 @@ QDialog#CoinControlDialog .CoinControlTreeWidget#treeWidget::branch:checked {
     color: #f7fbff;
 }
 
+/* The folder button of the first start's dialog is 30px wide, its margin
+   included: beside a button's padding there was no room for its dots. */
+Intro QPushButton#ellipsisButton {
+    min-width: 18px;
+    padding: 3px 0px;
+}
+
 QDialog#AppearanceSetup > QFrame,
 HelpMessageDialog QWidget#scrollAreaWidgetContents,
 QWidget#contentWidget,
