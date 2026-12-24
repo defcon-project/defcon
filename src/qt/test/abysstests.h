@@ -37,6 +37,9 @@ private Q_SLOTS:
     void fieldHintContrast();
     void darkIconContrast();
     void abyssContrast();
+    void controlContrast();
+    void styleSheetImages();
+    void calendarIconsAfterPreview();
     void zebraRows();
     void transactionAmountBrackets();
     void networkBar();

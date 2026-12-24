@@ -472,7 +472,8 @@ public:
         return image;
     }
 };
-// A scroll bar's part as the style places it.
+// A scroll bar's part as the style places it, and the bar painted with one
+// part active in `extra`.
 class StateScroll : public QScrollBar {
 public:
     using QScrollBar::QScrollBar;
@@ -481,6 +482,37 @@ public:
         QStyleOptionSlider option;
         initStyleOption(&option);
         return style()->subControlRect(QStyle::CC_ScrollBar, &option, sub, this);
+    }
+    QImage painted(QStyle::SubControl active, QStyle::State extra)
+    {
+        QStyleOptionSlider option;
+        initStyleOption(&option);
+        option.subControls = QStyle::SC_All;
+        option.state |= extra;
+        option.activeSubControls = active;
+        QImage image = Canvas(this, size(), Qt::black);
+        QPainter painter(&image);
+        style()->drawComplexControl(QStyle::CC_ScrollBar, &option, &painter, this);
+        return image;
+    }
+};
+// A slider painted with the pointer on its handle or not; `handle` is the
+// handle's rectangle in the image.
+class StateSlider : public QSlider {
+public:
+    using QSlider::QSlider;
+    QImage painted(bool hover, QRect& handle)
+    {
+        QStyleOptionSlider option;
+        initStyleOption(&option);
+        option.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
+        option.state.setFlag(QStyle::State_MouseOver, hover);
+        option.activeSubControls = hover ? QStyle::SC_SliderHandle : QStyle::SC_None;
+        QImage image = Canvas(this, size(), Qt::black);
+        QPainter painter(&image);
+        style()->drawComplexControl(QStyle::CC_Slider, &option, &painter, this);
+        handle = style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, this);
+        return image;
     }
 };
 //! A logical rectangle of a picture in the picture's own pixels.
@@ -500,6 +532,20 @@ QColor Ground(const QImage& image, const QRect& logical)
     }
     if (count.empty()) return QColor();
     return QColor(std::max_element(count.begin(), count.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first);
+}
+//! The colour in a part that stands out most from the one behind it.
+QColor Strongest(const QImage& image, const QRect& logical)
+{
+    const QColor ground = Ground(image, logical);
+    QColor strongest = ground;
+    const QRect r = Pixels(image, logical);
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        for (int x = r.left(); x <= r.right(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (Contrast(c, ground) > Contrast(strongest, ground)) strongest = c;
+        }
+    }
+    return strongest;
 }
 //! Whether some pixel of a part is exactly `ink` (a font-capable platform
 //! draws the declared text colour in full somewhere; a scaled arrow image its
@@ -2464,6 +2510,154 @@ void AbyssTests::cssStates()
     QVERIFY(headerCell.isValid());
     const QImage calendarPixels = calendarView->viewport()->grab().toImage();
     QCOMPARE(calendarPixels.pixelColor(headerCell.right() - 3, headerCell.center().y()), QColor("#10263e"));
+}
+
+void AbyssTests::controlContrast()
+{
+    // F369: these fills, and these arrows at rest and pressed, stand out from
+    // the ground they are on at 3:1 or more. Before: in Light the progress bar
+    // and the slider on their track, 2.1:1; in Dark the arrows of trees and
+    // calendars, 1.7:1, and of scroll bars, 1.15:1; in Abyss, which takes the
+    // trees' and the calendars' from dark.css, 2.2:1. The arrows of combo and
+    // spin boxes, also pointed at and disabled: darkStateRules.
+    RestoreAppearance restore;
+    QStringList weak;
+    for (const char* theme : {"Light", "Dark", "Abyss"}) {
+        Theme(theme);
+        QDialog page;
+        page.setObjectName("controlContrastProbe");
+        auto* layout = new QVBoxLayout(&page);
+        auto* progress = new QProgressBar(&page);
+        progress->setTextVisible(false);
+        progress->setValue(50);
+        auto* slider = new StateSlider(Qt::Horizontal, &page);
+        slider->setValue(50);
+        auto* tree = new QTreeWidget(&page);
+        tree->setHeaderHidden(true);
+        for (const bool open : {false, true}) {
+            auto* group = new QTreeWidgetItem(tree, {"H"});
+            new QTreeWidgetItem(group, {"H"});
+            group->setExpanded(open);
+        }
+        auto* calendar = new QCalendarWidget(&page);
+        auto* vertical = new StateScroll(Qt::Vertical, &page);
+        auto* horizontal = new StateScroll(Qt::Horizontal, &page);
+        for (StateScroll* bar : {vertical, horizontal}) bar->setValue(50);
+        vertical->setFixedHeight(120);
+        for (QWidget* w : std::initializer_list<QWidget*>{progress, slider, tree, calendar, vertical, horizontal}) layout->addWidget(w);
+        page.resize(400, 800);
+        page.show();
+        Settle();
+
+        const auto check = [&](const QString& what, const QColor& ink, const QColor& ground) {
+            const double contrast = Contrast(ink, ground);
+            if (contrast < 3.0) weak << QString("%1 %2: %3 on %4 is %5:1").arg(theme, what, ink.name(), ground.name()).arg(contrast, 0, 'f', 2);
+        };
+
+        // A fill against the track beside it.
+        const QImage bar_image = progress->grab().toImage();
+        const QRect bar_rect = Logical(bar_image);
+        const QRect filled(bar_rect.width() / 8, bar_rect.height() / 2 - 1, bar_rect.width() / 4, 3);
+        check("progress bar", Ground(bar_image, filled), Ground(bar_image, filled.translated(bar_rect.width() / 2, 0)));
+        std::vector<QColor> handles;
+        for (const bool hover : {false, true}) {
+            QRect handle;
+            const QImage image = slider->painted(hover, handle);
+            handles.push_back(Ground(image, QRect(handle.center() - QPoint(2, 2), QSize(5, 5))));
+            check(hover ? "slider pointed at" : "slider", handles.back(), Ground(image, QRect(Logical(image).right() - 20, handle.center().y() - 2, 10, 5)));
+        }
+        // The pointer on the slider still shows.
+        QVERIFY2(Contrast(handles[0], handles[1]) >= 1.1, qPrintable(QString("%1 slider: %2, pointed at %3").arg(theme, handles[0].name(), handles[1].name())));
+
+        // The arrows. Light's stay as they were.
+        const auto arrow = [&](const QString& what, const QImage& image, const QRect& part) {
+            check(what, Strongest(image, part), Ground(image, part));
+        };
+        if (qstrcmp(theme, "Light") != 0) {
+            const QImage rows = tree->viewport()->grab().toImage();
+            for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+                const QRect row = tree->visualItemRect(tree->topLevelItem(i));
+                arrow(tree->topLevelItem(i)->isExpanded() ? "open group" : "closed group", rows, QRect(0, row.top(), tree->indentation(), row.height()).adjusted(2, 2, -2, -2));
+            }
+            const QImage month = calendar->grab().toImage();
+            for (const char* name : {"qt_calendar_prevmonth", "qt_calendar_nextmonth"}) {
+                auto* button = calendar->findChild<QToolButton*>(name);
+                QVERIFY(button);
+                arrow(name, month, QRect(button->mapTo(calendar, QPoint(0, 0)), button->size()).adjusted(4, 4, -4, -4));
+            }
+        }
+#ifndef Q_OS_MACOS // the style sheets leave its scroll bars to the platform
+        if (qstrcmp(theme, "Dark") == 0) {
+            for (StateScroll* bar : {vertical, horizontal}) {
+                for (const QStyle::SubControl step : {QStyle::SC_ScrollBarSubLine, QStyle::SC_ScrollBarAddLine}) {
+                    for (const QStyle::State state : {QStyle::State_None, QStyle::State_Sunken}) {
+                        arrow(QString("%1 scroll bar step %2%3").arg(bar == vertical ? "vertical" : "horizontal", step == QStyle::SC_ScrollBarSubLine ? "back" : "on", state == QStyle::State_Sunken ? ", pressed" : ""),
+                              bar->painted(step, state), bar->part(step));
+                    }
+                }
+            }
+        }
+#endif
+    }
+    QVERIFY2(weak.isEmpty(), qPrintable(weak.join("; ")));
+}
+
+void AbyssTests::styleSheetImages()
+{
+    // F369: every image a built-in style sheet names is there (general.css
+    // named two for the calendar that are not; light.css and dark.css name
+    // their own over them).
+    const QRegularExpression url("url\\(\\s*['\"]?([^'\")\\s]+)");
+    QStringList missing;
+    int named = 0;
+    for (const char* sheet : {"general", "Light", "Dark", "Abyss", "Traditional"}) {
+        QFile file(QString(":/css/") + sheet);
+        QVERIFY2(file.open(QFile::ReadOnly), sheet);
+        const QString text = QString::fromUtf8(file.readAll());
+        for (auto it = url.globalMatch(text); it.hasNext(); ++named) {
+            const QString image = it.next().captured(1);
+            if (!QFile::exists(image)) missing << QString("%1: %2").arg(sheet, image);
+        }
+    }
+    QVERIFY(named > 0);
+    QVERIFY2(missing.isEmpty(), qPrintable(missing.join("; ")));
+}
+
+void AbyssTests::calendarIconsAfterPreview()
+{
+    // F369: the icons of the calendars' paging buttons come from the style
+    // sheets of three themes and, in Traditional, from the platform. After the
+    // preview of one of the three, Traditional has the platform's again (it
+    // kept the other theme's until the wallet was started again).
+    RestoreAppearance restore;
+    Theme("Traditional");
+    TransactionView view;
+    const auto edits = view.findChildren<QDateTimeEdit*>();
+    QCOMPARE(edits.size(), 2);
+    view.show(); Settle();
+    for (QDateTimeEdit* edit : edits) {
+        QVERIFY(edit->calendarWidget());
+        edit->calendarWidget()->ensurePolished(); // As when it was opened once.
+    }
+    const auto icons = [&] {
+        std::vector<QImage> images;
+        for (QDateTimeEdit* edit : edits) {
+            for (const char* name : {"qt_calendar_prevmonth", "qt_calendar_nextmonth"}) {
+                auto* button = edit->calendarWidget()->findChild<QToolButton*>(name);
+                images.push_back(button ? button->icon().pixmap(16, 16).toImage() : QImage());
+            }
+        }
+        return images;
+    };
+    const std::vector<QImage> own = icons();
+    for (const QImage& image : own) QVERIFY(!image.isNull());
+    for (const char* theme : {"Dark", "Light", "Abyss"}) {
+        Theme(theme); Settle();
+        const std::vector<QImage> shown = icons();
+        for (size_t i{0}; i < own.size(); ++i) QVERIFY2(shown[i] != own[i], theme);
+        Theme("Traditional"); Settle();
+        QVERIFY2(icons() == own, theme);
+    }
 }
 
 void AbyssTests::zebraRows()
@@ -6806,13 +7000,14 @@ void AbyssTests::darkStateRules()
         QTRY_VERIFY(!combo->view()->isVisible());
         Settle();
 
-        // Arrows in each state. Dark's own images: dark blue, blue when
-        // pointed at, grey when disabled.
+        // Arrows in each state. Dark's own images: light grey, blue when
+        // pointed at, a darker grey when disabled (F369: they were a dark
+        // blue, 1.7:1, that showed less than the disabled grey).
         struct ArrowState { const char* what; QStyle::State extra; bool enabled; QColor ink; };
         const std::vector<ArrowState> states{
-            {"plain", QStyle::State_None, true, want("#e6edf7", "#005387")},
+            {"plain", QStyle::State_None, true, want("#e6edf7", "#d7d7d7")},
             {"pointed", QStyle::State_MouseOver, true, want("#e6edf7", "#008de4")},
-            {"pressed", QStyle::State_Sunken, true, want("#e6edf7", "#005387")},
+            {"pressed", QStyle::State_Sunken, true, want("#e6edf7", "#d7d7d7")},
             {"disabled", QStyle::State_None, false, want("#526780", "#787878")}};
         for (const ArrowState& state : states) {
             QRect part;

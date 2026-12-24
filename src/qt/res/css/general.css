@@ -218,13 +218,11 @@ QCalendarWidget  {
 #qt_calendar_prevmonth {
     width: 80px;
     height: 30px;
-    qproperty-icon: url(':/images/arrow_left_normal');
     qproperty-iconSize: 23px 23px;
 }
 #qt_calendar_nextmonth {
     width: 80px;
     height: 30px;
-    qproperty-icon: url(':/images/arrow_right_normal');
     qproperty-iconSize: 23px 23px;
 }
 #qt_calendar_prevmonth:hover,

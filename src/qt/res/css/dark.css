@@ -116,26 +116,28 @@ QLineEdit:disabled {
 QAbstractSpinBox
 ******************************************************/
 
+/* Arrows are light grey on this theme's dark grounds. The images named _dark
+   are a dark blue, which shows on light ones. */
 QAbstractSpinBox::up-arrow {
-    image: url(':/images/arrow_up_dark');
+    image: url(':/images/arrow_light_up_normal');
 }
 QAbstractSpinBox::up-arrow:hover {
     image: url(':/images/arrow_up_light');
 }
 QAbstractSpinBox::up-arrow:pressed {
-    image: url(':/images/arrow_up_dark');
+    image: url(':/images/arrow_light_up_normal');
 }
 QAbstractSpinBox::up-arrow:disabled {
     image: url(':/images/arrow_light_up_hover');
 }
 QAbstractSpinBox::down-arrow {
-    image: url(':/images/arrow_down_dark');
+    image: url(':/images/arrow_light_down_normal');
 }
 QAbstractSpinBox::down-arrow:hover {
     image: url(':/images/arrow_down_light');
 }
 QAbstractSpinBox::down-arrow:pressed {
-    image: url(':/images/arrow_down_dark');
+    image: url(':/images/arrow_light_down_normal');
 }
 QAbstractSpinBox::down-arrow:disabled {
     image: url(':/images/arrow_light_down_hover');
@@ -172,10 +174,10 @@ QCalendarWidget,
 }
 
 #qt_calendar_prevmonth {
-    qproperty-icon: url(':/images/arrow_left_dark');
+    qproperty-icon: url(':/images/arrow_light_left_normal');
 }
 #qt_calendar_nextmonth {
-    qproperty-icon: url(':/images/arrow_right_dark');
+    qproperty-icon: url(':/images/arrow_light_right_normal');
 }
 
 QCalendarWidget QToolButton {
@@ -253,13 +255,13 @@ QComboBox::item:selected {
 }
 
 QComboBox::down-arrow {
-    image: url(':/images/arrow_down_dark') 0 0 0 0 stretch stretch;
+    image: url(':/images/arrow_light_down_normal') 0 0 0 0 stretch stretch;
 }
 QComboBox::down-arrow:hover {
     image: url(':/images/arrow_down_light') 0 0 0 0 stretch stretch;
 }
 QComboBox::down-arrow:pressed {
-    image: url(':/images/arrow_down_dark') 0 0 0 0 stretch stretch;
+    image: url(':/images/arrow_light_down_normal') 0 0 0 0 stretch stretch;
 }
 QComboBox::down-arrow:disabled {
     image: url(':/images/arrow_light_down_hover') 0 0 0 0 stretch stretch;
@@ -756,13 +758,13 @@ QTreeWidget::item:selected {
     color: #363637;
 }
 QTreeWidget::branch::closed:has-children {
-    image: url(':/images/arrow_right_dark');
+    image: url(':/images/arrow_light_right_normal');
 }
 QTreeWidget::branch::closed:has-children:hover {
     image: url(':/images/arrow_right_light');
 }
 QTreeWidget::branch::open {
-    image: url(':/images/arrow_down_dark');
+    image: url(':/images/arrow_light_down_normal');
 }
 QTreeWidget::branch::open:hover {
     image: url(':/images/arrow_down_light');
@@ -1089,52 +1091,52 @@ QScrollBar::sub-line:horizontal:pressed {
 }
 
 QScrollBar:up-arrow {
-    image: url(':/images/arrow_up_dark');
+    image: url(':/images/arrow_light_up_normal');
 }
 QScrollBar:up-arrow:hover {
     image: url(':/images/arrow_up_light');
 }
 QScrollBar:up-arrow:pressed {
-    image: url(':/images/arrow_up_dark');
+    image: url(':/images/arrow_light_up_normal');
 }
 QScrollBar:up-arrow:disabled {
     image: url(':/images/arrow_light_up_hover');
 }
 
 QScrollBar:down-arrow {
-    image: url(':/images/arrow_down_dark');
+    image: url(':/images/arrow_light_down_normal');
 }
 QScrollBar:down-arrow:hover {
     image: url(':/images/arrow_down_light');
 }
 QScrollBar:down-arrow:pressed {
-    image: url(':/images/arrow_down_dark');
+    image: url(':/images/arrow_light_down_normal');
 }
 QScrollBar:down-arrow:disabled {
     image: url(':/images/arrow_light_down_hover');
 }
 
 QScrollBar:left-arrow {
-    image: url(':/images/arrow_left_dark');
+    image: url(':/images/arrow_light_left_normal');
 }
 QScrollBar:left-arrow:hover {
     image: url(':/images/arrow_left_light');
 }
 QScrollBar:left-arrow:pressed {
-    image: url(':/images/arrow_left_dark');
+    image: url(':/images/arrow_light_left_normal');
 }
 QScrollBar:left-arrow:disabled {
     image: url(':/images/arrow_light_left_hover');
 }
 
 QScrollBar:right-arrow {
-    image: url(':/images/arrow_right_dark');
+    image: url(':/images/arrow_light_right_normal');
 }
 QScrollBar:right-arrow:hover {
     image: url(':/images/arrow_right_light');
 }
 QScrollBar:right-arrow:pressed {
-    image: url(':/images/arrow_right_dark');
+    image: url(':/images/arrow_light_right_normal');
 }
 QScrollBar:right-arrow:disabled {
     image: url(':/images/arrow_light_right_hover');
