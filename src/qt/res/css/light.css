@@ -341,7 +341,7 @@ QProgressBar {
 }
 
 QProgressBar::chunk {
-    background-color: #008de4;
+    background-color: #0072b9;
 }
 
 /******************************************************
@@ -618,10 +618,10 @@ QSlider
 ******************************************************/
 
 QSlider::handle:horizontal {
-	background-color: #008de4;
+	background-color: #0072b9;
 }
 QSlider::handle:horizontal:hover {
-	background-color: #0f75b5;
+	background-color: #0c5e91;
 }
 QSlider::sub-page:horizontal {
 	background-color: #c7c7c7;

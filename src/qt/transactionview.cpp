@@ -881,6 +881,16 @@ void TransactionView::updateCalendarWidgets()
 
     adjustWeekEndColors(dateFrom->calendarWidget());
     adjustWeekEndColors(dateTo->calendarWidget());
+
+    // The other themes' style sheets set the icons of the paging buttons, and
+    // Traditional has no rule for them: after a preview it kept the other
+    // theme's arrows. On this event a calendar puts its own there again.
+    if (!GUIUtil::dashThemeActive()) {
+        for (QDateTimeEdit* edit : {dateFrom, dateTo}) {
+            QEvent event(QEvent::LayoutDirectionChange);
+            QApplication::sendEvent(edit->calendarWidget(), &event);
+        }
+    }
 }
 
 void TransactionView::dateRangeChanged()

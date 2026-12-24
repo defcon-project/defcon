@@ -35,6 +35,9 @@ private Q_SLOTS:
     void classicRoundTrip();
     void lightControlContrast();
     void abyssContrast();
+    void controlContrast();
+    void styleSheetImages();
+    void calendarIconsAfterPreview();
     void zebraRows();
     void transactionAmountBrackets();
     void networkBar();
