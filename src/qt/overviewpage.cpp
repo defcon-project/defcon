@@ -1855,12 +1855,21 @@ void OverviewPage::updateCoinJoinProgress()
     QString strAmountAndRounds;
     QString strCoinJoinAmount = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, clientModel->coinJoinOptions().getAmount() * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS);
 
-    if(m_balances.balance == 0)
+    CAmount nMaxToAnonymize{0};
+    if (m_balances.balance != 0) {
+        nMaxToAnonymize = walletModel->wallet().getAnonymizableBalance(false, false) + m_balances.anonymized_balance;
+        // If it's more than the anon threshold, limit to that.
+        nMaxToAnonymize = std::min<CAmount>(nMaxToAnonymize, clientModel->coinJoinOptions().getAmount() * COIN);
+    }
+
+    // Also with a balance of which nothing counts here, such as mixed DFCN-scale coins alone: what was shown before must
+    // not stay.
+    if (nMaxToAnonymize == 0)
     {
         ui->coinJoinProgress->setValue(0);
         ui->coinJoinProgress->setToolTip(tr("No inputs detected"));
 
-        // when balance is zero just show info from settings
+        // just show info from settings
         strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
         strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
 
@@ -1868,15 +1877,6 @@ void OverviewPage::updateCoinJoinProgress()
         ui->labelAmountRounds->setText(strAmountAndRounds);
         return;
     }
-
-    CAmount nAnonymizableBalance = walletModel->wallet().getAnonymizableBalance(false, false);
-
-    CAmount nMaxToAnonymize = nAnonymizableBalance + m_balances.anonymized_balance;
-
-    // If it's more than the anon threshold, limit to that.
-    if (nMaxToAnonymize > clientModel->coinJoinOptions().getAmount() * COIN) nMaxToAnonymize = clientModel->coinJoinOptions().getAmount() * COIN;
-
-    if(nMaxToAnonymize == 0) return;
 
     if (m_privacy) {
         strAmountAndRounds = "#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0);

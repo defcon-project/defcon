@@ -16,6 +16,8 @@
 #include <script/descriptor.h>
 #include <util/strencodings.h>
 #include <interfaces/wallet.h>
+#include <masternode/sync.h>
+#include <netfulfilledman.h>
 #include <node/interface_ui.h>
 #include <chainparams.h>
 #include <key_io.h>
@@ -194,7 +196,8 @@ struct WalletFixture {
     std::unique_ptr<WalletModel> model;
     //! The mock Berkeley database cannot be encrypted (its rewrite reloads an
     //! environment with no path); a wallet that will be, takes the dummy one.
-    explicit WalletFixture(interfaces::Node& n, bool dummy_database = false, uint64_t wallet_flags = 0) : node(n), previous(n.context())
+    //! A legacy wallet without private keys has no key manager until something is imported (legacy_keys = false).
+    explicit WalletFixture(interfaces::Node& n, bool dummy_database = false, uint64_t wallet_flags = 0, bool legacy_keys = true) : node(n), previous(n.context())
     {
         node.setContext(&chain.m_node);
         wallet = std::make_shared<CWallet>(node.context()->chain.get(), node.context()->coinjoin_loader.get(), "",
@@ -204,7 +207,7 @@ struct WalletFixture {
         // not return. There is nothing in it to load.
         if (!dummy_database) wallet->LoadWallet();
         if (wallet_flags) wallet->SetWalletFlag(wallet_flags);
-        wallet->GetOrCreateLegacyScriptPubKeyMan();
+        if (legacy_keys) wallet->GetOrCreateLegacyScriptPubKeyMan();
         options = std::make_unique<OptionsModel>();
         options->setNode(node);
         client = std::make_unique<ClientModel>(node, options.get());
@@ -13926,6 +13929,109 @@ void AbyssTests::receiveUsedAddresses()
     later.setModel(fixture.model.get());
     later.resize(1280, 850); later.show(); Settle();
     QCOMPARE(later.findChild<QLabel*>("abyssReceiveAddress")->text(), fourth);
+}
+
+void AbyssTests::coinJoinProgressWithoutInputs()
+{
+    // The mixing progress follows the five old amounts and what can be mixed
+    // into them. A change of the mixed DFCN-scale coins alone changes the mixed
+    // balance and not the progress. When only such coins are left, the progress,
+    // its line and their help go back to what a wallet without a balance shows;
+    // before the change they kept what they showed last.
+    RestoreAppearance restore;
+    Theme("Abyss");
+    struct RestoreTarget {
+        interfaces::Node& node;
+        const int amount;
+        ~RestoreTarget() { node.coinJoinOptions().setAmount(amount); }
+    } restore_target{m_node, m_node.coinJoinOptions().getAmount()};
+    m_node.coinJoinOptions().setAmount(1000); // more than what is mixed below
+    for (const uint64_t flags : {uint64_t{0}, uint64_t{WALLET_FLAG_DESCRIPTORS}}) {
+        WalletFixture fixture(m_node, /*dummy_database=*/false, flags);
+        QCOMPARE(fixture.model->wallet().isLegacy(), flags == 0);
+        QVERIFY(fixture.chain.m_node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+        if (!fixture.client->masternodeSync().isBlockchainSynced()) fixture.chain.m_node.mn_sync->SwitchToNextAsset();
+        QVERIFY(fixture.client->masternodeSync().isBlockchainSynced());
+        OverviewPage page;
+        page.setClientModel(fixture.client.get());
+        page.setWalletModel(fixture.model.get());
+        Q_EMIT fixture.options->AdvancedCJUIChanged(true);
+        auto* progress = page.findChild<QProgressBar*>("coinJoinProgress");
+        auto* line = page.findChild<QLabel*>("labelAmountRounds");
+        auto* mixed = page.findChild<QLabel*>("labelAnonymized");
+        QVERIFY(progress && line && mixed);
+
+        interfaces::WalletBalances balances;
+        page.setBalance(balances);
+        const QString no_line = line->text();
+        const QString no_inputs = OverviewPage::tr("No inputs detected");
+        QCOMPARE(progress->value(), 0);
+        QCOMPARE(progress->toolTip(), no_inputs);
+        QCOMPARE(line->toolTip(), no_inputs);
+
+        balances.balance = 2000 * COIN;
+        balances.anonymized_balance = 5 * COIN;
+        page.setBalance(balances);
+        const int value = progress->value();
+        const QString help = progress->toolTip(), some_line = line->text(), some_mixed = mixed->text();
+        QVERIFY(value > 0);
+        QVERIFY(help != no_inputs && some_line != no_line && line->toolTip() != no_inputs);
+
+        balances.dfcn_scale_anonymized_balance = (100 * COIN) + 100000; // 100.001 DFCN
+        page.setBalance(balances);
+        QVERIFY(mixed->text() != some_mixed);
+        QCOMPARE(progress->value(), value);
+        QCOMPARE(progress->toolTip(), help);
+        QCOMPARE(line->text(), some_line);
+
+        balances.anonymized_balance = 0;
+        page.setBalance(balances);
+        QCOMPARE(progress->value(), 0);
+        QCOMPARE(progress->toolTip(), no_inputs);
+        QCOMPARE(line->text(), no_line);
+        QCOMPARE(line->toolTip(), no_inputs);
+    }
+}
+
+void AbyssTests::sendBalanceKeyless()
+{
+    // The Send page's balance in a wallet without private keys. A legacy one
+    // shows what it watches, also before anything was imported into it, when it
+    // has no key manager. A descriptor one reports that as its own balance,
+    // and its CoinJoin Send page shows the mixed part of it; both pages showed
+    // a watch-only balance of 0 before the change.
+    RestoreAppearance restore;
+    Theme("Abyss");
+    interfaces::WalletBalances balances;
+    balances.anonymized_balance = 5 * COIN;
+    balances.dfcn_scale_anonymized_balance = (100 * COIN) + 100000; // 100.001 DFCN
+    for (const auto& [legacy, legacy_keys] : {std::pair{true, true}, std::pair{true, false}, std::pair{false, false}}) {
+        WalletFixture fixture(m_node, /*dummy_database=*/false, WALLET_FLAG_DISABLE_PRIVATE_KEYS | (legacy ? uint64_t{0} : uint64_t{WALLET_FLAG_DESCRIPTORS}), legacy_keys);
+        QVERIFY(fixture.model->wallet().privateKeysDisabled());
+        QCOMPARE(fixture.model->wallet().isDescriptorWallet(), !legacy);
+        QCOMPARE(fixture.model->wallet().isLegacy(), legacy_keys);
+        balances.balance = legacy ? 0 : 2000 * COIN;
+        balances.watch_only_balance = legacy ? 2000 * COIN : 0;
+        const int unit = fixture.model->getOptionsModel()->getDisplayUnit();
+        for (const bool coinjoin : {false, true}) {
+            SendCoinsDialog send(coinjoin);
+            auto* name = send.findChild<QLabel*>("labelBalanceName");
+            auto* balance = send.findChild<QLabel*>("labelBalance");
+            QVERIFY(name && balance);
+            const QString plain_name = name->text();
+            send.setModel(fixture.model.get());
+            send.setBalance(balances);
+            const CAmount amount = coinjoin && !legacy ? balances.anonymized_balance + balances.dfcn_scale_anonymized_balance : 2000 * COIN;
+            QCOMPARE(balance->text(), BitcoinUnits::formatWithUnit(unit, amount));
+            QCOMPARE(name->text(), legacy ? SendCoinsDialog::tr("Watch-only balance:") : plain_name);
+            // The Abyss summary shows them on the normal page
+            if (!coinjoin) {
+                QVERIFY(send.m_summary_balance && send.m_summary_balance_name);
+                QCOMPARE(send.m_summary_balance->text(), balance->text());
+                QCOMPARE(send.m_summary_balance_name->text(), name->text());
+            }
+        }
+    }
 }
 
 void AbyssTests::receiveKeyless()
