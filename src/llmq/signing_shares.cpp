@@ -1721,7 +1721,7 @@ void CSigSharesManager::BanNode(NodeId nodeId, PeerManager& peerman)
         return;
     }
 
-    peerman.Misbehaving(nodeId, 100);
+    peerman.Misbehaving(nodeId, 100, "invalid signature share message");
 
     LOCK(cs);
     auto it = nodeStates.find(nodeId);

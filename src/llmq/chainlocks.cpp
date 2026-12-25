@@ -176,7 +176,7 @@ MessageProcessingResult CChainLocksHandler::ProcessNewChainLock(const NodeId fro
             return {};
         }
         if (from != -1) {
-            return MisbehavingError{10};
+            return MisbehavingError{10, "invalid ChainLock"};
         }
         return {};
     }
