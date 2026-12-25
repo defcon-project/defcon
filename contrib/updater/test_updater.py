@@ -284,10 +284,8 @@ class Common(Updater):
         daemon.symlink_to(program.name)
         around = self.root / 'around'
         around.symlink_to(self.programs)
-        old = self.root_state / 'ask-old'
-        old.mkdir()
-        os.utime(old, (0, 0))  # what a run that was cut off has left
-        (self.root_state / 'ask-now').mkdir()
+        (self.root_state / 'ask-archive1').symlink_to(self.programs)  # of the operator, or of a run that was cut off: nothing of it goes
+        os.utime(self.programs, (0, 0))
         real, asked = common.run, []
 
         def run(command, user=None, timeout=60):
@@ -306,7 +304,8 @@ class Common(Updater):
                 with mock.patch.object(os, 'geteuid', return_value=1000):
                     common.installed_version(self.programs)
             self.assertEqual(version(around), '23.1.1')
-            self.assertEqual([p.name for p in self.root_state.iterdir()], ['ask-now'])
+            self.assertEqual([p.name for p in self.root_state.iterdir()], ['ask-archive1'])
+            self.assertTrue(program.exists())
             for mode, seen in ((0o755, (2, 0o750, 0o755)), (0o700, (1, 0o750, 0o750))):  # a second name, or a copy, and never as root
                 program.chmod(mode)
                 self.assertEqual(version(), '23.1.1')
@@ -338,7 +337,7 @@ class Common(Updater):
             with self.assertRaisesRegex(common.UpdaterError, 'defcond: not a regular file'):
                 version()
         self.assertEqual(asked, [])
-        self.assertEqual([p.name for p in self.root_state.iterdir()], ['ask-now'])
+        self.assertEqual([p.name for p in self.root_state.iterdir()], ['ask-archive1'])
 
     def test_where_the_programs_are(self):
         config = common.Config(self.write_config(programs=None))
@@ -555,7 +554,8 @@ class Status(Updater):
             with self.assertRaises(common.UpdaterError, msg=damaged):
                 self.known()
         self.site.publish('23.1.2')
-        for damaged in (whole.replace(b'"23.1.3",', b'"23.1.1",'), b''):
+        for damaged in (whole.replace(b'"version": "23.1.3"', b'"version": "23.1.1"'), b''):  # with its rule, which is whole
+            self.assertNotEqual(damaged, whole)
             self.book.path.write_bytes(damaged)
             self.assertEqual(self.command('login'), (0, defcon_updater.CANNOT_TELL + '\n', ''))  # one line, and the login goes on
             for command, euid in (('status', 1000), ('record', 0)):
@@ -565,15 +565,17 @@ class Status(Updater):
 
     def test_whatever_is_written_can_be_read(self):
         """The longest manifest that the other part hands over, and the longest reason, which gets longer here."""
-        versions = [f'{a}.{b}.{c}' for a in range(22) for b in range(100) for c in range(8)]
+        versions = [f'{a}.{b}.{c}' for a in range(23) for b in range(100) for c in range(9)][:19000]
         self.site.publish('23.1.2', withdrawn=versions)
-        self.assertGreater(len(self.site.files['v23.1.2', manifest.MANIFEST]), 160000)
+        self.assertTrue(updater_fetch.SMALL - 8192 < len(self.site.files['v23.1.2', manifest.MANIFEST]) <= updater_fetch.SMALL)
         self.once(1000)
         self.assertEqual((self.known()['withdrawn'], self.known()['error']), (versions, None))
         (self.handover / common.RESULT).write_text(json.dumps({'version': None, 'error': 'x' * 1000}), encoding='utf-8')
         for result in ('signal', 'success'):
             self.record(result=result)
             self.assertIn('x' * 300 + '...', self.known()['error'])
+        self.book.write({**self.known(), 'error': 'x' * manifest.MAX_JSON})  # the reader has no limit of its own
+        self.assertEqual(self.known()['error'], 'x' * manifest.MAX_JSON)
 
     def test_what_was_seen_stays_known(self):
         self.site.publish('23.1.2', withdrawn=['23.1.0'])
@@ -775,6 +777,36 @@ class Status(Updater):
         cannot_tell = (0, defcon_updater.CANNOT_TELL + '\n', '')
         self.config = self.root / 'nowhere'
         self.assertEqual(self.command('login'), cannot_tell)
+
+
+class Installed(Updater):
+    """The files that the README tells to copy."""
+
+    def test_the_command(self):
+        """It runs from its own directory alone, isolated from the directory and the environment of whoever starts it."""
+        library, text = self.root / 'lib', (HERE / 'defcon-updater').read_text(encoding='utf-8')
+        library.mkdir()
+        readme = (HERE / 'README.md').read_text(encoding='utf-8')
+        copied = [line.split() for line in readme.splitlines() if line.startswith('sudo install -m 644 ') and line.endswith(' /usr/local/lib/defcon-updater/')]
+        names = [Path(name) for words in copied for name in words[4:-1]]
+        for name in names:
+            shutil.copyfile(HERE.parent.parent / name, library / name.name)
+        self.assertEqual({name.name for name in names if name.parent.name == 'updater'}, {p.name for p in HERE.glob('*.py')} - {'test_updater.py'})
+        self.assertTrue(text.startswith('#!/usr/bin/python3 -IB\n'))
+        self.assertEqual(text.count("'/usr/local/lib/defcon-updater'"), 1)
+        common_text = (library / 'updater_common.py').read_text(encoding='utf-8')
+        self.assertEqual(common_text.count("Path('/etc/defcon-updater.conf')"), 1)
+        (library / 'updater_common.py').write_text(common_text.replace("Path('/etc/defcon-updater.conf')", f"Path('{self.root}/no configuration')"), encoding='utf-8')
+        (self.root / 'updater_common.py').write_text('raise SystemExit("planted")', encoding='utf-8')
+        command = self.root / 'defcon-updater'
+        command.write_text(text.replace('/usr/local/lib/defcon-updater', str(library)), encoding='utf-8')
+        ran = subprocess.run([sys.executable, '-IB', str(command), 'login'], cwd=self.root, env={'PYTHONPATH': str(self.root)}, capture_output=True, check=False)
+        self.assertEqual((ran.returncode, ran.stdout.decode(), ran.stderr), (0, defcon_updater.CANNOT_TELL + '\n', b''))
+        self.assertEqual(sorted(p.name for p in library.iterdir()), sorted(name.name for name in names))  # and leaves nothing there
+
+    def test_the_configuration(self):
+        config = common.Config(HERE / 'defcon-updater.conf')
+        self.assertEqual((config.network, config.unit, config.programs, config.hook), ('main', 'defcond.service', None, None))
 
 
 if __name__ == '__main__':

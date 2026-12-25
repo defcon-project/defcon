@@ -7,7 +7,6 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 User=defcon-updater
-Group=defcon-updater
 ExecStart=/usr/local/bin/defcon-updater fetch
 # As root and outside the sandbox below: it has no network code, and checks a copy of its own.
 ExecStopPost=+/usr/local/bin/defcon-updater record

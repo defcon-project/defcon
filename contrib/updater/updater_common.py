@@ -12,7 +12,6 @@ from pathlib import Path
 import pwd
 import re
 import selectors
-import shutil
 import signal
 import stat
 import subprocess
@@ -26,7 +25,6 @@ except ImportError:  # in the source tree the manifest tool has a directory of i
     sys.path.insert(1, str(Path(__file__).resolve().parent.parent / 'release-manifest'))
     import release_manifest as manifest
 
-VERSION = 1                     # of the updater itself, one higher with every change of it that is published
 CONFIG = Path('/etc/defcon-updater.conf')
 USER = 'defcon-updater'         # who asks the server
 # What that user has found, for root. It is in memory: systemd makes the directory for a check, and removes it after root was there.
@@ -149,9 +147,6 @@ def within_reach(daemon):
     program = directory / os.readlink(daemon) if daemon.is_symlink() else directory / daemon.name
     if program.parent != directory:
         raise UpdaterError(f'{daemon} is a link to {plain(program)}: name that directory in {CONFIG}, as "programs"')
-    for left in ROOT_STATE.glob('ask-*'):
-        if time.time() - left.stat().st_mtime > 600:
-            shutil.rmtree(left, ignore_errors=True)  # of a run that was cut off
     with tempfile.TemporaryDirectory(prefix='ask-', dir=ROOT_STATE) as place:
         group, there = pwd.getpwnam(USER).pw_gid, Path(place) / 'defcond'
         os.chown(place, -1, group)

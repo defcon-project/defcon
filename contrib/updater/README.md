@@ -16,12 +16,60 @@ installed is the program on the disk: a node that was not started again after an
 It needs
 
 - an x86-64 server with systemd, Python 3.8 or later and the CA certificates of the system (package `ca-certificates`);
-- a systemd service that starts `defcond` itself, by its full path. For any other way to start the node, write
-  the directory of the programs into `/etc/defcon-updater.conf`, as below;
+- a systemd service that starts `defcond` itself, by its full path. For any other way to start the node, write the directory of the
+  programs into `/etc/defcon-updater.conf`, as below;
 - a release of DeFCoN there. A program that was built from another commit can have the same version number, and the updater takes
   it for the release;
 - the addresses of the project's release signers in [`signers.json`](../release-manifest/signers.json): while that list is empty,
   no release is accepted.
+
+## Install it
+
+Take the updater from a source you already trust: a checkout of this repository at the tag of a release. The signed manifest of
+the release names the commit. From the repository root:
+
+```
+sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin defcon-updater
+sudo install -d -m 755 /usr/local/lib/defcon-updater /var/lib/defcon-updater-root
+sudo install -m 644 contrib/updater/defcon_updater.py contrib/updater/updater_common.py contrib/updater/updater_fetch.py /usr/local/lib/defcon-updater/
+sudo install -m 644 contrib/release-manifest/release_manifest.py contrib/release-manifest/signed_message.py /usr/local/lib/defcon-updater/
+sudo install -m 644 contrib/release-manifest/ripemd160.py contrib/release-manifest/signers.json /usr/local/lib/defcon-updater/
+sudo install -m 755 contrib/updater/defcon-updater /usr/local/bin/
+sudo install -m 644 contrib/updater/defcon-updater-fetch.service contrib/updater/defcon-updater-fetch.timer /etc/systemd/system/
+sudo install -m 644 contrib/updater/defcon-updater.conf /etc/
+sudo systemctl daemon-reload
+sudo systemctl enable --now defcon-updater-fetch.timer
+```
+
+Then
+
+- change `/etc/defcon-updater.conf` if the service of the node is not `defcond.service`;
+- see whether `defcon-updater status` shows the version of the node, and whether `sudo defcon-updater check` goes well;
+- compare the addresses in `/usr/local/lib/defcon-updater/signers.json` with those on the project's website: releases signed by the
+  owner and one other of them are accepted. While that list is empty, no release is.
+
+For the login message, where the server runs what is in `/etc/update-motd.d` at a login, as Debian and Ubuntu do:
+
+```
+sudo install -m 755 contrib/updater/98-defcon-updater /etc/update-motd.d/
+```
+
+To put a newer updater in the place of an older one, run the third to the seventh command and `sudo systemctl daemon-reload` again.
+
+To remove it:
+
+```
+sudo systemctl disable --now defcon-updater-fetch.timer
+sudo systemctl stop defcon-updater-fetch.service
+sudo rm -f /etc/systemd/system/defcon-updater-fetch.timer /etc/systemd/system/defcon-updater-fetch.service
+sudo rm -f /etc/update-motd.d/98-defcon-updater /usr/local/bin/defcon-updater
+sudo systemctl daemon-reload
+sudo systemctl reset-failed 'defcon-updater-*'
+sudo rm -r /usr/local/lib/defcon-updater /var/lib/defcon-updater-root /etc/defcon-updater.conf
+sudo userdel defcon-updater
+```
+
+The last `rm` deletes these two directories with everything that is in them.
 
 ## Use it
 
@@ -35,7 +83,7 @@ none that is known, the login message says so, and so it does if the updater can
 it cannot notice: a server that keeps showing an older release, which is signed just as well. The node can warn of a mandatory
 release by itself, if that was [announced on the chain](../release-signal/README.md) and its version knows the address for that.
 
-`/etc/defcon-updater.conf`, which only root may be able to change:
+`/etc/defcon-updater.conf`, which only root may be able to change and everybody has to be able to read:
 
 ```
 [updater]
