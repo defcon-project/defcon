@@ -399,11 +399,14 @@ bool WalletModel::setWalletLocked(bool locked, const SecureString &passPhrase, b
     }
 }
 
-bool WalletModel::changePassphrase(const SecureString &oldPass, const SecureString &newPass)
+bool WalletModel::changePassphrase(const SecureString &oldPass, const SecureString &newPass, QString& error)
 {
     // The wallet locks for the change and restores its unlock mode itself (CWallet::ChangeWalletPassphrase): locked
     // here first, a wallet unlocked for mixing and staking only, or fully, came out of the change locked.
-    return m_wallet->changeWalletPassphrase(oldPass, newPass);
+    bilingual_str wallet_error;
+    const bool changed{m_wallet->changeWalletPassphrase(oldPass, newPass, &wallet_error)};
+    error = QString::fromStdString(wallet_error.translated);
+    return changed;
 }
 
 bool WalletModel::autoBackupWallet(QString& strBackupWarningRet, QString& strBackupErrorRet)

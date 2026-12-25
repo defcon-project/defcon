@@ -109,7 +109,8 @@ public:
     bool setWalletEncrypted(const SecureString& passphrase);
     // Passphrase only needed when unlocking
     bool setWalletLocked(bool locked, const SecureString &passPhrase=SecureString(), bool fMixing=false);
-    bool changePassphrase(const SecureString &oldPass, const SecureString &newPass);
+    //! `error` says so if the wallet database reports an error for the new one
+    bool changePassphrase(const SecureString &oldPass, const SecureString &newPass, QString& error);
 
     // Wallet backup
     bool autoBackupWallet(QString& strBackupWarningRet, QString& strBackupErrorRet);

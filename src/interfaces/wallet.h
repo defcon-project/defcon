@@ -82,9 +82,9 @@ public:
     //! Return whether wallet is locked.
     virtual bool isLocked(bool fForMixing = false) = 0;
 
-    //! Change wallet passphrase.
+    //! Change wallet passphrase. `error` says so if the wallet database reports an error for the new one.
     virtual bool changeWalletPassphrase(const SecureString& old_wallet_passphrase,
-        const SecureString& new_wallet_passphrase) = 0;
+        const SecureString& new_wallet_passphrase, bilingual_str* error = nullptr) = 0;
 
     //! Abort a rescan.
     virtual void abortRescan() = 0;

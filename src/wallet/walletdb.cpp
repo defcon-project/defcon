@@ -194,6 +194,11 @@ bool WalletBatch::WriteMasterKey(unsigned int nID, const CMasterKey& kMasterKey)
     return WriteIC(std::make_pair(DBKeys::MASTER_KEY, nID), kMasterKey, true);
 }
 
+bool WalletBatch::ReadMasterKey(unsigned int nID, CMasterKey& kMasterKey)
+{
+    return m_batch->Read(std::make_pair(DBKeys::MASTER_KEY, nID), kMasterKey);
+}
+
 bool WalletBatch::WriteCScript(const uint160& hash, const CScript& redeemScript)
 {
     return WriteIC(std::make_pair(DBKeys::CSCRIPT, hash), redeemScript, false);
