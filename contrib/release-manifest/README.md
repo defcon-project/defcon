@@ -55,18 +55,19 @@ The exit status is 0 only when the signatures and the files are right. Otherwise
    `--first` is for the first manifest of a network only. Later ones have `--previous DIR`: the directory with `release.json`
    and `release.signatures.json` of the release just before, as downloaded from its page. Its rules and its withdrawn versions
    go on in the new manifest. A server that has missed a release only ever sees the newest one, so that has to say all that
-   still holds.
+   still holds. A new rule may also be for a version between those that have one: the rules are put into the order of their
+   versions.
 
    When a mandatory release is withdrawn, its rule goes with it. Give the rule that holds now, for example with a later block:
    `--withdrawn 23.2.0 --mandatory 23.2.1@260000`. If the change it was for does not happen at all, say so with
-   `--rule-cancelled`.
+   `--rule-cancelled`, which is refused where no rule goes.
 3. The command prints the text to sign. `text --dir release` prints it again. Each signer first reads `release.json`, above
    all the rules and the version lists, and compares the archives with their own copy, then signs the text with their own key:
 
    ```
    defcon-cli signmessage <address> "DeFCoN release manifest v23.1.2 sha256 <hash>"
    ```
-4. Collect the signatures in `release.signatures.json`:
+4. Collect the signatures in `release.signatures.json`, one of each address:
 
    ```json
    {
