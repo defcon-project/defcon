@@ -750,30 +750,36 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
             encrypted_batch = nullptr;
             return false;
         }
-        encrypted_batch->WriteMasterKey(nMasterKeyMaxID, kMasterKey);
+        try {
+            encrypted_batch->WriteMasterKey(nMasterKeyMaxID, kMasterKey);
 
-        for (const auto& spk_man_pair : m_spk_managers) {
-            auto spk_man = spk_man_pair.second.get();
+            for (const auto& spk_man_pair : m_spk_managers) {
+                auto spk_man = spk_man_pair.second.get();
 
-            if (!spk_man->Encrypt(_vMasterKey, encrypted_batch)) {
+                if (!spk_man->Encrypt(_vMasterKey, encrypted_batch)) {
+                    encrypted_batch->TxnAbort();
+                    delete encrypted_batch;
+                    encrypted_batch = nullptr;
+                    // We now probably have half of our keys encrypted in memory, and half not...
+                    // die and let the user reload the unencrypted wallet.
+                    assert(false);
+                }
+            }
+
+            if (!EncryptBLSKeyRecords(_vMasterKey, *encrypted_batch)) {
                 encrypted_batch->TxnAbort();
                 delete encrypted_batch;
                 encrypted_batch = nullptr;
-                // We now probably have half of our keys encrypted in memory, and half not...
-                // die and let the user reload the unencrypted wallet.
                 assert(false);
             }
-        }
 
-        if (!EncryptBLSKeyRecords(_vMasterKey, *encrypted_batch)) {
+            // Encryption was introduced in version 0.4.0
+            SetMinVersion(FEATURE_WALLETCRYPT, encrypted_batch);
+        } catch (...) {
+            // The batch is not closed then, and no other batch ends its transaction
             encrypted_batch->TxnAbort();
-            delete encrypted_batch;
-            encrypted_batch = nullptr;
-            assert(false);
+            throw;
         }
-
-        // Encryption was introduced in version 0.4.0
-        SetMinVersion(FEATURE_WALLETCRYPT, encrypted_batch);
 
         if (!encrypted_batch->TxnCommit()) {
             delete encrypted_batch;

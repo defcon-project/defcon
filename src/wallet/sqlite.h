@@ -20,6 +20,15 @@ private:
 
     bool m_cursor_init = false;
 
+    //! Whether this batch has begun a transaction and not ended it. The batches of a database share one connection, and so
+    //! also its transaction: SQLiteDatabase::m_txn_owner says whose it is.
+    bool m_txn{false};
+
+    //! Whether the transaction of this batch is gone although the batch has not ended it: after some errors, as with a full
+    //! disk, SQLite rolls it back itself. What is written after that would be committed at once, without what came before.
+    bool LostTxn() const;
+    bool EndTxn(const char* statement, const char* what);
+
     sqlite3_stmt* m_read_stmt{nullptr};
     sqlite3_stmt* m_insert_stmt{nullptr};
     sqlite3_stmt* m_overwrite_stmt{nullptr};
@@ -62,6 +71,11 @@ private:
     const std::string m_file_path;
 
     void Cleanup() noexcept;
+
+    //! The batch that has begun the transaction of the connection, if there is one. Read and written with the mutex of the
+    //! connection held.
+    const SQLiteBatch* m_txn_owner{nullptr};
+    friend class SQLiteBatch;
 
 public:
     SQLiteDatabase() = delete;
