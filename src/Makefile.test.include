@@ -285,6 +285,9 @@ if USE_BDB
 BITCOIN_TESTS += wallet/test/db_tests.cpp
 endif
 
+if USE_SQLITE
+BITCOIN_TESTS += wallet/test/sqlite_tests.cpp
+endif
 
 BITCOIN_TEST_SUITE += \
   wallet/test/forwarding_chain.h \
@@ -295,7 +298,7 @@ BITCOIN_TEST_SUITE += \
 endif
 
 test_test_defcon_SOURCES = $(BITCOIN_TEST_SUITE) $(BITCOIN_TESTS) $(JSON_TEST_FILES) $(RAW_TEST_FILES)
-test_test_defcon_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES) $(TESTDEFS) $(EVENT_CFLAGS)
+test_test_defcon_CPPFLAGS = $(AM_CPPFLAGS) $(BITCOIN_INCLUDES) $(TESTDEFS) $(EVENT_CFLAGS) $(SQLITE_CFLAGS)
 test_test_defcon_LDADD = $(LIBTEST_UTIL)
 if ENABLE_WALLET
 test_test_defcon_LDADD += $(LIBBITCOIN_WALLET)
