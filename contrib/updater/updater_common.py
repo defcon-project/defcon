@@ -1,18 +1,23 @@
 # Copyright (c) 2026 The DeFCoN Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""What the parts of defcon-updater share: places, the configuration, and texts that are safe to print."""
+"""What the parts of defcon-updater share: places, the configuration, the installed version and texts that are safe to print."""
 
 import configparser
 import contextlib
+import hashlib
+import json
 import os
 from pathlib import Path
 import pwd
 import re
 import selectors
+import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 try:
@@ -28,10 +33,13 @@ USER = 'defcon-updater'         # who asks the server
 HANDOVER = Path('/run/defcon-updater-fetch')
 RESULT = 'result.json'          # in there: how the check went
 SEEN = 'seen.json'              # in there: the manifest of the newest release and its signatures, as one file: they belong together
+ROOT_STATE = Path('/var/lib/defcon-updater-root')  # written by root only: what is known of the releases
+MEMORY = Path('/run')           # where root makes its own copies of what it checks
 SIGNERS = Path(manifest.__file__).resolve().parent / 'signers.json'
 PAIR = (manifest.MANIFEST, manifest.SIGNATURES)
 OUTPUT = 1 << 16                # bytes that are kept of what a program prints
 
+SYSTEMCTL = '/usr/bin/systemctl'
 # Programs are started by their full path, with this environment only, without a terminal.
 ENVIRONMENT = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'HOME': '/'}
 UNIT_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9:_.@\\-]{0,200}\.service')
@@ -84,9 +92,11 @@ def run(command, user=None, timeout=60):
         if left <= 0:
             raise subprocess.TimeoutExpired(command[0], timeout)
         process.wait(left)
+        if time.monotonic() > end:
+            raise subprocess.TimeoutExpired(command[0], timeout)
     except BaseException as e:
         with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)  # and all it has started: it has a session of its own
+            os.killpg(process.pid, signal.SIGKILL)  # with what it has started, unless that has left its group
         process.wait()
         if isinstance(e, subprocess.TimeoutExpired):
             raise UpdaterError(f'{command[0]}: it did not end within {timeout} seconds') from e
@@ -117,6 +127,101 @@ class Config:
             raise UpdaterError(f'{path}: a path has to be a full one')
 
 
+def node_programs(config, timeout=60):
+    """The directory of the node's programs: that of the configuration if it has one, or else the one the service has now."""
+    if config.programs:
+        return Path(config.programs)
+    status, said = run([SYSTEMCTL, 'show', '--property=LoadState', '--property=ExecStart', '--', config.unit], timeout=timeout)
+    if status != 0 or 'LoadState=loaded' not in said.splitlines():
+        raise UpdaterError(f'there is no service {config.unit} here' if status == 0 else f'systemctl show {config.unit}: {plain(said)}')
+    programs = re.findall(r'^ExecStart=\{ path=(.*?) ; argv\[\]=', said, re.MULTILINE)
+    if len(programs) != 1 or not re.fullmatch('/(.*/)?defcond', programs[0]):
+        raise UpdaterError(f'{config.unit} does not start defcond itself, with its full path, but {plain(", ".join(programs)) or "nothing"}')
+    return Path(programs[0]).parent
+
+
+@contextlib.contextmanager
+def within_reach(daemon):
+    """Root gives a program a place where the user of the updater can start it, for as long as that takes: with a second name, or as
+    a copy if it is on another disk or not for everybody. Others may be able to write where the program is, so root follows no link
+    to anywhere else, and lets out nothing that is not a program."""
+    directory = daemon.parent.resolve()
+    program = directory / os.readlink(daemon) if daemon.is_symlink() else directory / daemon.name
+    if program.parent != directory:
+        raise UpdaterError(f'{daemon} is a link to {plain(program)}: name that directory in {CONFIG}, as "programs"')
+    for left in ROOT_STATE.glob('ask-*'):
+        if time.time() - left.stat().st_mtime > 600:
+            shutil.rmtree(left, ignore_errors=True)  # of a run that was cut off
+    with tempfile.TemporaryDirectory(prefix='ask-', dir=ROOT_STATE) as place:
+        group, there = pwd.getpwnam(USER).pw_gid, Path(place) / 'defcond'
+        os.chown(place, -1, group)
+        os.chmod(place, 0o750)
+        with contextlib.suppress(OSError):
+            os.link(program, there, follow_symlinks=False)
+            mode = there.lstat().st_mode
+            if not stat.S_ISREG(mode) or mode & 0o005 != 0o005:
+                there.unlink()
+        if not there.exists():
+            take(directory, program.name, 1 << 28, there, 0o100)
+            os.chown(there, -1, group)
+            there.chmod(0o750)
+        yield there
+
+
+def installed_version(programs, timeout=60):
+    """The version of the daemon in the directory, as it says itself. Root lets the user of the updater ask it."""
+    daemon = programs / 'defcond'
+    try:
+        status, said = run([daemon, '-version'], USER, timeout)
+    except UpdaterError as e:
+        if os.geteuid() != 0 or not isinstance(e.__cause__, PermissionError):
+            raise
+        with within_reach(daemon) as program:  # that user cannot go there, as in /root
+            status, said = run([program, '-version'], USER, timeout)
+    first = said.partition('\n')[0]
+    match = re.fullmatch(r'DeFCoN version v([0-9.]+)', first)
+    if status != 0 or not match:
+        raise UpdaterError(f'{daemon} -version does not give the version of a release: {plain(first)}')
+    manifest.version_key(match.group(1))
+    return match.group(1)
+
+
+def newer(version, than):
+    return manifest.version_key(version) > manifest.version_key(than)
+
+
+def write_down(path, data):
+    """Write a file of root's own, for everybody to read. It is replaced as a whole: a power cut leaves the old one or the new one.
+    The first line is the hash of the rest."""
+    content = json.dumps(data, indent=1).encode('ascii')
+    temporary = path.with_name(path.name + '.new')
+    try:
+        with temporary.open('wb') as f:
+            f.write(hashlib.sha256(content).hexdigest().encode('ascii') + b'\n' + content)
+            os.fchmod(f.fileno(), 0o644)
+            f.flush()
+            os.fsync(f.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def read_back(path):
+    """What write_down() has written there, or None if there is no such file. A damaged one is refused, whatever it says."""
+    try:
+        digest, _, content = path.read_bytes().partition(b'\n')
+    except FileNotFoundError:
+        return None
+    if digest != hashlib.sha256(content).hexdigest().encode('ascii'):
+        raise UpdaterError(f'{path} is damaged. Remove it to begin anew')
+    return json.loads(content)
+
+
 def unfold(path, directory):
     """Write the manifest and its signatures out of the file that holds both, as the two files they were."""
     _, pair = manifest.read_json(path)
@@ -127,3 +232,31 @@ def unfold(path, directory):
             (directory / name).write_bytes(pair[name].encode('utf-8'))
     except (TypeError, AttributeError, ValueError) as e:
         raise UpdaterError(f'{path.name}: not a manifest with its signatures') from e
+
+
+def take(directory, name, limit, target, mode=0):
+    """Copy a file out of a directory that somebody else can write to. Follows no link, also not in the place of the directory,
+    waits for nothing, and takes only a regular file with these permissions and of at most `limit` bytes. What is in the copy is
+    still to be checked."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        folder = os.open(directory, flags | os.O_DIRECTORY)
+        try:
+            source = os.open(name, flags, dir_fd=folder)
+        finally:
+            os.close(folder)
+    except OSError as e:
+        raise UpdaterError(f'{name}: {e.strerror}') from e
+    with os.fdopen(source, 'rb') as f, target.open('xb') as copy:
+        found = os.fstat(source).st_mode
+        if not stat.S_ISREG(found):
+            raise UpdaterError(f'{name}: not a regular file')
+        if found & mode != mode:
+            raise UpdaterError(f'{name}: not a program')
+        while limit >= 0:
+            block = f.read(min(1 << 20, limit + 1))
+            if not block:
+                return
+            limit -= len(block)
+            copy.write(block)
+    raise UpdaterError(f'{name}: too large')

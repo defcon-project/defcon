@@ -69,6 +69,8 @@ class Site:
                     left -= len(block)
                     f.write(block)
         except urllib.error.HTTPError as e:
+            if time.monotonic() > self.deadline:
+                raise UpdaterError(f'{name}: the download takes too long') from e
             if e.code == 404:
                 raise NotThere(f'{name}: not on the server') from e
             raise UpdaterError(f'{name}: the server answers {e.code}') from e
