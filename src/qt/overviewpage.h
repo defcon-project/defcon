@@ -146,7 +146,7 @@ private:
     interfaces::WalletBalances m_balances;
     bool m_privacy{false};
     int nDisplayUnit;
-    bool fShowAdvancedCJUI;
+    bool fShowAdvancedCJUI{false};
     //! coinJoinStatus() state, per page: as function-local statics it was
     //! shared by every page, so a second one (another wallet, a recreated
     //! window) skipped its first update and kept the advanced CoinJoin widgets

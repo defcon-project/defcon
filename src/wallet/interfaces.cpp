@@ -41,6 +41,7 @@ using interfaces::MakeHandler;
 using interfaces::Wallet;
 using interfaces::WalletAddress;
 using interfaces::WalletBalances;
+using interfaces::WalletMixingProgress;
 using interfaces::WalletLoader;
 using interfaces::WalletOrderForm;
 using interfaces::WalletTx;
@@ -444,13 +445,10 @@ public:
             return bal.m_denominated_trusted;
         }
     }
-    CAmount getNormalizedAnonymizedBalance() override
+    WalletMixingProgress getMixingProgress() override
     {
-        return m_wallet->GetNormalizedAnonymizedBalance();
-    }
-    CAmount getAverageAnonymizedRounds() override
-    {
-        return m_wallet->GetAverageAnonymizedRounds();
+        const auto progress{m_wallet->GetMixingProgress()};
+        return {progress.m_normalized, progress.m_dfcn_scale, progress.m_dfcn_scale_normalized, progress.m_dfcn_scale_mixed, progress.m_average_rounds};
     }
     CAmount getAvailableBalance(const CCoinControl& coin_control) override
     {

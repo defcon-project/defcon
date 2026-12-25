@@ -1562,12 +1562,39 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
 
     // Real mixes: one round each, four in a row (fully mixed at 1 + GetRandomRounds() rounds).
     In chain{a};
+    std::vector<CKey> chain_keys{a_key};
     for (int r = 1; r <= 4; ++r) {
         chain = mix_once(chain, new_key(true));
+        chain_keys.push_back(chain.key);
         BOOST_CHECK_MESSAGE(rounds(chain.prevout) == r, "each real DFCN-scale mix counts one round more");
     }
     BOOST_REQUIRE_GE(4, 1 + CCoinJoinClientOptions::GetRandomRounds());
     BOOST_CHECK(wallet->IsFullyMixed(chain.prevout));
+
+    // The mixing progress counts it. A wallet without private keys that knows the same history calls it fully mixed too, but
+    // can mix no coin and takes it for ordinary funds: there it counts once, with those.
+    {
+        const auto progress{wallet->GetMixingProgress()};
+        BOOST_CHECK_EQUAL(progress.m_dfcn_scale, amount);
+        BOOST_CHECK_EQUAL(progress.m_dfcn_scale_mixed, amount);
+        auto public_only = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "cj4b2-public-only", CreateMockWalletDatabase());
+        public_only->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+        public_only->SetWalletFlag(WALLET_FLAG_DISABLE_PRIVATE_KEYS);
+        for (const CKey& key : chain_keys) {
+            FlatSigningProvider provider;
+            std::string error;
+            std::unique_ptr<Descriptor> desc{Parse("pkh(" + HexStr(key.GetPubKey()) + ")", provider, error)};
+            BOOST_REQUIRE_MESSAGE(desc, error);
+            WalletDescriptor w_desc(std::move(desc), /*creation_time=*/0, /*range_start=*/0, /*range_end=*/0, /*next_index=*/0);
+            LOCK(public_only->cs_wallet);
+            BOOST_REQUIRE(public_only->AddWalletDescriptor(w_desc, provider, "", /*internal=*/false));
+        }
+        Rescan(*public_only);
+        BOOST_REQUIRE(public_only->IsFullyMixed(chain.prevout));
+        BOOST_CHECK_EQUAL(public_only->GetAnonymizableBalance(/*fSkipDenominated=*/false, /*fSkipUnconfirmed=*/false), amount);
+        BOOST_CHECK_EQUAL(public_only->GetMixingProgress().m_dfcn_scale, 0);
+        BOOST_CHECK_EQUAL(public_only->GetMixingProgress().m_dfcn_scale_mixed, 0);
+    }
 
     // Not a real mix, each 0: outputs out of BIP69 order; an output to an own input's script; an own P2PK input; an own
     // P2SH input in the client's scriptSig shape; an own input signed without ANYONECANPAY, also behind an extra push;

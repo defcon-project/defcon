@@ -1779,6 +1779,7 @@ void OverviewPage::setWalletModel(WalletModel *model)
     {
         // update the display unit, to not use the default ("DASH")
         updateDisplayUnit();
+        fShowAdvancedCJUI = model->getOptionsModel()->getShowAdvancedCJUI(); // read with the first balance below
         // Keep up to date with wallet
         interfaces::Wallet& wallet = model->wallet();
         interfaces::WalletBalances balances = wallet.getBalances();
@@ -1862,23 +1863,13 @@ void OverviewPage::updateCoinJoinProgress()
         nMaxToAnonymize = std::min<CAmount>(nMaxToAnonymize, clientModel->coinJoinOptions().getAmount() * COIN);
     }
 
-    // Also with a balance of which nothing counts here, such as mixed DFCN-scale coins alone: what was shown before must
-    // not stay.
-    if (nMaxToAnonymize == 0)
-    {
-        ui->coinJoinProgress->setValue(0);
-        ui->coinJoinProgress->setToolTip(tr("No inputs detected"));
-
+    // The line follows the target, which counts the five small amounts.
+    if (nMaxToAnonymize == 0) {
         // just show info from settings
         strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
         strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
-
         ui->labelAmountRounds->setToolTip(tr("No inputs detected"));
-        ui->labelAmountRounds->setText(strAmountAndRounds);
-        return;
-    }
-
-    if (m_privacy) {
+    } else if (m_privacy) {
         strAmountAndRounds = "#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0);
         ui->labelAmountRounds->setToolTip("");
     } else if (nMaxToAnonymize >= clientModel->coinJoinOptions().getAmount() * COIN) {
@@ -1902,15 +1893,16 @@ void OverviewPage::updateCoinJoinProgress()
 
     if (!fShowAdvancedCJUI) return;
 
-    CAmount nDenominatedConfirmedBalance;
-    CAmount nDenominatedUnconfirmedBalance;
-    CAmount nNormalizedAnonymizedBalance;
-    float nAverageAnonymizedRounds;
-
-    nDenominatedConfirmedBalance = walletModel->wallet().getDenominatedBalance(false);
-    nDenominatedUnconfirmedBalance = walletModel->wallet().getDenominatedBalance(true);
-    nNormalizedAnonymizedBalance = walletModel->wallet().getNormalizedAnonymizedBalance();
-    nAverageAnonymizedRounds = walletModel->wallet().getAverageAnonymizedRounds();
+    // The coins of 100.001, 1000.01 and 10000.1 are mixed whatever the target is: all of them count, beside what the
+    // target asks for.
+    const interfaces::WalletMixingProgress mixing = walletModel->wallet().getMixingProgress();
+    const CAmount nAll{nMaxToAnonymize + mixing.dfcn_scale_balance};
+    // Also with a balance of which nothing counts here: what was shown before must not stay.
+    if (nAll == 0) {
+        ui->coinJoinProgress->setValue(0);
+        ui->coinJoinProgress->setToolTip(tr("No inputs detected"));
+        return;
+    }
 
     // calculate parts of the progress, each of them shouldn't be higher than 1
     // progress of denominating
@@ -1920,18 +1912,17 @@ void OverviewPage::updateCoinJoinProgress()
     // completeness of full amount anonymization
     float anonFullPart = 0;
 
-    CAmount denominatedBalance = nDenominatedConfirmedBalance + nDenominatedUnconfirmedBalance;
-    denomPart = (float)denominatedBalance / nMaxToAnonymize;
-    denomPart = denomPart > 1 ? 1 : denomPart;
-    denomPart *= 100;
-
-    anonNormPart = (float)nNormalizedAnonymizedBalance / nMaxToAnonymize;
-    anonNormPart = anonNormPart > 1 ? 1 : anonNormPart;
-    anonNormPart *= 100;
-
-    anonFullPart = (float)m_balances.anonymized_balance / nMaxToAnonymize;
-    anonFullPart = anonFullPart > 1 ? 1 : anonFullPart;
-    anonFullPart *= 100;
+    // of the small coins no more than the target asks for
+    const auto part = [&](CAmount small, CAmount dfcn_scale) {
+        return (float)(std::min(small, nMaxToAnonymize) + dfcn_scale) / nAll * 100;
+    };
+    const CAmount nDenominated{nMaxToAnonymize == 0 ? 0 : walletModel->wallet().getDenominatedBalance(false) + walletModel->wallet().getDenominatedBalance(true)};
+    denomPart = part(nDenominated, mixing.dfcn_scale_balance);
+    anonNormPart = part(mixing.normalized_balance, mixing.dfcn_scale_normalized_balance);
+    anonFullPart = part(m_balances.anonymized_balance, mixing.dfcn_scale_anonymized_balance);
+    // The parts lose the last digits of large amounts, and are rounded up below: whether all of it is mixed, the amounts say.
+    const bool fAllMixed{std::min(m_balances.anonymized_balance, nMaxToAnonymize) + mixing.dfcn_scale_anonymized_balance >= nAll};
+    if (!fAllMixed) anonFullPart = std::min(anonFullPart, 99.99f);
 
     // apply some weights to them ...
     float denomWeight = 1;
@@ -1943,7 +1934,7 @@ void OverviewPage::updateCoinJoinProgress()
     float anonNormPartCalc = ceilf((anonNormPart * anonNormWeight / fullWeight) * 100) / 100;
     float anonFullPartCalc = ceilf((anonFullPart * anonFullWeight / fullWeight) * 100) / 100;
     float progress = denomPartCalc + anonNormPartCalc + anonFullPartCalc;
-    if(progress >= 100) progress = 100;
+    progress = std::min(progress, fAllMixed ? 100.0f : 99.99f); // the help below would round more than that up to 100
 
     ui->coinJoinProgress->setValue(progress);
 
@@ -1953,7 +1944,7 @@ void OverviewPage::updateCoinJoinProgress()
                           tr("Mixed") + ": %4%<br/>" +
                           tr("Denominated inputs have %5 of %n rounds on average", "", clientModel->coinJoinOptions().getRounds()))
             .arg(progress).arg(denomPart).arg(anonNormPart).arg(anonFullPart)
-            .arg(nAverageAnonymizedRounds);
+            .arg(mixing.average_rounds, 0, 'f', 1);
     ui->coinJoinProgress->setToolTip(strToolPip);
 }
 

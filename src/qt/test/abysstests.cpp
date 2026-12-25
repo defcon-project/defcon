@@ -10427,10 +10427,10 @@ void AbyssTests::coinJoinDfcnScaleShown()
 {
     // CJ4 (freeze list F05): the wallet takes coins of the three DFCN-scale
     // amounts as CoinJoin coins. The mixed balance that the Overview and the
-    // CoinJoin Send page show counts the fully mixed ones too (the mixing
-    // progress keeps the five old amounts' figures), and a CoinJoin send's
-    // coin control knows all eight amounts and lists them among its coins; a
-    // normal send's keeps the five of v23.0.0. All themes.
+    // CoinJoin Send page show counts the fully mixed ones too, the mixing
+    // progress all that are mixed or will be, and a CoinJoin send's coin
+    // control knows all eight amounts and lists them among its coins; a normal
+    // send's keeps the five of v23.0.0. All themes.
     RestoreAppearance restore;
     Theme("Abyss");
     WalletFixture fixture(m_node);
@@ -10518,7 +10518,7 @@ void AbyssTests::coinJoinDfcnScaleShown()
     // to a new own and a foreign address, in BIP69 order), until the wallet
     // calls the coin fully mixed.
     uint8_t foreign{16};
-    const auto mix = [&](const COutPoint& from) {
+    const auto mix = [&](const COutPoint& from, CAmount amount) {
         const QString to = fixture.model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "");
         if (to.isEmpty()) return COutPoint();
         const CScript to_script = GetScriptForDestination(DecodeDestination(to.toStdString()));
@@ -10527,8 +10527,8 @@ void AbyssTests::coinJoinDfcnScaleShown()
         CMutableTransaction mtx;
         mtx.vin.emplace_back(from);
         mtx.vin.emplace_back(COutPoint(other, 0));
-        mtx.vout.emplace_back(dfcn_mixed, to_script);
-        mtx.vout.emplace_back(dfcn_mixed, GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, foreign)))));
+        mtx.vout.emplace_back(amount, to_script);
+        mtx.vout.emplace_back(amount, GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, foreign)))));
         std::sort(mtx.vin.begin(), mtx.vin.end(), CompareInputBIP69());
         std::sort(mtx.vout.begin(), mtx.vout.end(), CompareOutputBIP69());
         for (CTxIn& in : mtx.vin) {
@@ -10541,14 +10541,65 @@ void AbyssTests::coinJoinDfcnScaleShown()
         if (!fixture.wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1))) return COutPoint();
         return COutPoint(tx->GetHash(), tx->vout[0].scriptPubKey == to_script ? 0 : 1);
     };
-    const QString mixed_from = coin(dfcn_mixed, 4);
-    QVERIFY(!mixed_from.isEmpty());
-    COutPoint mixed_outpoint(uint256S(mixed_from.toStdString()), 0);
-    for (int round = 0; round < 20 && !mixed_outpoint.IsNull() && !fixture.model->isFullyMixed(mixed_outpoint); ++round) {
-        mixed_outpoint = mix(mixed_outpoint);
-    }
+    const auto mixed_coin = [&](CAmount amount, uint8_t seed) {
+        const QString from = coin(amount, seed);
+        if (from.isEmpty()) return COutPoint();
+        COutPoint outpoint(uint256S(from.toStdString()), 0);
+        for (int round = 0; round < 20 && !outpoint.IsNull() && !fixture.model->isFullyMixed(outpoint); ++round) {
+            outpoint = mix(outpoint, amount);
+        }
+        return outpoint;
+    };
+    const COutPoint mixed_outpoint = mixed_coin(dfcn_mixed, 4);
     QVERIFY(!mixed_outpoint.IsNull() && fixture.model->isFullyMixed(mixed_outpoint));
     QVERIFY(!fixture.model->isFullyMixed(dfcn_outpoint));
+
+    // The mixing progress counts the DFCN-scale coins beside the target: the
+    // mixed one, and the other as long as the user has not locked it. Before,
+    // it counted neither.
+    {
+        struct RestoreTarget {
+            interfaces::Node& node;
+            const int amount;
+            ~RestoreTarget() { node.coinJoinOptions().setAmount(amount); }
+        } restore_target{m_node, m_node.coinJoinOptions().getAmount()};
+        m_node.coinJoinOptions().setAmount(1000); // more than the wallet has in ordinary and small coins
+        QVERIFY(fixture.chain.m_node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+        if (!fixture.client->masternodeSync().isBlockchainSynced()) fixture.chain.m_node.mn_sync->SwitchToNextAsset();
+        OverviewPage page;
+        page.setClientModel(fixture.client.get());
+        page.setWalletModel(fixture.model.get());
+        Q_EMIT fixture.options->AdvancedCJUIChanged(true);
+        auto* progress = page.findChild<QProgressBar*>("coinJoinProgress");
+        QVERIFY(progress);
+        const CAmount small{(10 * COIN) + 10000}, small_all{small + 10 * COIN}; // the denomination, and the ordinary coin with it
+        const float rounds = m_node.coinJoinOptions().getRounds();
+        for (const bool locked : {false, true}) {
+            {
+                LOCK(fixture.wallet->cs_wallet);
+                if (locked) QVERIFY(fixture.wallet->LockCoin(dfcn_outpoint));
+            }
+            page.setBalance(fixture.model->wallet().getBalances()); Settle();
+            const float all = small_all + (locked ? 1 : 2) * dfcn_mixed;
+            const float denominated = (all - 10 * COIN) / all, mixed_part = dfcn_mixed / all;
+            const float expected = 100 * (denominated + rounds * mixed_part + 2 * mixed_part) / (1 + rounds + 2);
+            QVERIFY2(std::abs(progress->value() - expected) <= 1, qPrintable(QString("%1, not %2").arg(progress->value()).arg(expected)));
+        }
+        // Nothing for the target: the user has locked the ordinary and the small coin. The DFCN-scale coins alone count.
+        const COutPoint ordinary_outpoint(uint256S(ordinary.toStdString()), 0), small_outpoint(uint256S(old_denomination.toStdString()), 0);
+        {
+            LOCK(fixture.wallet->cs_wallet);
+            QVERIFY(fixture.wallet->UnlockCoin(dfcn_outpoint));
+            QVERIFY(fixture.wallet->LockCoin(ordinary_outpoint) && fixture.wallet->LockCoin(small_outpoint));
+        }
+        page.setBalance(fixture.model->wallet().getBalances()); Settle();
+        const float alone = 100 * (1 + (rounds + 2) / 2) / (1 + rounds + 2);
+        QVERIFY2(std::abs(progress->value() - alone) <= 1, qPrintable(QString("%1, not %2").arg(progress->value()).arg(alone)));
+        // The average is over all three coins, one of them mixed, with one decimal.
+        QVERIFY2(progress->toolTip().contains(QString::number(rounds / 3, 'f', 1)), qPrintable(progress->toolTip()));
+        LOCK(fixture.wallet->cs_wallet);
+        QVERIFY(fixture.wallet->UnlockCoin(ordinary_outpoint) && fixture.wallet->UnlockCoin(small_outpoint));
+    }
 
     // The shown mixed balance follows the CoinJoin switch and the number of
     // rounds, without a new block or transaction; before the change it stayed.
@@ -10706,6 +10757,56 @@ void AbyssTests::coinJoinDfcnScaleShown()
         QVERIFY2(selected == std::vector<COutPoint>{mixed_outpoint},
                  qPrintable(QString("%1: \"select all\" of a CoinJoin send selects %2 coin(s)").arg(theme).arg(selected.size())));
     }
+
+    // Three fully mixed coins of 10000.1 more, and one of 0.00100001 that is not mixed. The progress does not say 100%, though
+    // a float cannot tell the two sums apart; without that coin it does.
+    std::vector<COutPoint> mixed_coins{mixed_outpoint};
+    for (const uint8_t seed : {5, 6, 7}) {
+        const COutPoint outpoint = mixed_coin((10000 * COIN) + 10000000, seed);
+        QVERIFY(!outpoint.IsNull() && fixture.model->isFullyMixed(outpoint));
+        mixed_coins.push_back(outpoint);
+    }
+    const QString smallest = coin(100001, 8);
+    QVERIFY(!smallest.isEmpty());
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    Q_EMIT fixture.options->AdvancedCJUIChanged(true);
+    auto* progress = page.findChild<QProgressBar*>("coinJoinProgress");
+    QVERIFY(progress);
+    const auto lock = [&](const QString& hash) {
+        LOCK(fixture.wallet->cs_wallet);
+        return fixture.wallet->LockCoin(COutPoint(uint256S(hash.toStdString()), 0));
+    };
+    QVERIFY(lock(ordinary) && lock(old_denomination) && lock(dfcn_scale));
+    // The bar, and in its help the line of the whole and that of the fully mixed coins
+    const auto says = [&](int value, const QString& overall, const QString& mixed_percent) {
+        page.setBalance(fixture.model->wallet().getBalances()); Settle();
+        const QString help = progress->toolTip();
+        QVERIFY2(progress->value() == value && help.contains("Overall progress: " + overall + "%") && help.contains("Mixed: " + mixed_percent + "%"),
+                 qPrintable(QString("%1: %2").arg(progress->value()).arg(help)));
+    };
+    says(99, "99.99", "99.99");
+    QVERIFY(lock(smallest));
+    says(100, "100", "100");
+
+    // At 16 rounds, the coins so far left out: one of 100.001 that is fully mixed, and two of 0.0100001 that are not. The three
+    // parts, rounded, add up to 99.99999, which the help would round up as well.
+    struct RestoreRounds {
+        interfaces::Node& node;
+        const int rounds;
+        ~RestoreRounds() { node.coinJoinOptions().setRounds(rounds); }
+    } restore_rounds{m_node, m_node.coinJoinOptions().getRounds()};
+    m_node.coinJoinOptions().setRounds(16);
+    {
+        LOCK(fixture.wallet->cs_wallet);
+        for (const COutPoint& outpoint : mixed_coins) QVERIFY(fixture.wallet->LockCoin(outpoint));
+    }
+    const COutPoint sixteen = mixed_coin(dfcn_mixed, 9);
+    QVERIFY(!sixteen.IsNull() && fixture.model->isFullyMixed(sixteen));
+    for (const COutPoint& outpoint : mixed_coins) QVERIFY(!fixture.model->isFullyMixed(outpoint));
+    QVERIFY(!coin(1000010, 10).isEmpty() && !coin(1000010, 11).isEmpty());
+    says(99, "99.99", "99.98");
 }
 
 void AbyssTests::nextLevelLine()
@@ -13972,11 +14073,12 @@ void AbyssTests::receiveUsedAddresses()
 
 void AbyssTests::coinJoinProgressWithoutInputs()
 {
-    // The mixing progress follows the five old amounts and what can be mixed
-    // into them. A change of the mixed DFCN-scale coins alone changes the mixed
-    // balance and not the progress. When only such coins are left, the progress,
-    // its line and their help go back to what a wallet without a balance shows;
-    // before the change they kept what they showed last.
+    // The mixing progress follows the mixed balance of the five small amounts,
+    // what can be mixed into them, and the wallet's own DFCN-scale coins (this
+    // one has none, whatever balance the page is given for them). When nothing
+    // of these is left, the progress, its line and their help go back to what a
+    // wallet without a balance shows; before the change they kept what they
+    // showed last.
     RestoreAppearance restore;
     Theme("Abyss");
     struct RestoreTarget {
