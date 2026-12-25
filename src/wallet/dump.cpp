@@ -12,6 +12,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -189,6 +190,14 @@ bool CreateFromDump(const std::string& name, const fs::path& wallet_path, biling
     }
     std::string format_hasher_line = strprintf("%s,%s\n", format_key, format_value);
     hasher << Span{format_hasher_line};
+
+    // After a failure the path is removed with all that is in it, so it must not be there yet. Without a wallet name it is the
+    // directory of all wallets.
+    std::error_code ec;
+    if (fs::symlink_status(wallet_path, ec).type() != fs::file_type::not_found) {
+        error = Untranslated(strprintf("Error: %s is there already, or cannot be looked at. Give the name of a new wallet with -wallet.", fs::PathToString(wallet_path)));
+        return false;
+    }
 
     DatabaseOptions options;
     DatabaseStatus status;
