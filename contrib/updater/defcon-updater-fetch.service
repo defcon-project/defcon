@@ -3,6 +3,8 @@ Description=Look for a new signed DeFCoN release
 Documentation=https://github.com/defcon-project/defcon/blob/v22.1.x/contrib/updater/README.md
 After=network-online.target
 Wants=network-online.target
+# Somebody who tries it a few times in a row gets an answer each time.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

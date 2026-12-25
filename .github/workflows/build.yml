@@ -782,6 +782,22 @@ jobs:
           fi
           ci/dash/lint.sh "$range"
 
+  # What the updater does with the service of a node, on the runner's own systemd. Informational, as the fuzz job is.
+  updater:
+    name: Updater on systemd
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || github.repository == 'defcon-project/defcon')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Test the updater on systemd
+        run: sudo python3 contrib/updater/test_systemd.py -v
+
   # Every fuzz target runs once over its saved inputs (ci/dash/fuzz_regression.sh). Only for
   # code changes. Informational for its first weeks: a failure fails this job and shows on the
   # pull request, but the required check below neither waits for it nor reads it, and the

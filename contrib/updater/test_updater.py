@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 import urllib.error
@@ -27,6 +28,7 @@ sys.path.insert(1, str(HERE.parent / 'release-manifest'))
 import defcon_updater  # noqa: E402
 import updater_common as common  # noqa: E402
 import updater_fetch  # noqa: E402
+import updater_node  # noqa: E402
 from test_release_manifest import OWNER, SECOND, STRANGER, address, sign  # noqa: E402
 from updater_common import manifest  # noqa: E402
 
@@ -39,9 +41,9 @@ class FakeSite:
     def __init__(self):
         self.files, self.latest, self.asked = {}, None, []  # a content of None: not there
 
-    def get(self, name, path, limit):
-        self.asked.append(name)
-        content = self.files.get((self.latest, name))
+    def get(self, name, path, limit, tag=None):
+        self.asked.append(name if tag is None else f'{tag}/{name}')
+        content = self.files.get((tag or self.latest, name))
         if content is None:
             raise updater_fetch.NotThere(f'{name}: not on the server')
         if len(content) > limit:
@@ -183,17 +185,19 @@ class Fetch(Updater):
 class Server(Updater):
     """updater_fetch.Site, with answers in the place of a server's."""
 
-    def get(self, answer, limit=10, deadline=100):
+    def get(self, answer, limit=10, deadline=100, tag=None):
         site = updater_fetch.Site(deadline)
         path = self.root / 'file'
         path.unlink() if path.exists() else None
         with mock.patch.object(site.opener, 'open', side_effect=answer) as opened:
-            site.get('a', path, limit)
-        self.assertEqual(opened.call_args, mock.call('https://github.com/defcon-project/defcon/releases/latest/download/a', timeout=60))
+            site.get('a', path, limit, tag)
+        where = f'download/{tag}' if tag else 'latest/download'
+        self.assertEqual(opened.call_args, mock.call(f'https://github.com/defcon-project/defcon/releases/{where}/a', timeout=60))
         return path.read_bytes()
 
     def test_answers(self):
         self.assertEqual(self.get([io.BytesIO(b'0123456789')]), b'0123456789')
+        self.assertEqual(self.get([io.BytesIO(b'0123456789')], tag='v23.1.2'), b'0123456789')
         answer = mock.MagicMock(read1=mock.Mock(side_effect=[b'0123', b'456789', b'a']), __enter__=lambda s: s, __exit__=lambda *a: None)
         with self.assertRaisesRegex(common.UpdaterError, 'more than the 10 bytes'):
             self.get([answer])
@@ -245,6 +249,248 @@ class Server(Updater):
         self.assertFalse((self.root / 'keys').exists())
 
 
+class Download(Updater):
+    """The files of a release that is to be installed."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = self.root / 'state'
+        self.state.mkdir()
+
+    def download(self):
+        """The exit status, what it says, and the files that are there afterwards."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = updater_fetch.download(common.Config(self.write_config()), self.state, self.signers, self.site)
+        said = json.loads((self.state / common.RESULT).read_text(encoding='utf-8'))
+        self.assertEqual((set(said), out.getvalue()), ({'text'}, said['text'] + '\n'))
+        self.assertLessEqual({p.name for p in self.state.iterdir()}, {common.RELEASE, common.RESULT})
+        release = self.state / common.RELEASE
+        return status, said['text'], {p.name: p.read_bytes() for p in release.iterdir()} if release.exists() else None
+
+    def files(self, version):
+        return {name: content for (tag, name), content in self.site.files.items() if tag == 'v' + version}
+
+    def test_the_files_of_the_newest_release(self):
+        self.site.publish('23.1.2')
+        self.assertEqual(self.download(), (0, 'v23.1.2 is downloaded, and its signatures and hashes are good.', self.files('23.1.2')))
+        self.assertEqual(self.site.asked, [*common.PAIR, f'v23.1.2/{LINUX}'])  # the archive by its tag: another release may be the newest by then
+        self.site.asked.clear()
+        self.assertEqual(self.download()[:2], (0, 'v23.1.2 is here already, and its signatures and hashes are good.'))
+        self.assertEqual(self.site.asked, [*common.PAIR])
+        for damage in (lambda path: path.write_bytes(b'linuX'), Path.unlink):
+            damage(self.state / common.RELEASE / LINUX)
+            self.assertEqual(self.download(), (0, 'v23.1.2 is downloaded, and its signatures and hashes are good.', self.files('23.1.2')))
+        self.site.publish('23.1.3', archive=b'a newer one')
+        self.assertEqual(self.download()[2], self.files('23.1.3'))
+
+    def test_what_fails(self):
+        self.site.publish('23.1.2')
+        self.download()
+        older = self.files('23.1.2')
+        self.site.publish('23.1.3', keys=(OWNER,))
+        self.assertEqual(self.download(), (1, "the download failed: a second signer's signature is missing", older))
+        self.site.publish('23.1.3', change=lambda data: data['packages'][0].update(platform='win64'))
+        self.assertEqual(self.download(), (1, 'the download failed: v23.1.3 has no package for linux64', older))
+        self.site.latest = 'v23.1.4'
+        self.assertEqual(self.download(), (1, 'the download failed: release.json: not on the server', older))
+        for archive, reason in ((b'linuX', 'not the file of the release'), (b'linu', 'not the file of the release'), (b'linux+', 'more than the 5 bytes it may have'), (None, 'not on the server')):
+            self.site.publish('23.1.3')
+            self.site.files['v23.1.3', LINUX] = archive
+            status, said, files = self.download()
+            with self.subTest(archive=archive):
+                self.assertEqual((status, files), (1, None))  # nothing that is not checked, and nothing old any more
+                self.assertIn(reason, said)
+        (self.state / 'new').mkdir()  # of a download that was killed
+        (self.state / 'new' / LINUX).write_bytes(b'l')
+        self.site.publish('23.1.3')
+        self.assertEqual(self.download()[2], self.files('23.1.3'))
+
+    def node(self, options=(), network='main'):
+        """The service of a node with these options, whose home is a directory of the test."""
+        unit = types.SimpleNamespace(name='x.service', network=network, user=None, groups=(), home=str(self.root), programs=self.programs, options=list(options))
+        unit.run = lambda *args, **kwargs: updater_node.Unit.run(unit, *args, **kwargs)
+        unit.settings = lambda: updater_node.Settings(unit)
+        return unit
+
+    def test_the_settings_of_the_node(self):
+        """By the rules of the node itself: of the options the last one counts, of the lines in the files the first."""
+        base = self.root / '.defcon'
+        base.mkdir()
+        conf, saved = base / 'defcon.conf', base / 'settings.json'
+        self.assertEqual((self.node().settings().lines, self.node().settings().data, self.node().settings().network), ([], base, 'main'))
+        for options, text, value in (([], 'x=1\nx=2', '1'), (['-x=1', '--x=2'], 'x=3', '2'), (['-x'], '', ''), (['-nox'], 'x=1', False), (['-nox=0'], '', '1'), ([], 'x=1\nnox=1', False), ([], 'x=1\nnox=\nx=2\nx=3', '2'),
+                                     ([], 'x=1\n[main]\nx=2 # why', '2'), ([], 'x=1\nmain.x = 2', '2'), ([], '[test]\nx=1\n[ main]\nx=2', None), ([], 'test.x=1\n#x=1\n\nxx=1', None), ([], '[main]\nnox=1\n[test]\nx=1', False), (['-x=1'], '[main]\nx=2', '1'), ([], 'x=a=b', 'a=b'),
+                                     ([], '[test]\nx=1\n[]\ntestnet=1', '1'), (['-regtest', '-notestnet'], 'x=1\ntest.x=2\nregtest.x=3', '3'), (['-devnet=a'], 'x=1\n[devnet]\nx=2', '2'), (['-chain=test'], 'x=1\n[test]\nx=2', '2'),
+                                     ([], 'x=1\ntest.x=2\ntestnet=1\ntestnet=0', '1')):
+            conf.write_text(text + '\n', encoding='utf-8')
+            with self.subTest(options=options, text=text):
+                self.assertEqual(self.node(options).settings().get('x')[0], value)
+        conf.write_text('x=2\n[main]\nx=3\n', encoding='utf-8')
+        for said, options, value in (('{"x": 1}', [], '1'), ('{"x": true, "wallet": ["w"]}', [], '1'), ('{"x": false}', [], False), ('{"x": null, "nox": true}', [], None), ('{"nox": true}', [], '3'), ('{"x": ["5", 6]}', ['-x=4'], '4'), ('{"y": {"x": 1, "x": 2}, "x": 3}', [], '3'), ('', [], '3'), ('{"x": 1}', ['-x=4'], '4'), ('{"x": 1}', ['-nosettings'], '3')):  # what the node has saved itself
+            saved.write_text(said, encoding='utf-8')
+            with self.subTest(said=said, options=options):
+                self.assertEqual(self.node(options).settings().get('x')[0], value)
+        saved.unlink()
+        self.assertEqual([(updater_node.is_on(value), updater_node.number(value or '')) for value in (None, False, '', '1', '0', '-1', '+2x', 'yes', '007', '2147483648', '9' * 5000, '0' * 5000 + '1', '-007')],
+                         [(False, 0), (False, 0), (True, 0), (True, 1), (False, 0), (True, -1), (True, 2), (False, 0), (True, 7), (False, 0), (False, 0), (True, 1), (True, -7)])
+        conf.write_text('', encoding='utf-8')
+        self.assertEqual([updater_node.reserve(self.node([f'-dbcache={size}']).settings()) >> 20 for size in ('400', '-5', 'x', '100000')] + [updater_node.reserve(self.node().settings()) >> 20], [1824, 1032, 1032, 1024 + 2 * 16384, 1624])  # not less than 4, nor more than 16384, and 300 if it is not said
+        # files that are included, and those which the node needs
+        other, moved, late = self.root / 'other.conf', self.root / 'moved', self.root / 'late.conf'
+        moved.mkdir()
+        (moved / 'more.conf').write_text('x=moved\nincludeconf=even-more.conf\n', encoding='utf-8')
+        (base / 'more.conf').write_text('x=base\n', encoding='utf-8')
+        late.write_text(f'datadir={moved}\n', encoding='utf-8')
+        for path, options, text, value in ((conf, [], f'includeconf=more.conf\ndatadir={moved}\n', 'base'), (conf, ['-conf=defcon.conf'], f'includeconf=more.conf\ndatadir={moved}\n', 'base'),
+                                           (other, [f'-conf={other}'], f'includeconf=more.conf\ndatadir={moved}\n', 'moved'), (other, [f'-conf={other}'], f'includeconf={late}\nincludeconf=more.conf\n', 'moved'),
+                                           (other, [f'-conf={other}'], f'includeconf=more.conf\n[main]\ndatadir={moved}\n', 'base')):  # all of them are where the first one was looked for that has no full path
+            path.write_text(text, encoding='utf-8')
+            with self.subTest(options=options, text=text):
+                self.assertEqual((self.node(options).settings().get('x')[0], self.node(options).settings().data), (value, moved))
+                self.assertIsNone(self.node([*options, '-noincludeconf']).settings().get('x')[0])
+        late.write_text('testnet=1\n', encoding='utf-8')
+        conf.write_text(f'includeconf={late}\n[test]\nincludeconf=nowhere.conf\ndatadir={moved}\n', encoding='utf-8')
+        self.assertEqual((self.node().settings().network, self.node().settings().own), ('test', moved / 'testnet3'))  # which one it is comes too late for that file
+        (base / 'more.conf').unlink()
+        for text, options, reason in (('includeconf=more.conf', [], 'more.conf: No such file'), ('', ['-conf=none.conf'], 'none.conf: No such file'), ('datadir=here', [], 'no full path in "datadir=here" in .*defcon.conf'), ('', ['-datadir=here'], 'no full path in "-datadir=here" in x.service'),
+                                      ('#' * 65536, [], 'defcon.conf: /bin/cat: it prints more than 64 KiB'), ('reindex', [], 'would not start again, because it does not take the line "reindex..." in .*defcon.conf$'), ('-x=1', [], 'the line "-x..." in '), ('rpcpassword secret', [], 'the line "rpcpassword..." in '), ('main.rpcpassword=a#b', [], 'the line "main.rpcpassword..." in '),
+                                      ('testnet=1\nregtest=1', [], 'do not name one network, but regtest and test'), ('testnet=1', ['-chain=main'], 'but test and main'), ('chain=devnet', [], 'but devnet'), ('chain=other', [], 'but other'), ('devnet=a', ['-devnet=a'], 'name more than one devnet'),
+                                      ('[test]\nchain=main', ['-testnet'], 'but test and main')):
+            conf.write_text(text + '\n', encoding='utf-8')
+            with self.subTest(text=text[:30], options=options), self.assertRaisesRegex(common.UpdaterError, reason):
+                self.node(options).settings()
+        conf.write_text('', encoding='utf-8')
+        for text, reason in (('[1]', f'because of {saved}: '), ('{"x": 1, "x": 2}', f'because of {saved}: '), ('{"x": ["5"]}', f'because "x" in {saved} is a list'), ('{"x": []}', f'because "x" in {saved} is a list')):
+            saved.write_text(text, encoding='utf-8')
+            with self.subTest(text=text), self.assertRaisesRegex(common.UpdaterError, f'would not start again, {reason}'):
+                self.node().settings().get('x')
+        saved.unlink()
+        mine = self.root / 'mine.json'
+        for text, reason in (('{"x": true}', None), ('{', 'would not start again, because of .*/mine.json: ')):  # it can be another file
+            mine.write_text(text, encoding='utf-8')
+            with self.subTest(text=text), self.assertRaisesRegex(common.UpdaterError, reason) if reason else contextlib.nullcontext():
+                self.assertEqual(self.node([f'-settings={self.root}/none/../mine.json']).settings().get('x'), ('1', f'"x" in {mine}'))
+        late.write_text('nodevnet=1\ndevnet=b\n', encoding='utf-8')
+        conf.write_text(f'devnet=a\ndevnet=b\nincludeconf={late}\n', encoding='utf-8')
+        self.assertEqual(self.node().settings().own, base / 'devnet-b')  # what is there after a "no..." in the last file is one
+        self.assertEqual(self.node([f'-datadir={self.root}/none/../moved/']).settings().data, moved)
+        unit = self.node()
+        unit.home = 'srv/node'
+        with self.assertRaisesRegex(common.UpdaterError, 'no full path in the HOME of x.service, '):
+            unit.settings()
+
+    def test_values_that_can_be_there_more_than_once(self):
+        """Where the node reads a list. It is strange about a "no...", as the node is."""
+        base = self.root / '.defcon'
+        base.mkdir()
+        for options, saved, text, values in ((['-x=1', '-x=2'], '{"x": ["3", "4"]}', 'x=5\n[main]\nx=6', ['1', '2', '3', '4', '6', '5']), (['-x=1', '-nox', '-x=2'], '{"x": "3"}', 'x=5', ['2', '5']), (['-x=1', '-nox'], '{"x": "3"}', 'x=5', []),
+                                             ([], '{}', 'x=1\nnox=1\nx=2\n[main]\nnox=1', []), ([], '{}', 'x=1\n[main]\nx=0\nnox=1\nx=2', ['2', '1'])):
+            (base / 'settings.json').write_text(saved, encoding='utf-8')
+            (base / 'defcon.conf').write_text(text + '\n', encoding='utf-8')
+            with self.subTest(options=options, text=text):
+                self.assertEqual(self.node(options).settings().every('x'), values)
+
+    def test_how_the_node_is_asked(self):
+        """defcon-cli gets nothing from the files of the node but how to log in: from one it could take orders, and it writes one if there is none."""
+        base = self.root / '.defcon'
+        base.mkdir()
+        conf = base / 'defcon.conf'
+        always, here = [self.programs / 'defcon-cli', '-conf=/dev/null', '-rpcclienttimeout=20'], '-rpcconnect=127.0.0.1'
+        for options, text, command, places, password in (([], '', [f'-rpccookiefile={base}/.cookie'], [here], None), (['-rpcport=9'], 'rpcport=8\nrpccookiefile=/run/c\ngenerate=1\nrpcconnect=10.0.0.1\nrpcbind=10.0.0.1', ['-rpccookiefile=/run/c'], [here, '-rpcport=9'], None),
+                                                         ([], 'rpcuser=me\nrpcpassword=a "b" $c\nrpcport=7', [f'-rpccookiefile={base}/.cookie', '-rpcuser=me', '-stdinrpcpass'], [here, '-rpcport=7'], 'a "b" $c'), (['-testnet'], 'rpcport=7\n[test]\nrpccookiefile=c', ['-testnet', f'-rpccookiefile={base}/testnet3/c'], [here], None),
+                                                         ([], 'regtest=1\nregtest.rpcport=7', ['-regtest', f'-rpccookiefile={base}/regtest/.cookie'], [here, '-rpcport=7'], None), ([], 'devnet=a\n[devnet]\nrpcport=7', ['-devnet=a', f'-rpccookiefile={base}/devnet-a/.cookie'], [here, '-rpcport=7'], None),
+                                                         (['-devnet'], '', ['-devnet=', f'-rpccookiefile={base}/devnet/.cookie'], [here], None)):
+            conf.write_text(text + '\n', encoding='utf-8')
+            with self.subTest(options=options, text=text):
+                node = updater_node.Node(self.node(options))
+                self.assertEqual((node.command, node.places, node.password), ([*always, *command], [places], password))
+        for binds, port, places in ((['10.0.0.1'], '7', [['-rpcconnect=10.0.0.1', '-rpcport=7']]), (['10.0.0.1:9', '10.0.0.2'], '7', [['-rpcconnect=10.0.0.1', '-rpcport=9'], ['-rpcconnect=10.0.0.2', '-rpcport=7']]),
+                                    (['10.0.0.1', '127.0.0.2:9'], '', [['-rpcconnect=127.0.0.2', '-rpcport=9'], ['-rpcconnect=10.0.0.1']]), (['0.0.0.0:9'], '', [[here, '-rpcport=9']]), (['::'], '7', [['-rpcconnect=[::1]', '-rpcport=7']]),
+                                    (['[fd00::1]:9'], '', [['-rpcconnect=[fd00::1]', '-rpcport=9']]), (['fd00::1'], '', [['-rpcconnect=[fd00::1]']]), (['localhost'], '', [['-rpcconnect=localhost']])):  # where it listens
+            conf.write_text('rpcallowip=10.0.0.0/8\n' + (f'rpcport={port}\n' if port else '') + ''.join(f'rpcbind={bind}\n' for bind in binds), encoding='utf-8')
+            with self.subTest(binds=binds, port=port):
+                self.assertEqual(updater_node.Node(self.node()).places, places)
+        conf.write_text('rpcallowip=127.0.0.1\nrpcbind=[::1]\nrpcbind=127.0.0.1\n', encoding='utf-8')  # and the node goes on if it cannot listen at one of them
+        self.script(self.programs / 'defcon-cli', 'case "$*" in *::1*) echo "error: Could not connect to the server ::1:9998"; exit 1;; esac\necho "{}"\n')
+        node = updater_node.Node(self.node())
+        self.assertEqual((node.ask('mnsync', 'status'), node.places[0]), ({}, [here]))
+        self.script(self.programs / 'defcon-cli', 'case "$*" in *::1*) echo "{}"; exit 0;; esac\necho "error: Could not connect to the server"; exit 1\n')
+        with self.assertRaises(updater_node.Silent):  # it has answered, and the one at the next address may be another node
+            node.ask('masternode', 'status')
+        conf.write_text('rpcbind=127.0.0.2\n', encoding='utf-8')
+        (base / 'settings.json').write_text('{"rpcallowip": ["127.0.0.1"]}', encoding='utf-8')
+        self.assertEqual(updater_node.Node(self.node()).places, [['-rpcconnect=127.0.0.2']])
+        (base / 'settings.json').unlink()
+        self.script(self.programs / 'defcon-cli', 'echo "error: Could not locate RPC credentials. ... Configuration file: (/dev/null)"; exit 1\n')
+        with self.assertRaisesRegex(updater_node.Silent, f'^it wants a login, but its settings have no rpcpassword, and {base}/.cookie cannot be read$'):
+            updater_node.Node(self.node()).ask('mnsync', 'status')
+        self.script(self.programs / 'defcon-cli', 'read -r x; printf \'{"line": "%s", "question": "%s"}\' "$x" "$7 $8"\n')
+        conf.write_text('rpcuser=me\nrpcpassword=it is $ecret\n', encoding='utf-8')
+        self.assertEqual(updater_node.Node(self.node()).ask('mnsync', 'status'), {'line': 'it is $ecret', 'question': 'mnsync status'})  # nobody else can see it there
+        conf.write_bytes(b'rpcuser=me\nrpcpassword=p\xe4ss\n')
+        self.script(self.programs / 'defcon-cli', 'test "$(od -An -tx1 | tr -d " \\n")" = 70e473730a && echo "{}"\n')
+        self.assertEqual(updater_node.Node(self.node()).ask('mnsync', 'status'), {})
+        (base / 'settings.json').write_text('{"rpcpassword": "\\nx"}', encoding='utf-8')  # the first line of it is all that defcon-cli takes
+        with self.assertRaisesRegex(common.UpdaterError, 'the rpcpassword of the node has a line break in it'):
+            updater_node.Node(self.node())
+        self.script(self.programs / 'defcon-cli', 'mkdir -p "$HOME/.defcon" 2> /dev/null && echo "{}"; exit 1\n')
+        self.assertEqual(self.node().run([self.programs / 'defcon-cli']), (1, ''))  # whatever it falls back to, it can make nothing there
+        self.assertEqual(self.node().run(['/bin/sh', '-c', 'echo "$HOME"']), (0, '/dev/null\n'))
+
+    def test_what_a_node_says_in_parts(self):
+        """A part of the answers counts, also if none comes after it."""
+        answers = []
+        settings = mock.Mock(places=1)
+        with mock.patch.object(updater_node, 'Node', side_effect=lambda *_: mock.Mock(state=mock.Mock(side_effect=[answers.pop(0)]))), mock.patch.object(updater_node.time, 'sleep'):
+            for answers, says in (([(9, None, 'READY'), updater_node.Silent('no'), updater_node.Silent('no')], (9, None, 'READY')), ([(9, None, None), (10, True, None)], (10, True, None)), ([updater_node.Silent('a'), updater_node.Silent('b'), updater_node.Silent('c')], 'c')):
+                with self.subTest(says=says):
+                    self.assertEqual(updater_node.ask_state(None, settings), says)
+        (self.root / '.defcon').mkdir()
+        self.script(self.programs / 'defcon-cli', 'case "$*" in *getblockchaininfo) echo \'{"chain": "main", "blocks": 9}\';; *) echo "{}";; esac\n')
+        self.assertEqual(updater_node.Node(self.node()).state(), (9, None, 'None'))
+
+    def test_the_room(self):
+        """What is wanted on one disk counts together, and a directory that is not there does not count."""
+        here, there = self.root / 'here', self.root / 'there'
+        here.mkdir()
+        there.mkdir()
+        free, disks, real = {here: 30 << 20, there: 10 << 20}, {}, os.stat
+        with mock.patch.object(shutil, 'disk_usage', side_effect=lambda path: mock.Mock(free=free[path])), \
+             mock.patch.object(os, 'stat', side_effect=lambda path, **kwargs: mock.Mock(st_dev=disks[path]) if path in disks else real(path, **kwargs)):
+            updater_node.check_rooms([(here, 10 << 20), (self.root / 'nowhere', 1 << 60), (here, 20 << 20)])
+            with self.assertRaisesRegex(common.UpdaterError, f'too little room on the disk of {here}: 30 MiB are free, and 31 MiB have to be'):
+                updater_node.check_rooms([(here, 10 << 20), (there, (20 << 20) + 1)])  # one disk
+            disks.update({here: 1, there: 2})
+            with self.assertRaisesRegex(common.UpdaterError, f'too little room on the disk of {there}: 10 MiB are free, and 11 MiB have to be'):
+                updater_node.check_rooms([(here, 30 << 20), (there, (10 << 20) + 1)])
+
+    def test_what_root_does_for_it(self):
+        work = self.root_state / updater_node.WORK
+        commands, ends = [], (0, '')
+
+        def run(command, user=None, timeout=60):
+            commands.append((command[0], user, timeout))
+            if command[0] == '/bin/rm':
+                return common.run(command, None, timeout)
+            if ends[1] is not None:
+                (self.state / common.RESULT).write_text(json.dumps({'text': ends[1]}), encoding='utf-8')
+            return ends[0], 'Job failed.\nSee more.\n' if ends[0] else ''
+
+        for ends, reason in (((0, 'fine'), None), ((1, 'the download failed: no\x1b route'), 'the download failed: no route. See "journalctl -u defcon-updater-download.service"'),
+                             ((1, None), 'Job failed. See more.. See "journalctl')):
+            shutil.rmtree(work, ignore_errors=True)
+            work.mkdir()
+            with self.subTest(ends=ends), mock.patch.object(updater_node, 'run', run):
+                if reason is None:
+                    updater_node.get_release(self.state, self.root_state, lambda text: None)
+                else:
+                    with self.assertRaises(common.UpdaterError) as caught:
+                        updater_node.get_release(self.state, self.root_state, lambda text: None)
+                    self.assertIn(reason, str(caught.exception))
+        self.assertEqual(commands[:2], [('/bin/rm', updater_node.USER, 60), ('/usr/bin/systemctl', None, 3700)])  # nothing of an earlier time is taken for the answer
+
+
 class Common(Updater):
     def test_config(self):
         config = common.Config(self.write_config())
@@ -285,8 +531,14 @@ class Common(Updater):
         around = self.root / 'around'
         around.symlink_to(self.programs)
         (self.root_state / 'ask-archive1').symlink_to(self.programs)  # of the operator, or of a run that was cut off: nothing of it goes
+        (self.root_state / 'ask-archive2').mkdir()
+        (self.root_state / 'ask-archive2' / 'notes').write_text('of the operator', encoding='utf-8')
+        os.utime(self.root_state / 'ask-archive2', (0, 0))
         os.utime(self.programs, (0, 0))
-        real, asked = common.run, []
+        real, asked, theirs = common.run, [], ['ask-archive1', 'ask-archive2', 'notes']
+
+        def left():
+            return sorted(path.name for path in self.root_state.glob('**/*'))
 
         def run(command, user=None, timeout=60):
             path = Path(command[0])
@@ -304,7 +556,7 @@ class Common(Updater):
                 with mock.patch.object(os, 'geteuid', return_value=1000):
                     common.installed_version(self.programs)
             self.assertEqual(version(around), '23.1.1')
-            self.assertEqual([p.name for p in self.root_state.iterdir()], ['ask-archive1'])
+            self.assertEqual(left(), theirs)
             self.assertTrue(program.exists())
             for mode, seen in ((0o755, (2, 0o750, 0o755)), (0o700, (1, 0o750, 0o750))):  # a second name, or a copy, and never as root
                 program.chmod(mode)
@@ -337,7 +589,7 @@ class Common(Updater):
             with self.assertRaisesRegex(common.UpdaterError, 'defcond: not a regular file'):
                 version()
         self.assertEqual(asked, [])
-        self.assertEqual([p.name for p in self.root_state.iterdir()], ['ask-archive1'])
+        self.assertEqual(left(), theirs)
 
     def test_where_the_programs_are(self):
         config = common.Config(self.write_config(programs=None))
@@ -347,6 +599,7 @@ class Common(Updater):
         self.assertEqual(ran.call_args, mock.call(['/usr/bin/systemctl', 'show', '--property=LoadState', '--property=ExecStart', '--', 'defcond.service'], timeout=9))
         self.assertEqual(common.node_programs(common.Config(self.write_config())), self.programs)
         for status, said, reason in ((0, 'LoadState=not-found\nExecStart=\n', 'there is no service defcond.service here'),
+                                     (0, 'LoadState=masked\nExecStart=\n', r'systemd cannot use the file of defcond.service \(masked\): see "systemctl status defcond.service"'),
                                      (1, 'Failed to connect to bus\n', 'systemctl show defcond.service: Failed to connect to bus'),
                                      (0, 'LoadState=loaded\nExecStart=\n', 'does not start defcond itself, with its full path, but nothing'),
                                      (0, 'LoadState=loaded\n' + start.format('/opt/start.sh'), 'but /opt/start.sh'),
@@ -439,6 +692,7 @@ class Status(Updater):
         self.config = self.write_config()
         self.script(self.programs / 'defcond', 'echo "DeFCoN version v23.1.1"\n')
         self.book = defcon_updater.Summary('main', self.root_state)
+        self.state = self.root / 'state'
 
     def once(self, now):
         """One run of the service: the question to the server, then what root does."""
@@ -500,6 +754,9 @@ class Status(Updater):
         self.site.publish('23.1.4', withdrawn=['23.1.2'])  # what the newest release says holds, and nothing else
         self.once(3000)
         self.assertEqual((self.known()['mandatory'], self.known()['withdrawn']), ([], ['23.1.2']))
+        self.config = self.write_config(programs=None)  # then the service starts defcond itself, and the updater can install
+        with mock.patch.object(defcon_updater, 'node_programs', return_value=self.programs):
+            self.assertEqual(self.login()[0], 'DeFCoN 23.1.4 is available, but NOT installed. This server has 23.1.1.')
 
     def test_whatever_fails(self):
         """The file is replaced as a whole. Whichever operation fails, and whatever comes after that, what is known does not go back,
@@ -709,7 +966,7 @@ class Status(Updater):
     def command(self, *args, euid=1000):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(os, 'geteuid', return_value=euid):
-            status = defcon_updater.main(args, self.config, self.handover, self.root_state, self.memory, self.signers)
+            status = defcon_updater.main(args, self.config, self.handover, self.root_state, self.memory, self.signers, self.state)
         return status, out.getvalue(), err.getvalue()
 
     def serve(self, version, **fields):
@@ -732,8 +989,36 @@ class Status(Updater):
         self.assertEqual(self.command('fetch', '--from', str(self.root / 'empty')), (0, 'The newest release has no release.json.\n', ''))  # or for none
         self.assertEqual(self.command('fetch', *self.serve('23.1.3', keys=(OWNER,)))[0], 1)
         self.assertEqual(told.read_text(encoding='utf-8'), '23.1.2\n')
+        self.config = self.write_config(hook=self.script(self.root / 'hook', 'cd "$HOME" && pwd; exit 3\n'))
+        self.assertIn('The hook ended with 3: /\n', self.command('fetch', *self.serve('23.1.5'))[1])  # its home directory is one that is there
         self.config = self.write_config(hook=self.root / 'no hook')
         self.assertIn('The hook failed: ', self.command('fetch', *self.serve('23.1.4'))[1])
+
+    def test_the_plan(self):
+        """The newest release is looked for first."""
+        self.site.publish('23.1.2')
+        self.once(int(time.time()))
+        with mock.patch.object(updater_node, 'only_plan', return_value=7) as called, mock.patch.object(defcon_updater, 'run', return_value=(0, '')) as ran:
+            self.assertEqual(self.command('plan'), (1, '', 'defcon-updater: "defcon-updater plan" needs root: use sudo\n'))
+            self.assertEqual(self.command('plan', euid=0), (7, '', ''))
+            called.assert_called_once()
+            self.assertEqual((called.call_args[0][0].network, called.call_args[0][1:]), ('main', (self.state, self.root_state, self.signers, self.known())))
+            ran.assert_called_once_with(['/usr/bin/systemctl', 'start', 'defcon-updater-fetch.service'], timeout=700)
+            for what, said in ((common.UpdaterError('there is nothing to install'), 'there is nothing to install'), (KeyboardInterrupt, 'interrupted')):
+                called.side_effect = what
+                self.assertEqual(self.command('plan', euid=0), (1, '', f'defcon-updater: {said}\n'))
+            called.reset_mock(side_effect=True)
+            ran.return_value = 1, 'Job failed.\n'
+            self.assertEqual(self.command('plan', euid=0), (1, '', 'defcon-updater: the check for a new release failed: Job failed.\n'))
+            for result in (ran.return_value, (0, '')):
+                self.record(result='signal')
+                ran.return_value = result
+                self.assertIn('the check for a new release failed: the check did not end well (signal)', self.command('plan', euid=0)[2])
+            called.assert_not_called()
+        self.state.mkdir()
+        status, out, _ = self.command('download', *self.serve('23.1.3', change=lambda data: data['packages'][0].update(platform='win64')))
+        self.assertEqual((status, out), (1, 'the download failed: v23.1.3 has no package for linux64\n'))
+        self.assertIn('root does not ask the server itself', self.command('download', euid=0)[2])
 
     def test_commands(self):
         self.assertEqual(self.command('fetch', *self.serve('23.1.2'))[0], 0)
@@ -791,7 +1076,8 @@ class Installed(Updater):
         names = [Path(name) for words in copied for name in words[4:-1]]
         for name in names:
             shutil.copyfile(HERE.parent.parent / name, library / name.name)
-        self.assertEqual({name.name for name in names if name.parent.name == 'updater'}, {p.name for p in HERE.glob('*.py')} - {'test_updater.py'})
+        self.assertEqual({name.name for name in names if name.parent.name == 'updater'}, {p.name for p in HERE.glob('*.py')} - {'test_updater.py', 'test_systemd.py'})
+        self.assertEqual({name.name for name in names if name.parent.name == 'release-manifest'}, {'release_manifest.py', 'signed_message.py', 'ripemd160.py', 'signers.json'})
         self.assertTrue(text.startswith('#!/usr/bin/python3 -IB\n'))
         self.assertEqual(text.count("'/usr/local/lib/defcon-updater'"), 1)
         common_text = (library / 'updater_common.py').read_text(encoding='utf-8')

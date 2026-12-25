@@ -1,0 +1,37 @@
+[Unit]
+Description=Download the newest signed DeFCoN release for defcon-updater
+Documentation=https://github.com/defcon-project/defcon/blob/v22.1.x/contrib/updater/README.md
+After=network-online.target
+Wants=network-online.target
+# Somebody who tries it a few times in a row gets an answer each time.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=defcon-updater
+ExecStart=/usr/local/bin/defcon-updater download
+TimeoutStartSec=3600
+StateDirectory=defcon-updater
+StateDirectoryMode=0755
+UMask=0022
+
+# The node on this server comes first.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
