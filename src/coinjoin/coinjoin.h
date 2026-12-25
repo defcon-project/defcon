@@ -44,6 +44,8 @@ static constexpr int COINJOIN_AUTO_TIMEOUT_MIN = 5;
 static constexpr int COINJOIN_AUTO_TIMEOUT_MAX = 15;
 static constexpr int COINJOIN_QUEUE_TIMEOUT = 30;
 static constexpr int COINJOIN_SIGNING_TIMEOUT = 15;
+//! How long, at least, the inputs of a mix that succeeded stay locked when the wallet does not see the transaction that spends them
+static constexpr int COINJOIN_SPENT_INPUTS_TIMEOUT = 60 * 60;
 
 static constexpr size_t COINJOIN_ENTRY_MAX_SIZE = 9;
 
