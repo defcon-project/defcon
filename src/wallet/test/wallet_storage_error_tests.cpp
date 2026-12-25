@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/amount.h>
@@ -23,6 +24,8 @@
 #include <script/standard.h>
 #include <span.h>
 #include <streams.h>
+#include <support/allocators/secure.h>
+#include <support/lockedpool.h>
 #include <sync.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
@@ -32,7 +35,9 @@
 #include <validation.h>
 #include <validationinterface.h>
 #include <version.h>
+#include <wallet/crypter.h>
 #include <wallet/db.h>
+#include <wallet/hdchain.h>
 #include <wallet/scriptpubkeyman.h>
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
@@ -41,6 +46,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -57,15 +63,17 @@ class TxWriteFault
     std::optional<std::string> m_refused_type GUARDED_BY(m_mutex); //!< and every record of this type
     bool m_takes_refused GUARDED_BY(m_mutex){false};               //!< whether it writes them all the same, and only says that it has not
     bool m_unreadable GUARDED_BY(m_mutex){false};                  //!< whether it does not read them either
+    std::optional<std::string> m_unerasable GUARDED_BY(m_mutex);   //!< the type of the records that it does not erase
     int m_refusals GUARDED_BY(m_mutex){0};
 
-    bool OfRefusedType(const CDataStream& key) const EXCLUSIVE_LOCKS_REQUIRED(m_mutex)
+    static bool OfType(const CDataStream& key, const std::optional<std::string>& wanted)
     {
-        if (!m_refused_type) return false;
+        if (!wanted) return false;
         std::string type;
         CDataStream{key} >> type; // every key begins with it
-        return type == *m_refused_type;
+        return type == *wanted;
     }
+    bool OfRefusedType(const CDataStream& key) const EXCLUSIVE_LOCKS_REQUIRED(m_mutex) { return OfType(key, m_refused_type); }
 
 public:
     void Refuse(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
@@ -88,6 +96,14 @@ public:
     bool Unreadable(const CDataStream& key) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex) { return WITH_LOCK(m_mutex, return m_unreadable && OfRefusedType(key)); }
     bool TakesRefused() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex) { return WITH_LOCK(m_mutex, return m_takes_refused); }
     int Refusals() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex) { return WITH_LOCK(m_mutex, return m_refusals); }
+    void RefuseErase(const std::optional<std::string>& type) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex) { WITH_LOCK(m_mutex, m_unerasable = type); }
+    bool RefusesErase(const CDataStream& key) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
+        LOCK(m_mutex);
+        if (!OfType(key, m_unerasable)) return false;
+        ++m_refusals;
+        return true;
+    }
     //! Whether `key` is the record of a refused transaction, as WalletBatch::WriteTx names it, or of the refused type;
     //! counts the refusal.
     bool Refuses(const CDataStream& key) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
@@ -123,7 +139,7 @@ struct RawRecord {
     }
 };
 
-// The real database's batch, except that it refuses to write the records TxWriteFault names.
+// The real database's batch, except that it refuses to write or to erase the records TxWriteFault names.
 class FaultyBatch : public DatabaseBatch
 {
     const std::unique_ptr<DatabaseBatch> m_real;
@@ -144,7 +160,7 @@ class FaultyBatch : public DatabaseBatch
         if (refused && !m_fault->TakesRefused()) return false;
         return m_real->Write(RawRecord{key}, RawRecord{value}, overwrite) && !refused;
     }
-    bool EraseKey(CDataStream&& key) override { return m_real->Erase(RawRecord{key}); }
+    bool EraseKey(CDataStream&& key) override { return !m_fault->RefusesErase(key) && m_real->Erase(RawRecord{key}); }
     bool HasKey(CDataStream&& key) override { return m_real->Exists(RawRecord{key}); }
 
 public:
@@ -865,6 +881,185 @@ BOOST_AUTO_TEST_CASE(a_passphrase_that_may_not_be_saved_is_reported)
     check_opens(new_passphrase, old_passphrase, "changed");
     wallet.Reload();
     check_opens(new_passphrase, old_passphrase, "changed, after a start");
+}
+
+// How many records of each type that holds a key the wallet's database has: what a start would load.
+std::map<std::string, int> CountKeyRecords(CWallet& wallet)
+{
+    const std::set<std::string> types{DBKeys::KEY, DBKeys::HDCHAIN, DBKeys::BLSKEY, DBKeys::WALLETDESCRIPTORKEY, DBKeys::MASTER_KEY, DBKeys::CRYPTED_KEY,
+                                      DBKeys::CRYPTED_HDCHAIN, DBKeys::CRYPTED_BLSKEY, DBKeys::WALLETDESCRIPTORCKEY};
+    std::map<std::string, int> count;
+    const auto batch{wallet.GetDatabase().MakeBatch()};
+    BOOST_REQUIRE(batch->StartCursor());
+    while (true) {
+        CDataStream key(SER_DISK, CLIENT_VERSION), value(SER_DISK, CLIENT_VERSION);
+        bool complete{false};
+        const bool read{batch->ReadAtCursor(key, value, complete)};
+        if (complete) break;
+        BOOST_REQUIRE(read);
+        std::string type;
+        key >> type;
+        if (types.count(type)) ++count[type];
+    }
+    batch->CloseCursor();
+    return count;
+}
+
+// What EncryptWallet does before it ends the program: the records are not encrypted completely, and the transaction is aborted.
+void CheckNotEncrypted(CWallet& wallet, TxWriteFault& fault, const std::string& when)
+{
+    const int refusals{fault.Refusals()};
+    LOCK(wallet.cs_wallet);
+    WalletBatch batch(wallet.GetDatabase());
+    BOOST_REQUIRE(batch.TxnBegin());
+    BOOST_CHECK_MESSAGE(!wallet.EncryptRecords(CKeyingMaterial(WALLET_CRYPTO_KEY_SIZE, 'k'), CMasterKey{}, batch), when << ": taken for encrypted");
+    BOOST_CHECK_MESSAGE(fault.Refusals() > refusals, when << ": nothing was refused");
+    BOOST_CHECK(batch.TxnAbort());
+}
+
+// EncryptWallet did not look at the writes of the master key and of a descriptor's key, nor at what it erased. Without the
+// first no passphrase opens the wallet after a start. A plaintext record that stays leaves the key in the file, and a legacy
+// wallet with such a key or HD chain does not load any more. When the HD chain was refused, the wallet went on with a master
+// key that only its memory had. Whatever key record the database refuses to write or to erase, the wallet is not encrypted, and
+// a start finds it as it was.
+BOOST_AUTO_TEST_CASE(a_wallet_that_cannot_be_encrypted_completely_is_as_it_was_after_a_start)
+{
+    LoadedWallet wallet{m_node, std::make_shared<TxWriteFault>()};
+    AddKey(*wallet, coinbaseKey);
+    CBLSSecretKey bls_key;
+    bls_key.MakeNewKey();
+    BOOST_REQUIRE(wallet->WriteToBLSWallet(bls_key.ToString()));
+    const std::map<unsigned int, std::string> bls_addresses{wallet->GetBLSAddresses()};
+    BOOST_REQUIRE_EQUAL(bls_addresses.size(), 1U);
+    const std::map<std::string, int> before{CountKeyRecords(*wallet)};
+    for (const std::string& plaintext : {DBKeys::KEY, DBKeys::HDCHAIN, DBKeys::BLSKEY}) BOOST_REQUIRE_EQUAL(before.count(plaintext), 1U);
+
+    const std::vector<std::pair<std::string, bool>> faults{ // the type of the record, and whether it is the erase that fails
+        {DBKeys::MASTER_KEY, false}, {DBKeys::CRYPTED_KEY, false}, {DBKeys::KEY, true}, {DBKeys::CRYPTED_HDCHAIN, false},
+        {DBKeys::HDCHAIN, true}, {DBKeys::CRYPTED_BLSKEY, false}, {DBKeys::BLSKEY, true}};
+    for (const auto& [type, erase] : faults) {
+        const std::string when{type + (erase ? " not erased" : " not written")};
+        if (erase) {
+            wallet.fault->RefuseErase(type);
+        } else {
+            wallet.fault->RefuseType(type);
+        }
+        CheckNotEncrypted(*wallet, *wallet.fault, when);
+        wallet.fault->RefuseErase(std::nullopt);
+        wallet.fault->RefuseType(std::nullopt);
+
+        wallet.Reload();
+        BOOST_CHECK_MESSAGE(CountKeyRecords(*wallet) == before, when << ": the file has other key records");
+        BOOST_CHECK_MESSAGE(!wallet->IsCrypted(), when << ": the wallet takes itself for encrypted");
+        BOOST_CHECK_MESSAGE(GivesKey(*wallet, coinbaseKey), when << ": the key is not there");
+        BOOST_CHECK_MESSAGE(wallet->GetBLSAddresses() == bls_addresses, when << ": the BLS key is not there");
+    }
+
+    // With a database that writes and erases, only encrypted records are left, and the passphrase opens them after a start
+    const SecureString passphrase{"storage-error-test"};
+    BOOST_REQUIRE(wallet->EncryptWallet(passphrase));
+    const std::map<std::string, int> after{CountKeyRecords(*wallet)};
+    for (const std::string& plaintext : {DBKeys::KEY, DBKeys::HDCHAIN, DBKeys::BLSKEY}) BOOST_CHECK_MESSAGE(!after.count(plaintext), plaintext << " is left");
+    for (const std::string& encrypted : {DBKeys::MASTER_KEY, DBKeys::CRYPTED_KEY, DBKeys::CRYPTED_HDCHAIN, DBKeys::CRYPTED_BLSKEY}) {
+        BOOST_CHECK_MESSAGE(after.count(encrypted), encrypted << " is not there");
+    }
+    wallet.Reload();
+    BOOST_CHECK(wallet->IsCrypted());
+    BOOST_CHECK(!GivesKey(*wallet, coinbaseKey));
+    BOOST_REQUIRE(wallet->Unlock(passphrase));
+    BOOST_CHECK(GivesKey(*wallet, coinbaseKey));
+    BOOST_CHECK(wallet->GetBLSAddresses() == bls_addresses);
+}
+
+// The same for the keys of a descriptor wallet
+BOOST_AUTO_TEST_CASE(a_descriptor_key_that_is_not_encrypted_on_disk_is_reported)
+{
+    struct ForcedKeyPool {
+        ForcedKeyPool() { gArgs.ForceSetArg("-keypool", "2"); }
+        ~ForcedKeyPool() { gArgs.ForceRemoveArg("keypool"); }
+    } forced_key_pool;
+    for (const bool erase : {false, true}) {
+        const auto fault = std::make_shared<TxWriteFault>();
+        CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "", std::make_unique<FaultyDatabase>(CreateMockWalletDatabase(), fault));
+        wallet.LoadWallet();
+        wallet.SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+        WITH_LOCK(wallet.cs_wallet, wallet.SetupDescriptorScriptPubKeyMans());
+        const std::map<std::string, int> before{CountKeyRecords(wallet)};
+        BOOST_REQUIRE_EQUAL(before.count(DBKeys::WALLETDESCRIPTORKEY), 1U);
+
+        if (erase) {
+            fault->RefuseErase(DBKeys::WALLETDESCRIPTORKEY);
+        } else {
+            fault->RefuseType(DBKeys::WALLETDESCRIPTORCKEY);
+        }
+        CheckNotEncrypted(wallet, *fault, erase ? "not erased" : "not written");
+        BOOST_CHECK(CountKeyRecords(wallet) == before);
+    }
+
+#ifdef USE_SQLITE
+    // With a database that writes and erases, in a file of its own: every key is encrypted, and a start opens each with the passphrase
+    const SecureString passphrase{"storage-error-test"};
+    DatabaseOptions options;
+    options.require_format = DatabaseFormat::SQLITE;
+    DatabaseStatus status;
+    bilingual_str error;
+    const auto load = [&] {
+        auto database{MakeWalletDatabase("descriptors", options, status, error)};
+        BOOST_REQUIRE_MESSAGE(database, error.original);
+        auto wallet{std::make_unique<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "descriptors", std::move(database))};
+        BOOST_REQUIRE(wallet->LoadWallet() == DBErrors::LOAD_OK);
+        return wallet;
+    };
+    auto wallet{load()};
+    wallet->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    WITH_LOCK(wallet->cs_wallet, wallet->SetupDescriptorScriptPubKeyMans());
+    std::set<uint256> ids;
+    for (const ScriptPubKeyMan* spk_man : wallet->GetAllScriptPubKeyMans()) ids.insert(spk_man->GetID());
+    BOOST_REQUIRE(wallet->EncryptWallet(passphrase));
+    BOOST_CHECK(!CountKeyRecords(*wallet).count(DBKeys::WALLETDESCRIPTORKEY));
+    wallet.reset();
+    wallet = load();
+    BOOST_CHECK(wallet->IsCrypted());
+    BOOST_CHECK(wallet->Unlock(passphrase)); // looks at the keys of each manager
+    for (const uint256& id : ids) {
+        const ScriptPubKeyMan* spk_man{wallet->GetScriptPubKeyMan(id)};
+        BOOST_CHECK(spk_man && spk_man->HavePrivateKeys());
+    }
+#endif
+}
+
+// A HD seed of 256 KiB fits in the secure memory, but not with the padding of its encryption. The wallet is refused before
+// anything is changed: before the change the exception came when its other keys were encrypted in memory. So is a damaged chain.
+BOOST_AUTO_TEST_CASE(a_hd_chain_that_cannot_be_encrypted_leaves_the_wallet_as_it_is)
+{
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+    wallet.LoadWallet();
+    wallet.SetupLegacyScriptPubKeyMan();
+    AddKey(wallet, coinbaseKey);
+    const CKeyingMaterial master_key(WALLET_CRYPTO_KEY_SIZE, 'k');
+    for (const size_t size : {LockedPool::ARENA_SIZE - 1, size_t{LockedPool::ARENA_SIZE}}) {
+        CHDChain chain;
+        BOOST_REQUIRE(chain.SetSeed(SecureVector(size, 0x5a), /*fUpdateID=*/true));
+        BOOST_REQUIRE(WITH_LOCK(wallet.cs_wallet, return wallet.GetLegacyScriptPubKeyMan()->AddHDChainSingle(chain)));
+        BOOST_CHECK_EQUAL(wallet.GetLegacyScriptPubKeyMan()->CanEncryptHDChain(master_key), size < LockedPool::ARENA_SIZE);
+    }
+    BOOST_CHECK(!wallet.EncryptWallet("storage-error-test"));
+    BOOST_CHECK(!wallet.IsCrypted());
+    BOOST_CHECK(GivesKey(wallet, coinbaseKey));
+
+    // Damaged chains: a seed without its id, and a mnemonic's passphrase without the mnemonic. Nothing would encrypt these
+    CHDChain no_id, no_mnemonic;
+    BOOST_REQUIRE(!no_id.SetSeed(SecureVector(32, 0x5a), /*fUpdateID=*/false) && no_id.IsNull());
+    BOOST_REQUIRE(no_mnemonic.SetSeed(SecureVector(32, 0x5a), /*fUpdateID=*/true));
+    BOOST_REQUIRE(no_mnemonic.SetMnemonic(SecureVector{}, SecureVector(8, 'p'), /*fUpdateID=*/false) && no_mnemonic.HasPassphraseOnly());
+    for (const CHDChain& damaged : {no_id, no_mnemonic}) {
+        BOOST_REQUIRE(WalletBatch(wallet.GetDatabase()).WriteHDChain(damaged));
+        BOOST_REQUIRE(wallet.GetLegacyScriptPubKeyMan()->LoadHDChain(damaged));
+        const std::map<std::string, int> before{CountKeyRecords(wallet)};
+        BOOST_CHECK(!wallet.EncryptWallet("storage-error-test"));
+        BOOST_CHECK(!wallet.IsCrypted());
+        BOOST_CHECK(CountKeyRecords(wallet) == before);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

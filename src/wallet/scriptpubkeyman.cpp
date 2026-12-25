@@ -274,7 +274,7 @@ bool LegacyScriptPubKeyMan::Encrypt(const CKeyingMaterial& master_key, WalletBat
             encrypted_batch = nullptr;
             return false;
         }
-        if (!AddCryptedKey(vchPubKey, vchCryptedSecret)) {
+        if (!AddCryptedKey(vchPubKey, vchCryptedSecret) || !batch->EraseKey(vchPubKey)) {
             encrypted_batch = nullptr;
             return false;
         }
@@ -296,6 +296,10 @@ bool LegacyScriptPubKeyMan::Encrypt(const CKeyingMaterial& master_key, WalletBat
 
         res = AddHDChain(*encrypted_batch, hdChainCrypted);
         assert(res);
+        if (!batch->EraseHDChain()) {
+            encrypted_batch = nullptr;
+            return false;
+        }
     }
 
     encrypted_batch = nullptr;
@@ -505,13 +509,9 @@ bool LegacyScriptPubKeyMan::GetDecryptedHDChain(CHDChain& hdChainRet)
     return true;
 }
 
-bool LegacyScriptPubKeyMan::EncryptHDChain(const CKeyingMaterial& vMasterKeyIn, CHDChain& chain)
+//! Encrypts the seed of a HD chain, and its mnemonic and their passphrase if it has them.
+static bool EncryptChain(const CKeyingMaterial& vMasterKeyIn, CHDChain& chain)
 {
-    LOCK(cs_KeyStore);
-    // should call EncryptKeys first
-    if (!m_storage.HasEncryptionKeys())
-        return false;
-
     if (chain.IsCrypted())
         return true;
 
@@ -551,6 +551,29 @@ bool LegacyScriptPubKeyMan::EncryptHDChain(const CKeyingMaterial& vMasterKeyIn, 
 
     chain = cryptedChain;
     return true;
+}
+
+bool LegacyScriptPubKeyMan::EncryptHDChain(const CKeyingMaterial& vMasterKeyIn, CHDChain& chain)
+{
+    LOCK(cs_KeyStore);
+    // should call EncryptKeys first
+    return m_storage.HasEncryptionKeys() && EncryptChain(vMasterKeyIn, chain);
+}
+
+bool LegacyScriptPubKeyMan::CanEncryptHDChain(const CKeyingMaterial& master_key) const
+{
+    CHDChain chain;
+    GetHDChain(chain);
+    if (chain.HasPassphraseOnly()) return false; // damaged: EncryptChain would leave it as it is
+    // Not only what GetHDChain says: for it a chain with a seed and no id is none, but its record has the seed
+    SecureVector mnemonic, passphrase;
+    if (chain.GetSeed().empty() && !chain.GetMnemonic(mnemonic, passphrase)) return true;
+    try {
+        return EncryptChain(master_key, chain);
+    } catch (const std::bad_alloc&) {
+        // The secure memory gives at most 256 KiB at once: a seed of that size has no room for the padding
+        return false;
+    }
 }
 
 bool LegacyScriptPubKeyMan::DecryptHDChain(const CKeyingMaterial& vMasterKeyIn, CHDChain& hdChainRet) const
@@ -2030,7 +2053,9 @@ bool DescriptorScriptPubKeyMan::Encrypt(const CKeyingMaterial& master_key, Walle
             return false;
         }
         m_map_crypted_keys[pubkey.GetID()] = make_pair(pubkey, crypted_secret);
-        batch->WriteCryptedDescriptorKey(GetID(), pubkey, crypted_secret);
+        if (!batch->WriteCryptedDescriptorKey(GetID(), pubkey, crypted_secret) || !batch->EraseDescriptorKey(GetID(), pubkey)) {
+            return false;
+        }
     }
     m_map_keys.clear();
     return true;

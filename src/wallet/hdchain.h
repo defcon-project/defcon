@@ -114,6 +114,12 @@ public:
     bool SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, bool fUpdateID);
     bool GetMnemonic(SecureVector& vchMnemonicRet, SecureVector& vchMnemonicPassphraseRet) const;
     bool GetMnemonic(SecureString& ssMnemonicRet, SecureString& ssMnemonicPassphraseRet) const;
+    //! Whether there is a mnemonic's passphrase without the mnemonic: GetMnemonic does not return it then
+    bool HasPassphraseOnly() const
+    {
+        LOCK(cs);
+        return vchMnemonic.empty() && !vchMnemonicPassphrase.empty();
+    }
 
     bool SetSeed(const SecureVector& vchSeedIn, bool fUpdateID);
     SecureVector GetSeed() const;

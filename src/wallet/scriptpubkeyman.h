@@ -463,6 +463,8 @@ public:
      */
 
     bool GetHDChain(CHDChain& hdChainRet) const;
+    //! Whether the HD chain can be encrypted, tried on a copy. Also true if there is none, but not for a damaged one.
+    bool CanEncryptHDChain(const CKeyingMaterial& master_key) const;
     bool GetDecryptedHDChain(CHDChain& hdChainRet);
 
     /* Generates a new HD chain */
