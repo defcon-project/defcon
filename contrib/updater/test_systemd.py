@@ -189,7 +189,7 @@ class Server(unittest.TestCase):
 
     def log(self):
         path = self.data / 'debug.log'
-        return [line.partition(' pid')[0] for line in path.read_text(encoding='utf-8').splitlines()] if path.exists() else []
+        return path.read_text(encoding='utf-8').splitlines() if path.exists() else []
 
     def pid(self):
         return dict(line.strip().split('=') for line in (self.data / 'running').read_text(encoding='utf-8').splitlines())['pid']

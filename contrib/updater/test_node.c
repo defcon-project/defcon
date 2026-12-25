@@ -16,7 +16,6 @@
 
 #include <fcntl.h>
 #include <signal.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,15 +66,11 @@ static long Now() // milliseconds, of a clock that is never set
     return now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-static void Log(const char* format, ...)
+static void Log(const char* line)
 {
     FILE* f = Open("debug.log", "a");
     if (!f) return;
-    va_list args;
-    va_start(args, format);
-    vfprintf(f, format, args);
-    va_end(args);
-    fputc('\n', f);
+    fprintf(f, "%s\n", line);
     fclose(f);
 }
 
@@ -95,7 +90,7 @@ static int Daemon(int background)
         fprintf(f, "%d\n", (int)getpid());
         fclose(f);
     }
-    Log("start v%s pid %d", VERSION, (int)getpid());
+    Log("start v" VERSION);
     if (strcmp(Get("behave", "crash", ""), VERSION) == 0) {
         sleep(1);
         Log("Error: Blocks at or above the v23.1 activation height were accepted by an earlier version and have to be validated again.");
@@ -103,10 +98,10 @@ static int Daemon(int background)
         return 1;
     }
     while (!g_stop) usleep(50000);
-    Log("stop begins v%s", VERSION);
+    Log("stop begins v" VERSION);
     const long begun = Now();
     while (Now() - begun < 1000 * atol(Get("behave", "stop", "0"))) usleep(50000);
-    Log("stop is done v%s", VERSION);
+    Log("stop is done v" VERSION);
     return 0;
 }
 
