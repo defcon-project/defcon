@@ -6,6 +6,7 @@
 
 import hashlib
 import os
+import shutil
 import stat
 import subprocess
 import textwrap
@@ -354,7 +355,8 @@ class ToolWalletTest(BitcoinTestFramework):
         self.assert_raises_tool_error('Unknown wallet file format "notaformat" provided. Please provide one of "bdb" or "sqlite".', '-wallet=todump', '-format=notaformat', '-dumpfile={}'.format(wallet_dump), 'createfromdump')
         self.assert_raises_tool_error('Dump file {} does not exist.'.format(non_exist_dump), '-wallet=todump', '-dumpfile={}'.format(non_exist_dump), 'createfromdump')
         wallet_path = os.path.join(self.nodes[0].datadir, 'regtest/wallets/todump2')
-        self.assert_raises_tool_error('Failed to create database path \'{}\'. Database already exists.'.format(wallet_path), '-wallet=todump2', '-dumpfile={}'.format(wallet_dump), 'createfromdump')
+        there_already = 'Error: {} is there already, or cannot be looked at. Give the name of a new wallet with -wallet.'
+        self.assert_raises_tool_error(there_already.format(wallet_path), '-wallet=todump2', '-dumpfile={}'.format(wallet_dump), 'createfromdump')
         self.assert_raises_tool_error("The -descriptors option can only be used with the 'create' command.", '-descriptors', '-wallet=todump2', '-dumpfile={}'.format(wallet_dump), 'createfromdump')
 
         self.log.info('Checking createfromdump')
@@ -404,6 +406,27 @@ class ToolWalletTest(BitcoinTestFramework):
         self.write_dump(dump_data, bad_sum_wallet_dump)
         self.assert_raises_tool_error('Error: Checksum is not the correct size', '-wallet=badload', '-dumpfile={}'.format(bad_sum_wallet_dump), 'createfromdump')
         assert not os.path.isdir(os.path.join(self.nodes[0].datadir, "regtest/wallets", "badload"))
+
+        self.log.info('Checking that createfromdump leaves a directory with other wallets alone')
+        wallets_path = os.path.join(self.nodes[0].datadir, "regtest/wallets")
+        shutil.copytree(os.path.join(wallets_path, "todump2"), os.path.join(wallets_path, "group", "other"))
+
+        def wallet_files():
+            hashes = {}
+            for path, _, files in os.walk(wallets_path):
+                for file in files:
+                    wallet_file = os.path.join(path, file)
+                    with open(wallet_file, 'rb') as f:
+                        hashes[wallet_file] = hashlib.sha256(f.read()).hexdigest()
+            return hashes
+
+        before = wallet_files()
+        assert os.path.join(wallets_path, "group", "other", "wallet.dat") in before
+        # Without a name it is the directory of all wallets
+        for args, path in ((['-wallet=group'], os.path.join(wallets_path, "group")), (['-wallet='], wallets_path), ([], wallets_path)):
+            for dump in (wallet_dump, bad_sum_wallet_dump):
+                self.assert_raises_tool_error(there_already.format(path), *args, '-dumpfile={}'.format(dump), 'createfromdump')
+                assert_equal(wallet_files(), before)
 
 
     def test_nonhd(self):
