@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Make and check the signed list of a release's files (release.json).
 
-  release_manifest.py make   --dir DIR --network main --version 23.1.2 --commit HASH --kind recommended ...
+  release_manifest.py make   --dir DIR --network main --version 23.1.2 --commit HASH --previous DIR ...
   release_manifest.py text   --dir DIR
   release_manifest.py verify --dir DIR --network main --version 23.1.2
 
@@ -24,13 +24,13 @@ from signed_message import BadSignature, P2PKH_VERSION, verify_message
 MANIFEST = 'release.json'
 SIGNATURES = 'release.signatures.json'
 SCHEMA = 1
-KINDS = ('recommended', 'mandatory')
 NOTES = 'https://github.com/defcon-project/defcon/releases/tag/'
 MAX_JSON = 1 << 20
 
 VERSION_RE = re.compile(r'(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})')
 HASH_RE = re.compile(r'[0-9a-f]{64}')
 COMMIT_RE = re.compile(r'[0-9a-f]{40}')
+RULE_RE = re.compile(r'([0-9.]+)@([0-9]{1,10})')
 # A plain file name: no directory, no drive, no leading dot or dash.
 NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}')
 
@@ -118,8 +118,8 @@ def check_versions(what, versions):
 
 def check_manifest(data):
     """Raise BadRelease unless the data is a well-formed manifest."""
-    check_keys(MANIFEST, data, ('schema', 'network', 'version', 'tag', 'commit', 'kind', 'applies_to', 'mandatory_height',
-                                'withdrawn', 'rollback_to', 'notes', 'packages'))
+    check_keys(MANIFEST, data, ('schema', 'network', 'version', 'tag', 'commit', 'mandatory', 'withdrawn', 'rollback_to', 'notes',
+                                'packages'))
     if type(data['schema']) is not int or data['schema'] != SCHEMA:
         fail(f'schema {data["schema"]!r} is not known to this version of the tool')
     if not isinstance(data['network'], str) or data['network'] not in P2PKH_VERSION:
@@ -128,21 +128,24 @@ def check_manifest(data):
     if data['tag'] != 'v' + data['version'] or data['notes'] != NOTES + data['tag']:
         fail('the tag or the notes are those of another version')
     check_pattern('commit', data['commit'], COMMIT_RE)
-    if data['kind'] not in KINDS:
-        fail(f'kind {data["kind"]!r} is not known')
-    height = data['mandatory_height']
-    if data['kind'] == 'mandatory':
-        if type(height) is not int or not 0 < height < 2**32:
-            fail('a mandatory release needs its block height')
-    elif height is not None:
-        fail('only a mandatory release has a block height')
-    applies_to = data['applies_to']
-    if not isinstance(applies_to, str) or not applies_to.startswith('<') or version_key(applies_to[1:]) > version:
-        fail('applies_to: has to be "<" and a version not above this one')
     withdrawn = check_versions('withdrawn', data['withdrawn'])
     rollback = check_versions('rollback_to', data['rollback_to'])
     if version in withdrawn:
         fail('withdrawn: the release withdraws itself')
+    if not isinstance(data['mandatory'], list):
+        fail('mandatory: not a list')
+    below = (0, 0, 0)
+    for rule in data['mandatory']:
+        check_keys('mandatory', rule, ('below', 'height'))
+        if type(rule['height']) is not int or not 0 < rule['height'] < 2**32:
+            fail('mandatory: a rule needs its block height')
+        if version_key(rule['below']) <= below:
+            fail('mandatory: each rule has to be for a higher version than the one before')
+        below = version_key(rule['below'])
+        if below in withdrawn:
+            fail(f'mandatory: {rule["below"]} is withdrawn, and its rule with it')
+    if below > version:
+        fail('mandatory: the release does not meet its own rule')
     if any(v >= version for v in rollback) or set(rollback) & set(withdrawn):
         fail('rollback_to: only older versions that are not withdrawn')
     if not isinstance(data['packages'], list) or not data['packages']:
@@ -174,6 +177,8 @@ def signed_text(raw, data):
 
 def load_signers(path, network):
     """The addresses this copy of the tool trusts: the owner's and the other signers'."""
+    if network not in P2PKH_VERSION:
+        fail(f'network {network!r} is not known')
     _, data = read_json(path)
     check_keys(path.name, data, P2PKH_VERSION)
     signers = data[network]
@@ -214,18 +219,36 @@ def check_signatures(data, text, signers, network):
     return valid
 
 
+def replace_before(data, version):
+    """The block before which a node of this version has to be replaced, as the manifest says: 0 for at once, as the version is
+    withdrawn, and None if nothing asks for it."""
+    if version in data['withdrawn']:
+        return 0
+    return min((rule['height'] for rule in data['mandatory'] if version_key(version) < version_key(rule['below'])), default=None)
+
+
+def verify_manifest(directory, network, signers_path):
+    """Raise BadRelease unless the directory holds a signed manifest for the network. Returns it, its bytes and the addresses
+    that signed it. The archives are not looked at, and need not be there yet.
+
+    Which version it is, is for the caller to judge: an older release is signed just as well."""
+    signers = load_signers(signers_path, network)
+    raw, data = read_json(directory / MANIFEST)
+    _, signatures = read_json(directory / SIGNATURES)
+    check_manifest(data)
+    if data['network'] != network:
+        fail(f'the manifest is of {data["version"]} for {data["network"]}, not for {network}')
+    return data, raw, sorted(check_signatures(signatures, signed_text(raw, data), signers, network))
+
+
 def verify(directory, network, version, signers_path, platform=None, binaries=None):
     """Raise BadRelease unless the directory holds this release, signed and unchanged. Returns the manifest and what was
     checked.
 
     The network and the version are the caller's, not the manifest's: an older release is signed just as well."""
-    signers = load_signers(signers_path, network)
-    raw, data = read_json(directory / MANIFEST)
-    _, signatures = read_json(directory / SIGNATURES)
-    check_manifest(data)
-    if data['network'] != network or data['version'] != version:
-        fail(f'the manifest is of {data["version"]} for {data["network"]}, not of {version} for {network}')
-    checked = sorted(check_signatures(signatures, signed_text(raw, data), signers, network))
+    data, _, checked = verify_manifest(directory, network, signers_path)
+    if data['version'] != version:
+        fail(f'the manifest is of {data["version"]} for {data["network"]}, not of {version}')
     packages = [p for p in data['packages'] if platform in (None, p['platform'])]
     if not packages:
         fail(f'there is no package for {platform}')
@@ -246,8 +269,31 @@ def verify(directory, network, version, signers_path, platform=None, binaries=No
     return data, checked
 
 
+def rules(args):
+    """The mandatory rules and the withdrawn versions of a new release: those of the release before, and what is new.
+
+    The rule of a release goes when that is withdrawn. What holds instead has to be said, or that nothing does."""
+    before, withdrawn = [], []
+    if args.previous:
+        last, _, _ = verify_manifest(args.previous, args.network, args.signers)
+        if version_key(last['version']) >= version_key(args.version):
+            fail(f'{args.previous}: the manifest is of {last["version"]}, not of an older release')
+        before, withdrawn = last['mandatory'], last['withdrawn']
+    withdrawn = withdrawn + [v for v in args.withdrawn if v not in withdrawn]
+    mandatory = [rule for rule in before if rule['below'] not in withdrawn]
+    if mandatory != before and not args.mandatory and not args.rule_cancelled:
+        fail('a release with a mandatory rule is withdrawn: give the rule that holds now with --mandatory, or --rule-cancelled')
+    for rule in args.mandatory:
+        match = RULE_RE.fullmatch(rule)
+        if not match:
+            fail(f'--mandatory {rule}: has to be a version and a block, as 23.2.0@250000')
+        mandatory.append({'below': match.group(1), 'height': int(match.group(2))})
+    return mandatory, withdrawn
+
+
 def make(args):
     """Write release.json for the packages in the directory."""
+    mandatory, withdrawn = rules(args)
     packages = []
     for spec in args.package:
         platform, _, rest = spec.partition('=')
@@ -259,8 +305,8 @@ def make(args):
         packages.append(package)
     data = {
         'schema': SCHEMA, 'network': args.network, 'version': args.version, 'tag': 'v' + args.version, 'commit': args.commit,
-        'kind': args.kind, 'applies_to': '<' + (args.applies_below or args.version), 'mandatory_height': args.mandatory_height,
-        'withdrawn': args.withdrawn, 'rollback_to': args.rollback_to, 'notes': NOTES + 'v' + args.version, 'packages': packages,
+        'mandatory': mandatory, 'withdrawn': withdrawn, 'rollback_to': args.rollback_to, 'notes': NOTES + 'v' + args.version,
+        'packages': packages,
     }
     check_manifest(data)
     raw = (json.dumps(data, indent=2) + '\n').encode('utf-8')
@@ -282,15 +328,20 @@ def main(argv=None):
             command.add_argument('--version', required=True, help='the version that is wanted, as 23.1.2')
         if name == 'make':
             command.add_argument('--commit', required=True)
-            command.add_argument('--kind', choices=KINDS, required=True)
-            command.add_argument('--mandatory-height', type=int)
-            command.add_argument('--applies-below', help='the release is for versions below this one (default: below itself)')
-            command.add_argument('--withdrawn', nargs='*', default=[])
+            before = command.add_mutually_exclusive_group(required=True)
+            before.add_argument('--previous', type=Path, metavar='DIR',
+                                help='the directory with the signed manifest of the release just before: its rules and withdrawn versions go on')
+            before.add_argument('--first', action='store_true', help='no release of the network has a manifest yet')
+            command.add_argument('--mandatory', action='append', default=[], metavar='VERSION@HEIGHT',
+                                 help='versions below VERSION have to be replaced before block HEIGHT')
+            command.add_argument('--rule-cancelled', action='store_true', help='nothing takes the place of the rule of a withdrawn release')
+            command.add_argument('--withdrawn', nargs='*', default=[], help='versions to replace at once, besides those before')
             command.add_argument('--rollback-to', nargs='*', default=[])
             command.add_argument('--package', action='append', required=True, metavar='PLATFORM=FILE[=BINARIES]',
                                  help='a package, and the directory with its unpacked binaries')
-        if name == 'verify':
+        if name != 'text':
             command.add_argument('--signers', type=Path, default=Path(__file__).resolve().parent / 'signers.json')
+        if name == 'verify':
             command.add_argument('--platform', help='check this platform\'s package only')
             command.add_argument('--binaries', type=Path, help='also check the unpacked binaries in this directory')
     args = parser.parse_args(argv)
