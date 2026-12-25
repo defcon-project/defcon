@@ -42,6 +42,21 @@ defcon-cli -rpcwallet=wallet-01 backupwallet /path/to/backups/wallet-01.dat
 
 Keep backups on protected offline storage, and do not restore them on a machine you suspect of malware. If the wallet and every backup are lost, its coins cannot be recovered. Refresh backups after encrypting the wallet, changing its passphrase, upgrading it to HD (`upgradetohd`) or setting a new HD seed (`sethdseed`), importing keys or descriptors, or changing multisig scripts. Imported keys, additional descriptors and address-book labels can postdate a backup. HD wallets, inherited from upstream Dash Core 0.12.2, derive their addresses from the seed, but a deterministic seed alone does not capture all wallet contents. A non-HD wallet also needs regular backups before its pool of previously backed-up keys is exhausted.
 
+### Automatic copies
+
+The node also copies a legacy wallet by itself: before it loads the wallet, after it has created one that is not blank, and while CoinJoin mixes, when few keys are left that a copy contains. The copies are in the `backups` subdirectory of the network data directory, named after the wallet and the minute in UTC, as in `wallet-01.2027-01-29-18-05`. If a copy with that name exists already, loading the wallet makes no new one. The ten newest of each wallet are kept.
+
+Encrypting an existing wallet makes no new copy, and the older copies stay unencrypted. Delete them after you have made a backup of the encrypted wallet.
+
+| Option | Effect |
+| --- | --- |
+| `-createwalletbackups=<n>` | Keep up to `n` copies, at most 10. With `0` no copies are made, and legacy wallets cannot mix. |
+| `-walletbackupsdir=<dir>` | Use this directory, given with its full path. Create it before the node starts. |
+
+These copies are on the same machine as the wallet, usually on the same disk, so they do not replace the backups above. Descriptor wallets get none.
+
+If the name of a legacy wallet contains a directory, as in `savings/wallet-01`, create the same directory in the backup directory (`backups/savings`). Without it the copy fails and `debug.log` says so. From then until the node is restarted, no other legacy wallet is copied either, and none can begin to mix. A legacy wallet that was loaded by its full path, such as `/srv/wallet-01`, has its copies beside it. In both cases old copies are not deleted.
+
 ## Restore and verify
 
 Give `restorewallet` the backup’s path on the node and a new, unused wallet name. Check the loaded wallet, allow its scan to finish, and verify known addresses and history.
