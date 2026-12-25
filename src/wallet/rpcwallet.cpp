@@ -2167,7 +2167,11 @@ static RPCHelpMan walletpassphrasechange()
         throw JSONRPCError(RPC_INVALID_PARAMETER, "passphrase cannot be empty");
     }
 
-    if (!pwallet->ChangeWalletPassphrase(strOldWalletPass, strNewWalletPass)) {
+    bilingual_str error;
+    if (!pwallet->ChangeWalletPassphrase(strOldWalletPass, strNewWalletPass, &error)) {
+        if (!error.empty()) {
+            throw JSONRPCError(RPC_WALLET_ERROR, "Error: " + error.original);
+        }
         throw JSONRPCError(RPC_WALLET_PASSPHRASE_INCORRECT, "Error: The wallet passphrase entered was incorrect.");
     }
 

@@ -33,6 +33,7 @@
 #include <validationinterface.h>
 #include <version.h>
 #include <wallet/db.h>
+#include <wallet/scriptpubkeyman.h>
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
 
@@ -53,7 +54,18 @@ class TxWriteFault
 {
     Mutex m_mutex;
     std::set<uint256> m_refused GUARDED_BY(m_mutex);
+    std::optional<std::string> m_refused_type GUARDED_BY(m_mutex); //!< and every record of this type
+    bool m_takes_refused GUARDED_BY(m_mutex){false};               //!< whether it writes them all the same, and only says that it has not
+    bool m_unreadable GUARDED_BY(m_mutex){false};                  //!< whether it does not read them either
     int m_refusals GUARDED_BY(m_mutex){0};
+
+    bool OfRefusedType(const CDataStream& key) const EXCLUSIVE_LOCKS_REQUIRED(m_mutex)
+    {
+        if (!m_refused_type) return false;
+        std::string type;
+        CDataStream{key} >> type; // every key begins with it
+        return type == *m_refused_type;
+    }
 
 public:
     void Refuse(const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
@@ -66,11 +78,25 @@ public:
         LOCK(m_mutex);
         m_refused.erase(hash);
     }
+    void RefuseType(const std::optional<std::string>& type, bool take = false, bool unreadable = false) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
+    {
+        LOCK(m_mutex);
+        m_refused_type = type;
+        m_takes_refused = take;
+        m_unreadable = unreadable;
+    }
+    bool Unreadable(const CDataStream& key) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex) { return WITH_LOCK(m_mutex, return m_unreadable && OfRefusedType(key)); }
+    bool TakesRefused() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex) { return WITH_LOCK(m_mutex, return m_takes_refused); }
     int Refusals() EXCLUSIVE_LOCKS_REQUIRED(!m_mutex) { return WITH_LOCK(m_mutex, return m_refusals); }
-    //! Whether `key` is the record of a refused transaction, as WalletBatch::WriteTx names it; counts the refusal.
+    //! Whether `key` is the record of a refused transaction, as WalletBatch::WriteTx names it, or of the refused type;
+    //! counts the refusal.
     bool Refuses(const CDataStream& key) EXCLUSIVE_LOCKS_REQUIRED(!m_mutex)
     {
         LOCK(m_mutex);
+        if (OfRefusedType(key)) {
+            ++m_refusals;
+            return true;
+        }
         for (const uint256& hash : m_refused) {
             CDataStream record(SER_DISK, CLIENT_VERSION);
             record << std::make_pair(DBKeys::TX, hash);
@@ -105,6 +131,7 @@ class FaultyBatch : public DatabaseBatch
 
     bool ReadKey(CDataStream&& key, CDataStream& value) override
     {
+        if (m_fault->Unreadable(key)) return false;
         RawRecord found;
         if (!m_real->Read(RawRecord{key}, found)) return false;
         value.clear();
@@ -113,8 +140,9 @@ class FaultyBatch : public DatabaseBatch
     }
     bool WriteKey(CDataStream&& key, CDataStream&& value, bool overwrite = true) override
     {
-        if (m_fault->Refuses(key)) return false;
-        return m_real->Write(RawRecord{key}, RawRecord{value}, overwrite);
+        const bool refused{m_fault->Refuses(key)};
+        if (refused && !m_fault->TakesRefused()) return false;
+        return m_real->Write(RawRecord{key}, RawRecord{value}, overwrite) && !refused;
     }
     bool EraseKey(CDataStream&& key) override { return m_real->Erase(RawRecord{key}); }
     bool HasKey(CDataStream&& key) override { return m_real->Exists(RawRecord{key}); }
@@ -747,6 +775,96 @@ BOOST_AUTO_TEST_CASE(a_record_without_its_transaction_in_memory_is_erased)
         BOOST_CHECK_EQUAL(wallet->mapWallet.size(), txs);
     }
     UnloadTestWallet(std::move(wallet));
+}
+
+// Whether the wallet can give the key, which a locked one cannot.
+bool GivesKey(CWallet& wallet, const CKey& key)
+{
+    CKey found;
+    LOCK(wallet.cs_wallet); // before the lock of the keys, as everywhere
+    return Assert(wallet.GetLegacyScriptPubKeyMan())->GetKey(key.GetPubKey().GetID(), found) && found == key;
+}
+
+// A wallet that is unloaded also when a check ends the test: the fixture could not take one that is left behind.
+struct LoadedWallet {
+    NodeContext& node;
+    std::shared_ptr<TxWriteFault> fault;
+    std::shared_ptr<CWallet> wallet{LoadTestWallet(node, fault)};
+
+    ~LoadedWallet()
+    {
+        if (wallet) UnloadTestWallet(std::move(wallet)); // there is none if Reload() could not load it
+    }
+    CWallet* operator->() { return wallet.get(); }
+    CWallet& operator*() { return *wallet; }
+    // As a start of the node
+    void Reload()
+    {
+        UnloadTestWallet(std::move(wallet));
+        wallet = LoadTestWallet(node, fault);
+    }
+};
+
+// A new passphrase that the database refused was reported as changed: it opened the wallet until the next start, and after
+// that only the old one did, which the user may have thrown away. A database can also report an error when it has taken the
+// record, as one of the sync of an SQLite file. The wallet goes on with the passphrase that opens it after a start as well.
+BOOST_AUTO_TEST_CASE(a_passphrase_that_may_not_be_saved_is_reported)
+{
+    const SecureString old_passphrase{"storage-error-test"};
+    const SecureString new_passphrase{"another one"};
+    LoadedWallet wallet{m_node, std::make_shared<TxWriteFault>()};
+    AddKey(*wallet, coinbaseKey);
+    BOOST_REQUIRE(wallet->EncryptWallet(old_passphrase));
+
+    const auto check_opens = [&](const SecureString& right, const SecureString& wrong, const std::string& when) {
+        BOOST_CHECK_MESSAGE(!wallet->Unlock(wrong), when << ": the wrong passphrase opens the wallet");
+        BOOST_CHECK_MESSAGE(wallet->Unlock(right), when << ": the right passphrase does not open the wallet");
+        BOOST_CHECK_MESSAGE(GivesKey(*wallet, coinbaseKey), when << ": the key is not there");
+        BOOST_CHECK(wallet->Lock());
+    };
+
+    bilingual_str error;
+    for (const bool taken : {false, true}) { // the first time the old passphrase stays, the second time the new one is there
+        const std::string when{taken ? "taken" : "refused"};
+        const SecureString& right{taken ? new_passphrase : old_passphrase};
+        const SecureString& wrong{taken ? old_passphrase : new_passphrase};
+        wallet.fault->RefuseType(DBKeys::MASTER_KEY, taken);
+        const int refusals{wallet.fault->Refusals()};
+        BOOST_CHECK(!wallet->ChangeWalletPassphrase(old_passphrase, new_passphrase, &error));
+        BOOST_CHECK_EQUAL(wallet.fault->Refusals(), refusals + 1);
+        BOOST_CHECK_EQUAL(error.original, "The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.");
+        check_opens(right, wrong, when);
+
+        // A wrong passphrase is no error of the database, also when there was one before
+        BOOST_CHECK(!wallet->ChangeWalletPassphrase(wrong, right, &error));
+        BOOST_CHECK_EQUAL(wallet.fault->Refusals(), refusals + 1);
+        BOOST_CHECK(error.empty());
+
+        wallet.fault->RefuseType(std::nullopt);
+        wallet.Reload();
+        check_opens(right, wrong, when + ", after a start");
+    }
+
+    // The database has taken the record back to the old passphrase, but it can neither say so nor be read. When the next change
+    // is refused, it can be read again: what it has is neither the record in memory nor the new one.
+    wallet.fault->RefuseType(DBKeys::MASTER_KEY, /*take=*/true, /*unreadable=*/true);
+    BOOST_CHECK(!wallet->ChangeWalletPassphrase(new_passphrase, old_passphrase, &error));
+    BOOST_CHECK(!error.empty());
+    check_opens(new_passphrase, old_passphrase, "not read back");
+    wallet.fault->RefuseType(DBKeys::MASTER_KEY);
+    BOOST_CHECK(!wallet->ChangeWalletPassphrase(new_passphrase, SecureString{"a third one"}, &error));
+    BOOST_CHECK(!error.empty());
+    check_opens(old_passphrase, new_passphrase, "read back later");
+    wallet.fault->RefuseType(std::nullopt);
+    wallet.Reload();
+    check_opens(old_passphrase, new_passphrase, "read back later, after a start");
+
+    // With a database that writes
+    BOOST_CHECK(wallet->ChangeWalletPassphrase(old_passphrase, new_passphrase, &error));
+    BOOST_CHECK(error.empty());
+    check_opens(new_passphrase, old_passphrase, "changed");
+    wallet.Reload();
+    check_opens(new_passphrase, old_passphrase, "changed, after a start");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

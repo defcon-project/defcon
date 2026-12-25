@@ -496,8 +496,9 @@ CWallet::UnlockModeKeeper::~UnlockModeKeeper()
     }
 }
 
-bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase, const SecureString& strNewWalletPassphrase)
+bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase, const SecureString& strNewWalletPassphrase, bilingual_str* error)
 {
+    if (error) error->clear();
     {
         LOCK(cs_wallet);
         // Whether the passphrase changes or not. Before, a wallet unlocked for mixing and staking only came out of a
@@ -515,24 +516,37 @@ bool CWallet::ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase,
                 return false;
             if (Unlock(_vMasterKey))
             {
+                // The new record is made beside the old one, which stays until the database has the new one: otherwise the
+                // new passphrase would open the wallet only until the next start.
+                CMasterKey new_master_key{pMasterKey.second};
                 int64_t nStartTime = GetTimeMillis();
-                crypter.SetKeyFromPassphrase(strNewWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod);
-                pMasterKey.second.nDeriveIterations = static_cast<unsigned int>(pMasterKey.second.nDeriveIterations * (100 / ((double)(GetTimeMillis() - nStartTime))));
+                crypter.SetKeyFromPassphrase(strNewWalletPassphrase, new_master_key.vchSalt, new_master_key.nDeriveIterations, new_master_key.nDerivationMethod);
+                new_master_key.nDeriveIterations = static_cast<unsigned int>(new_master_key.nDeriveIterations * (100 / ((double)(GetTimeMillis() - nStartTime))));
 
                 nStartTime = GetTimeMillis();
-                crypter.SetKeyFromPassphrase(strNewWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod);
-                pMasterKey.second.nDeriveIterations = (pMasterKey.second.nDeriveIterations + static_cast<unsigned int>(pMasterKey.second.nDeriveIterations * 100 / ((double)(GetTimeMillis() - nStartTime)))) / 2;
+                crypter.SetKeyFromPassphrase(strNewWalletPassphrase, new_master_key.vchSalt, new_master_key.nDeriveIterations, new_master_key.nDerivationMethod);
+                new_master_key.nDeriveIterations = (new_master_key.nDeriveIterations + static_cast<unsigned int>(new_master_key.nDeriveIterations * 100 / ((double)(GetTimeMillis() - nStartTime)))) / 2;
 
-                if (pMasterKey.second.nDeriveIterations < 25000)
-                    pMasterKey.second.nDeriveIterations = 25000;
+                if (new_master_key.nDeriveIterations < 25000)
+                    new_master_key.nDeriveIterations = 25000;
 
-                WalletLogPrintf("Wallet passphrase changed to an nDeriveIterations of %i\n", pMasterKey.second.nDeriveIterations);
-
-                if (!crypter.SetKeyFromPassphrase(strNewWalletPassphrase, pMasterKey.second.vchSalt, pMasterKey.second.nDeriveIterations, pMasterKey.second.nDerivationMethod))
+                if (!crypter.SetKeyFromPassphrase(strNewWalletPassphrase, new_master_key.vchSalt, new_master_key.nDeriveIterations, new_master_key.nDerivationMethod))
                     return false;
-                if (!crypter.Encrypt(_vMasterKey, pMasterKey.second.vchCryptedKey))
+                if (!crypter.Encrypt(_vMasterKey, new_master_key.vchCryptedKey))
                     return false;
-                WalletBatch(GetDatabase()).WriteMasterKey(pMasterKey.first, pMasterKey.second);
+                WalletBatch batch(GetDatabase());
+                if (!batch.WriteMasterKey(pMasterKey.first, new_master_key)) {
+                    // A database can also report an error when it has the record already, as one of its sync. Go on with what it has,
+                    // which can be the new record, the old one, or one that could not be read back at an earlier change.
+                    CMasterKey stored;
+                    const bool read{batch.ReadMasterKey(pMasterKey.first, stored)};
+                    if (read) pMasterKey.second = stored;
+                    WalletLogPrintf("Error: the wallet database reports an error for the new passphrase%s\n", read ? "" : ", and cannot be read");
+                    if (error) *error = _("The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.");
+                    return false;
+                }
+                pMasterKey.second = new_master_key;
+                WalletLogPrintf("Wallet passphrase changed to an nDeriveIterations of %i\n", new_master_key.nDeriveIterations);
                 return true;
             }
         }
