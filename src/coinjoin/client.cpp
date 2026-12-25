@@ -1981,6 +1981,7 @@ bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate, con
     // the same transaction, creating up to nCoinJoinDenomsHardCap per denomination in a single transaction.
 
     while (txBuilder.CouldAddOutput(CoinJoin::GetSmallestDenomination()) && txBuilder.CountOutputs() < COINJOIN_DENOM_OUTPUTS_THRESHOLD) {
+        const int outputs_before{txBuilder.CountOutputs()};
         for (auto it = denoms.rbegin(); it != denoms.rend(); ++it) {
             CAmount nDenomValue = *it;
             auto currentDenomIt = mapDenomCount.find(nDenomValue);
@@ -2036,7 +2037,9 @@ bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate, con
                                          __func__, (float) denom / COIN, count, (float) nBalanceToDenominate / COIN, txBuilder.ToString());
         }
 
-        if (finished) break;
+        // A pass that added nothing is the last one too: what is left to denominate is below every denomination that is
+        // still short of the goal, and fAddFinal is used up. Every further pass would find the same.
+        if (finished || txBuilder.CountOutputs() == outputs_before) break;
     }
 
     // Now that nCoinJoinDenomsGoal worth of each denom have been created or the max number of denoms given the value of the input, do something with the remainder.
