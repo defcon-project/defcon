@@ -197,7 +197,7 @@ def check_signatures(data, text, signers, network):
     """The trusted addresses that signed: the owner's and at least one other are needed.
 
     A signature of an address this copy does not know counts for nothing: a later release may add a signer. One that
-    claims a trusted address and is wrong is refused."""
+    claims a trusted address and is wrong is refused, and so is a second one of the same: each takes its time to check."""
     check_keys(SIGNATURES, data, ('schema', 'signatures'))
     if type(data['schema']) is not int or data['schema'] != SCHEMA or not isinstance(data['signatures'], list):
         fail(f'{SIGNATURES}: not known to this version of the tool')
@@ -207,6 +207,8 @@ def check_signatures(data, text, signers, network):
         if not all(isinstance(value, str) for value in entry.values()):
             fail(f'{SIGNATURES}: a value is not a string')
         if entry['address'] in signers['owner'] + signers['others']:
+            if entry['address'] in valid:
+                fail(f'{SIGNATURES}: {entry["address"]} is listed twice')
             try:
                 verify_message(entry['address'], entry['signature'], text, network)
             except BadSignature as e:
@@ -283,12 +285,14 @@ def rules(args):
     mandatory = [rule for rule in before if rule['below'] not in withdrawn]
     if mandatory != before and not args.mandatory and not args.rule_cancelled:
         fail('a release with a mandatory rule is withdrawn: give the rule that holds now with --mandatory, or --rule-cancelled')
+    if mandatory == before and args.rule_cancelled:
+        fail('--rule-cancelled: no release with a mandatory rule is withdrawn, so all the rules still hold')
     for rule in args.mandatory:
         match = RULE_RE.fullmatch(rule)
         if not match:
             fail(f'--mandatory {rule}: has to be a version and a block, as 23.2.0@250000')
         mandatory.append({'below': match.group(1), 'height': int(match.group(2))})
-    return mandatory, withdrawn
+    return sorted(mandatory, key=lambda rule: version_key(rule['below'])), withdrawn
 
 
 def make(args):
@@ -335,8 +339,8 @@ def main(argv=None):
             command.add_argument('--mandatory', action='append', default=[], metavar='VERSION@HEIGHT',
                                  help='versions below VERSION have to be replaced before block HEIGHT')
             command.add_argument('--rule-cancelled', action='store_true', help='nothing takes the place of the rule of a withdrawn release')
-            command.add_argument('--withdrawn', nargs='*', default=[], help='versions to replace at once, besides those before')
-            command.add_argument('--rollback-to', nargs='*', default=[])
+            command.add_argument('--withdrawn', action='extend', nargs='*', default=[], help='versions to replace at once, besides those before')
+            command.add_argument('--rollback-to', action='extend', nargs='*', default=[])
             command.add_argument('--package', action='append', required=True, metavar='PLATFORM=FILE[=BINARIES]',
                                  help='a package, and the directory with its unpacked binaries')
         if name != 'text':

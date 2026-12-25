@@ -210,7 +210,7 @@ class Release(unittest.TestCase):
 
     def test_signatures(self):
         for keys, reason in (((SECOND, THIRD), "the owner's signature is missing"), ((OWNER,), "a second signer's signature is missing"),
-                             ((OWNER, OWNER), "a second signer's signature is missing"), ((OWNER, STRANGER), "a second signer's signature is missing"),
+                             ((OWNER, OWNER), f'{address(OWNER)} is listed twice'), ((OWNER, STRANGER), "a second signer's signature is missing"),
                              ((), "the owner's signature is missing")):
             self.write_signatures(*keys)
             self.refused(reason)
@@ -221,6 +221,10 @@ class Release(unittest.TestCase):
             data['signatures'][1]['signature'] = sign(STRANGER, self.text)
         self.write_signatures(OWNER, SECOND, THIRD, change=claim)
         self.refused('the signature is not of')
+        self.write_signatures(OWNER, SECOND, SECOND)
+        self.refused(f'{address(SECOND)} is listed twice')
+        self.write_signatures(OWNER, SECOND, STRANGER, STRANGER)  # an address that is not known counts for nothing, however often
+        self.assertEqual(self.check()[0], 0)
         for change, reason in ((lambda d: d.update(schema=2), 'not known'), (lambda d: d.update(schema=True), 'not known'),
                                (lambda d: d.update(more=1), 'the keys are not the expected ones'),
                                (lambda d: d['signatures'][0].update(more=1), 'the keys are not the expected ones'),
@@ -369,6 +373,9 @@ class Release(unittest.TestCase):
         self.assertEqual(self.deadlines(third, '23.0.0', '23.1.0', '23.1.1', '23.1.9', '23.2.0', '23.2.1'), [191232, 0, 250000, 250000, None, None])
         fourth = self.make_next(third, '23.2.2', '--mandatory', '23.2.2@240000')  # an emergency, before the block of the rule before
         self.assertEqual(self.deadlines(fourth, '23.0.0', '23.1.1', '23.2.0', '23.2.1', '23.2.2'), [191232, 240000, 240000, 240000, None])
+        fifth = self.make_next(fourth, '23.2.3', '--mandatory', '23.2.1@245000', '--mandatory', '23.1.10@210000', '--mandatory', '23.1.5@200000')  # rules for versions in between
+        self.assertEqual(self.deadlines(fifth, '23.0.0', '23.1.1', '23.2.0', '23.2.1', '23.2.2'), [191232, 200000, 240000, 240000, None])
+        (fifth / tool.MANIFEST).unlink()
         for args, reason in (((), 'a release with a mandatory rule is withdrawn'), (('--mandatory', '23.2.3@250000'), None), (('--rule-cancelled',), None)):
             result = self.make_next(third, '23.2.3', '--withdrawn', '23.2.0', *args)
             with self.subTest(args=args):
@@ -379,12 +386,18 @@ class Release(unittest.TestCase):
                     (result / tool.MANIFEST).unlink()
 
     def test_what_make_refuses(self):
+        twice = self.make_next(self.dir, '23.2.0', '--withdrawn', '23.1.1', '--withdrawn', '23.1.2', '--mandatory', '23.2.0@260000', '--rollback-to', '22.1.4', '--rollback-to', '23.0.0')
+        self.assertEqual(self.deadlines(twice, '23.1.0', '23.1.1', '23.1.2'), [0, 0, 0])
+        self.assertEqual(json.loads((twice / tool.MANIFEST).read_text(encoding='utf-8'))['rollback_to'], ['22.1.4', '23.0.0'])
+        (twice / tool.MANIFEST).unlink()
         for previous, version, args, reason in (
                 (self.dir, '23.1.2', (), 'the manifest is of 23.1.2, not of an older release'), (self.dir, '23.1.1', (), 'not of an older release'),
                 (self.dir, '23.3.0', ('--mandatory', '23.1.1@260000'), 'for a higher version than the one before'),
                 (self.dir, '23.3.0', ('--mandatory', '23.3.0'), 'has to be a version and a block'), (self.dir, '23.3.0', ('--mandatory', '23.3.0@soon'), 'has to be a version and a block'),
                 (self.dir, '23.3.0', ('--mandatory', '23.3.0@' + '9' * 5000), 'has to be a version and a block'), (self.dir, '23.3.0', ('--mandatory', '23.3.0@4294967296'), 'needs its block height'),
-                (self.dir, '23.3.0', ('--withdrawn', '23.3.0'), 'withdraws itself'),
+                (self.dir, '23.3.0', ('--mandatory', '23.2@260000'), 'is not a version'), (self.dir, '23.3.0', ('--withdrawn', '23.3.0'), 'withdraws itself'),
+                (self.dir, '23.3.0', ('--rule-cancelled',), 'no release with a mandatory rule is withdrawn'), (self.dir, '23.3.0', ('--withdrawn', '23.1.1x'), 'is not a version'),
+                (self.dir, '23.3.0', ('--rule-cancelled', '--withdrawn', '23.1.0'), 'no release with a mandatory rule is withdrawn'),
                 (self.make_next(self.dir, '23.2.0', keys=(OWNER,)), '23.3.0', (), "a second signer's signature is missing")):
             with self.subTest(version=version, args=[a[:20] for a in args]):
                 self.assertIn(reason, self.make_next(previous, version, *args))
