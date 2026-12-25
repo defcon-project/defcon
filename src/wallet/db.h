@@ -123,6 +123,10 @@ public:
      */
     virtual bool Backup(const std::string& strDest) const = 0;
 
+    /** Backup for a caller that holds a lock which a user of the database may wait for: it does not wait for the database to
+     *  be free, as Backup may. std::nullopt if something uses it, and no copy is made then. */
+    virtual std::optional<bool> TryBackup(const std::string& strDest) const { return Backup(strDest); }
+
     /** Make sure all changes are flushed to database file.
      */
     virtual void Flush() = 0;

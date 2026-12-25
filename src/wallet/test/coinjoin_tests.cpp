@@ -2,6 +2,10 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#if defined(HAVE_CONFIG_H)
+#include <config/bitcoin-config.h>
+#endif
+
 #include <test/util/setup_common.h>
 
 #include <coinjoin/client.h>
@@ -794,7 +798,54 @@ class BackedUpDatabase : public DummyDatabase
 {
 public:
     bool SupportsAutoBackup() override { return true; }
+    std::optional<bool> TryBackup(const std::string&) const override { return in_use ? std::nullopt : std::make_optional(true); }
+    bool in_use{false};
 };
+
+#ifdef USE_BDB // without it there are no automatic backups
+// While something else uses the wallet's database, as a rescan does, an attempt that needs a new backup ends without it, and the next
+// one tries again. Before, it waited for the database with the lock of the wallet held, for which the rescan waits: neither ended.
+BOOST_FIXTURE_TEST_CASE(coinjoin_attempt_does_not_wait_for_the_database, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int backups{nWalletBackups};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            nWalletBackups = backups;
+            gArgs.ForceRemoveArg("keypool");
+        }
+    } restore_options;
+    constexpr int KEY_POOL{120};
+    CCoinJoinClientOptions::SetEnabled(true);
+    nWalletBackups = 2;
+    gArgs.ForceSetArg("-keypool", ToString(KEY_POOL));
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+
+    auto database{std::make_unique<BackedUpDatabase>()};
+    bool& in_use{database->in_use};
+    const auto mixing{std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "mixing", std::move(database))};
+    WITH_LOCK(mixing->cs_wallet, mixing->SetupLegacyScriptPubKeyMan());
+    BOOST_REQUIRE(mixing->TopUpKeyPool());
+    mixing->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_STOP; // enough to go on, few enough for a new backup
+    const std::unique_ptr<CCoinJoinClientQueueManager> no_queue;
+    CCoinJoinClientManager manager(mixing, *Assert(m_node.cj_ctx)->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *Assert(m_node.llmq_ctx)->isman, no_queue, /*is_masternode=*/false);
+    BOOST_REQUIRE(manager.StartMixing());
+    CoinJoinLogLines log;
+    for (const bool busy : {true, true, false}) {
+        in_use = busy;
+        manager.DoAutomaticDenominating(*m_node.chainman, *m_node.connman, *m_node.mempool);
+        BOOST_CHECK_EQUAL(log.Logged("CheckAutomaticBackup -- Keys left since latest backup"), !busy); // the attempt went on
+        BOOST_CHECK_EQUAL(mixing->nKeysLeftSinceAutoBackup, busy ? COINJOIN_KEYS_THRESHOLD_STOP : KEY_POOL);
+        BOOST_CHECK(manager.IsMixing());
+        BOOST_CHECK(nWalletBackups == 2);
+    }
+}
+#endif // USE_BDB
 
 // A backup that failed keeps backups off, and with them mixing, until the next start. Another wallet that is locked, and
 // whose backup is made at the same time, does not put its own mark (-2) in the place of that (-1), and an unlock that

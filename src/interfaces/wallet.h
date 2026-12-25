@@ -92,7 +92,7 @@ public:
     //! Back up wallet.
     virtual bool backupWallet(const std::string& filename) = 0;
 
-    //! Automatically backup up wallet.
+    //! Automatically backup up wallet. False without an error or a warning if something, as a rescan, uses its database now.
     virtual bool autoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings) = 0;
 
     //! Get the number of keys since the last auto backup

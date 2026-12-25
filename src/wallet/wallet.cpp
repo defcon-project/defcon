@@ -6119,12 +6119,13 @@ static bool IsAutoBackupOf(const std::string& filename, const std::string& walle
     return true;
 }
 
-bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made_out)
+bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made_out, bool* in_use)
 {
     bool made{false};
     bool result{false};
+    if (in_use) *in_use = false;
     try {
-        result = TryAutoBackupWallet(wallet_path, error_string, warnings, made);
+        result = TryAutoBackupWallet(wallet_path, error_string, warnings, made, in_use);
     } catch (const fs::filesystem_error& e) {
         const std::string reason{fsbridge::get_filesystem_error_message(e)};
         warnings.push_back(made ? strprintf(_("Failed to delete backup, error: %s"), reason)
@@ -6138,7 +6139,7 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
     return result;
 }
 
-bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made)
+bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made, bool* in_use)
 {
     std::string strWalletName = GetName();
     if (strWalletName.empty()) {
@@ -6205,7 +6206,14 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
         LOCK(cs_wallet);
         fs::path backupFile = backupsDir / (strWalletName + dateTimeStr);
         backupFile.make_preferred();
-        if (!BackupWallet(fs::PathToString(backupFile))) {
+        const std::string dest{fs::PathToString(backupFile)};
+        const std::optional<bool> copied{in_use ? GetDatabase().TryBackup(dest) : BackupWallet(dest)};
+        if (!copied) {
+            *in_use = true;
+            WalletLogPrintf("The wallet's database is in use, no automatic backup is made now\n");
+            return false;
+        }
+        if (!*copied) {
             warnings.push_back(strprintf(_("Failed to create backup %s!"), fs::PathToString(backupFile)));
             WalletLogPrintf("%s\n", Join(warnings, Untranslated("\n")).original);
             nWalletBackups = -1;
@@ -6303,9 +6311,10 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
     return true;
 }
 #elif defined(USE_SQLITE)
-bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made)
+bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made, bool* in_use)
 {
     if (made) *made = false;
+    if (in_use) *in_use = false;
     WalletLogPrintf("Automatic wallet backups are currently only supported with Berkeley DB!\n");
     return false;
 }

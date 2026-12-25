@@ -841,7 +841,7 @@ private:
     bool Unlock(const CKeyingMaterial& vMasterKeyIn, bool fForMixingOnly = false, bool accept_no_keys = false);
 
     //! AutoBackupWallet without its catch.
-    bool TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made);
+    bool TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made, bool* in_use);
 
     //! Puts back, when it goes out of scope, the unlock mode the wallet had when it was made: locked, unlocked for mixing
     //! and staking only, or fully unlocked. For code that locks and unlocks the wallet for its own work, on every way
@@ -1625,8 +1625,9 @@ public:
     static bool InitAutoBackup();
     //! What the file system throws on the way is a warning too, not a reason to stop loading or creating the wallet.
     //! `made`, if given, tells whether there is a new backup: false is returned for one that is made, too, if there is
-    //! something to warn of.
-    bool AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made = nullptr);
+    //! something to warn of. With `in_use`, an open wallet whose database something else uses is not backed up, and `in_use`
+    //! is true, else false: the user of the database, as a rescan, may wait for cs_wallet, which the copy holds.
+    bool AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made = nullptr, bool* in_use = nullptr);
 
     bool BackupWallet(const std::string& strDest) const;
 

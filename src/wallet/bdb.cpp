@@ -744,38 +744,39 @@ bool BerkeleyDatabase::PeriodicFlush()
 
 bool BerkeleyDatabase::Backup(const std::string& strDest) const
 {
-    while (true)
-    {
-        {
-            LOCK(cs_db);
-            if (m_refcount <= 0)
-            {
-                // Flush log data to the dat file
-                env->CloseDb(strFile);
-                env->CheckpointLSN(strFile);
-
-                // Copy wallet file
-                fs::path pathSrc = env->Directory() / strFile;
-                fs::path pathDest(fs::PathFromString(strDest));
-                if (fs::is_directory(pathDest))
-                    pathDest /= fs::PathFromString(strFile);
-
-                try {
-                    if (fs::exists(pathDest) && fs::equivalent(pathSrc, pathDest)) {
-                        LogPrintf("cannot backup to wallet source file %s\n", fs::PathToString(pathDest));
-                        return false;
-                    }
-
-                    fs::copy_file(pathSrc, pathDest, fs::copy_options::overwrite_existing);
-                    LogPrintf("copied %s to %s\n", strFile, fs::PathToString(pathDest));
-                    return true;
-                } catch (const fs::filesystem_error& e) {
-                    LogPrintf("error copying %s to %s - %s\n", strFile, fs::PathToString(pathDest), fsbridge::get_filesystem_error_message(e));
-                    return false;
-                }
-            }
-        }
+    while (true) {
+        if (const auto copied{TryBackup(strDest)}) return *copied;
         UninterruptibleSleep(std::chrono::milliseconds{100});
+    }
+}
+
+std::optional<bool> BerkeleyDatabase::TryBackup(const std::string& strDest) const
+{
+    LOCK(cs_db);
+    if (m_refcount > 0) return std::nullopt;
+
+    // Flush log data to the dat file
+    env->CloseDb(strFile);
+    env->CheckpointLSN(strFile);
+
+    // Copy wallet file
+    fs::path pathSrc = env->Directory() / strFile;
+    fs::path pathDest(fs::PathFromString(strDest));
+    if (fs::is_directory(pathDest))
+        pathDest /= fs::PathFromString(strFile);
+
+    try {
+        if (fs::exists(pathDest) && fs::equivalent(pathSrc, pathDest)) {
+            LogPrintf("cannot backup to wallet source file %s\n", fs::PathToString(pathDest));
+            return false;
+        }
+
+        fs::copy_file(pathSrc, pathDest, fs::copy_options::overwrite_existing);
+        LogPrintf("copied %s to %s\n", strFile, fs::PathToString(pathDest));
+        return true;
+    } catch (const fs::filesystem_error& e) {
+        LogPrintf("error copying %s to %s - %s\n", strFile, fs::PathToString(pathDest), fsbridge::get_filesystem_error_message(e));
+        return false;
     }
 }
 
