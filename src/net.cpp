@@ -3980,8 +3980,11 @@ void CConnman::OpenNetworkConnection(const CAddress& addrConnect, bool fCountFai
     };
 
     if (!pszDest) {
-        // banned, discouraged or exact match?
-        if ((m_banman && (m_banman->IsDiscouraged(addrConnect) || m_banman->IsBanned(addrConnect))) || AlreadyConnectedToAddress(addrConnect))
+        // banned, discouraged or exact match? A masternode connection is made to a discouraged address as well.
+        // ThreadOpenMasternodeConnections counts an attempt before it comes here: if it ended here, a masternode that shares
+        // its address with a peer that misbehaved would look unreachable (OutboundFailedTooManyTimes).
+        const bool avoid_discouraged{masternode_connection != MasternodeConn::IsConnection};
+        if ((m_banman && ((avoid_discouraged && m_banman->IsDiscouraged(addrConnect)) || m_banman->IsBanned(addrConnect))) || AlreadyConnectedToAddress(addrConnect))
             return;
         // connecting to ourselves?
         if (addrConnect.GetPort() == GetListenPort() && IsLocal(addrConnect)) {
