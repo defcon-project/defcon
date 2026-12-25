@@ -2140,9 +2140,9 @@ bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate, con
             // denoms, yet we can't mix the remaining nBalanceToDenominate because it's smaller than
             // nDenomValue (and thus denomsToCreateBal == 0), so the target would never get reached
             // even when there is enough funds for that.
-            int denomsToCreateBal = (nBalanceToDenominate / nDenomValue) + 1;
-            // Use the smaller value
-            int denomsToCreate = denomsToCreateValue > denomsToCreateBal ? denomsToCreateBal : denomsToCreateValue;
+            const CAmount denomsToCreateBal{(nBalanceToDenominate / nDenomValue) + 1};
+            // Use the smaller value. The other one can be more than an int holds, for a small denomination and a large target.
+            const int denomsToCreate{static_cast<int>(std::min<CAmount>(denomsToCreateValue, denomsToCreateBal))};
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- 2 - nBalanceToDenominate: %f, nDenomValue: %f, denomsToCreateValue: %d, denomsToCreateBal: %d\n",
                                          __func__, (float) nBalanceToDenominate / COIN, (float) nDenomValue / COIN, denomsToCreateValue, denomsToCreateBal);
             auto it = mapDenomCount.find(nDenomValue);

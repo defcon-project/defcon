@@ -2352,10 +2352,12 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_old_makers_leave_dfcn_scale_candidates, CTransa
     }));
 }
 
-// The denominations for `target` DFCN from a coin that is 20 DFCN larger, with the given goal per denomination, in a wallet
-// without any: the creator returns, and what it made is worth about the target.
-static void CreatesDenominationsFor(CTransactionBuilderTestSetup& setup, int goal, int target)
+// The denominations for `target` DFCN from a coin of `money` DFCN, by default 20 more than the target, with the given goal per
+// denomination, in a wallet without any: the creator returns, and what it made is worth about the smaller of the two, if the
+// outputs that one transaction may have are enough for that.
+static void CreatesDenominationsFor(CTransactionBuilderTestSetup& setup, int goal, int target, int money = 0)
 {
+    if (money == 0) money = target + 20;
     struct RestoreOptions {
         const bool enabled{CCoinJoinClientOptions::IsEnabled()};
         const int goal{CCoinJoinClientOptions::GetDenomsGoal()};
@@ -2369,7 +2371,7 @@ static void CreatesDenominationsFor(CTransactionBuilderTestSetup& setup, int goa
     CCoinJoinClientOptions::SetDenomsGoal(goal);
     auto& node{setup.m_node};
     const CScript script{GetScriptForDestination(PKHash(setup.NewWalletKey().GetPubKey()))};
-    const CAmount amount{(target + 20) * COIN};
+    const CAmount amount{money * COIN};
     const COutPoint coin{setup.OutputOf(setup.PayOutputs({{script, amount}}, true), script, amount)};
     setup.LockAllBut({coin});
     BOOST_REQUIRE(node.cj_ctx->walletman->DoForClient(setup.wallet->GetName(), [&](CCoinJoinClientManager& clientman) {
@@ -2383,8 +2385,9 @@ static void CreatesDenominationsFor(CTransactionBuilderTestSetup& setup, int goa
     for (const auto& denomination : CoinJoin::GetStandardDenominations()) {
         made += denomination * WITH_LOCK(setup.wallet->cs_wallet, return setup.wallet->CountInputsWithAmount(denomination));
     }
-    // short of the target by less than the smallest denomination, or over it by less than the largest
-    BOOST_CHECK_GT(made, target * COIN - CoinJoin::GetSmallestDenomination());
+    // short of the target by less than the smallest denomination, or over it by less than the largest; where the money is used
+    // up, the collateral and the fee are missing as well
+    BOOST_CHECK_GT(made, money < target ? money * COIN - 2 * CoinJoin::GetSmallestDenomination() : target * COIN - CoinJoin::GetSmallestDenomination());
     BOOST_CHECK_LT(made, target * COIN + CoinJoin::GetStandardDenominations().front());
 }
 
@@ -2399,6 +2402,13 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_creating_denominations_ends, CTransactionBuilde
 BOOST_FIXTURE_TEST_CASE(coinjoin_creating_denominations_ends_with_the_default_goal, CTransactionBuilderTestSetup)
 {
     CreatesDenominationsFor(*this, DEFAULT_COINJOIN_DENOMS_GOAL, /*target=*/130);
+}
+
+// A target of 3 000 000 DFCN is 2 999 970 000 of the smallest denomination, more than an int holds. The creator uses up the
+// money there is. Before the change the count turned negative and an exception ended the node.
+BOOST_FIXTURE_TEST_CASE(coinjoin_creating_denominations_for_a_very_large_target, CTransactionBuilderTestSetup)
+{
+    CreatesDenominationsFor(*this, /*goal=*/10, /*target=*/3000000, /*money=*/32);
 }
 
 // CJ4-B2b2: the wallet side of the DFCN-scale attempt, which no caller uses yet. For a DFCN-scale bit the selector takes
