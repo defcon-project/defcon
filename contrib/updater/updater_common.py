@@ -32,6 +32,9 @@ HANDOVER = Path('/run/defcon-updater-fetch')
 RESULT = 'result.json'          # in there: how the check went
 SEEN = 'seen.json'              # in there: the manifest of the newest release and its signatures, as one file: they belong together
 ROOT_STATE = Path('/var/lib/defcon-updater-root')  # written by root only: what is known of the releases
+STATE = Path('/var/lib/defcon-updater')            # of the user of the updater
+RELEASE = 'release'             # in there: the files of the newest release, once they were asked for
+PLATFORM = 'linux64'            # the name of the Linux archive in the manifest
 MEMORY = Path('/run')           # where root makes its own copies of what it checks
 SIGNERS = Path(manifest.__file__).resolve().parent / 'signers.json'
 PAIR = (manifest.MANIFEST, manifest.SIGNATURES)
@@ -54,10 +57,12 @@ def plain(text, limit=300):
     return text if len(text) <= limit else text[:limit] + '...'
 
 
-def run(command, user=None, timeout=60):
-    """Run a program. Returns its exit status and the first 64 KiB of what it prints. As root, `user` is who it runs as: programs
-    that read files of the node, or that only have to say something, never run as root."""
-    become = None
+def run(command, user=None, timeout=60, groups=(), whole=False, line=None, home='/'):
+    """Run a program. Returns its exit status and the first 64 KiB of what it prints; if the whole of it is asked for, more is an
+    error. As root, `user` is who it runs as, in the groups with these numbers, the main one first, or only in the user's main one:
+    programs that read files of the node, or that only have to say something, never run as root unless the node does. `line` is what
+    it can read from its input, where nobody else sees it."""
+    become, given = None, subprocess.DEVNULL
     if user and os.geteuid() == 0:
         try:
             entry = pwd.getpwnam(user)
@@ -65,15 +70,22 @@ def run(command, user=None, timeout=60):
             raise UpdaterError(f'{command[0]}: there is no user {user} to run it') from e
 
         def become():
-            os.setgroups([])
-            os.setgid(entry.pw_gid)
+            os.setgroups(list(groups))
+            os.setgid(groups[0] if groups else entry.pw_gid)
             os.setuid(entry.pw_uid)
 
     try:
-        process = subprocess.Popen([str(c) for c in command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   env=ENVIRONMENT, cwd='/', start_new_session=True, preexec_fn=become)
+        if line is not None:
+            given = os.memfd_create('line')  # it is in memory only
+            os.write(given, line.encode('utf-8', 'surrogateescape') + b'\n')
+            os.lseek(given, 0, os.SEEK_SET)
+        process = subprocess.Popen([str(c) for c in command], stdin=given, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   env={**ENVIRONMENT, 'HOME': home}, cwd='/', start_new_session=True, preexec_fn=become)
     except (OSError, subprocess.SubprocessError) as e:
         raise UpdaterError(f'{command[0]}: {plain(e)}') from e
+    finally:
+        if given != subprocess.DEVNULL:
+            os.close(given)
     said, end = b'', time.monotonic() + timeout
     try:
         with process.stdout as pipe, selectors.DefaultSelector() as ready:
@@ -85,6 +97,8 @@ def run(command, user=None, timeout=60):
                 block = os.read(pipe.fileno(), OUTPUT)
                 if not block:
                     break
+                if whole and len(said) + len(block) > OUTPUT:
+                    raise UpdaterError(f'{command[0]}: it prints more than {OUTPUT >> 10} KiB')
                 said += block[:OUTPUT - len(said)]
         left = end - time.monotonic()
         if left <= 0:
@@ -101,11 +115,11 @@ def run(command, user=None, timeout=60):
         if isinstance(e, OSError):
             raise UpdaterError(f'{command[0]}: {plain(e)}') from e
         raise
-    return process.returncode, said.decode('utf-8', 'replace')
+    return process.returncode, said.decode('utf-8', 'surrogateescape' if whole else 'replace')
 
 
 class Config:
-    """/etc/defcon-updater.conf: written by the installer, for root to change."""
+    """/etc/defcon-updater.conf, which is for root to change."""
 
     def __init__(self, path=CONFIG):
         parser = configparser.ConfigParser(interpolation=None)
@@ -125,13 +139,21 @@ class Config:
             raise UpdaterError(f'{path}: a path has to be a full one')
 
 
+def not_loaded(unit, state):
+    """Why there is no such service to work with."""
+    return f'there is no service {unit} here' if state == 'not-found' else f'systemd cannot use the file of {unit} ({plain(state)}): see "systemctl status {unit}"'
+
+
 def node_programs(config, timeout=60):
     """The directory of the node's programs: that of the configuration if it has one, or else the one the service has now."""
     if config.programs:
         return Path(config.programs)
     status, said = run([SYSTEMCTL, 'show', '--property=LoadState', '--property=ExecStart', '--', config.unit], timeout=timeout)
-    if status != 0 or 'LoadState=loaded' not in said.splitlines():
-        raise UpdaterError(f'there is no service {config.unit} here' if status == 0 else f'systemctl show {config.unit}: {plain(said)}')
+    state = re.search('^LoadState=(.*)$', said, re.MULTILINE)
+    if status != 0 or not state:
+        raise UpdaterError(f'systemctl show {config.unit}: {plain(said)}')
+    if state.group(1) != 'loaded':
+        raise UpdaterError(not_loaded(config.unit, state.group(1)))
     programs = re.findall(r'^ExecStart=\{ path=(.*?) ; argv\[\]=', said, re.MULTILINE)
     if len(programs) != 1 or not re.fullmatch('/(.*/)?defcond', programs[0]):
         raise UpdaterError(f'{config.unit} does not start defcond itself, with its full path, but {plain(", ".join(programs)) or "nothing"}')

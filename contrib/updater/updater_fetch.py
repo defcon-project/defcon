@@ -1,25 +1,27 @@
 # Copyright (c) 2026 The DeFCoN Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""The part of defcon-updater that uses the network. It runs without privileges, and writes nothing to the disk.
+"""The part of defcon-updater that uses the network. It runs without privileges.
 
-It asks for the manifest of the newest release, and hands it over when its signatures are good. It remembers nothing from one check
-to the next: root checks the manifest again, and judges whether the release is older than one that was there before."""
+Once a day it asks for the manifest of the newest release, and hands it over when its signatures are good, without writing anything to
+the disk. When the operator asks for it, it gets the files of that release as well, and keeps them until there is a newer one. Which releases it has seen it does not remember: root checks all of it again, and judges whether the release is older than one before."""
 
 import http.client
 import json
+import os
+from pathlib import Path
+import shutil
 import ssl
 import tempfile
 import time
-import os
-from pathlib import Path
 import urllib.error
 import urllib.request
 
-from updater_common import PAIR, RESULT, SEEN, UpdaterError, manifest, plain
+from updater_common import PAIR, PLATFORM, RELEASE, RESULT, SEEN, UpdaterError, manifest, plain
 
 SITE = 'https://github.com/defcon-project/defcon/releases'
 DEADLINE = 5 * 60               # seconds for a whole check, looked at with every block; systemd ends the service after ten minutes
+LONG_DEADLINE = 45 * 60         # the same with an archive, and there after an hour
 BLOCK = 1 << 16
 SMALL = 200 << 10               # bytes the manifest and the signatures may have each: as one file they have to fit into MAX_JSON
 
@@ -51,10 +53,10 @@ class Site:
                                                   urllib.request.HTTPSHandler(context=ssl.create_default_context()))
         self.opener.addheaders = [('User-Agent', 'defcon-updater')]
 
-    def get(self, name, path, limit):
-        """Write this file of the newest release to the path. More than the limit is refused."""
+    def get(self, name, path, limit, tag=None):
+        """Write this file of the release with the tag, or of the newest one, to the path. More than the limit is refused."""
         try:
-            with self.opener.open(f'{SITE}/latest/download/{name}', timeout=60) as answer, path.open('xb') as f:
+            with self.opener.open(f'{SITE}/download/{tag}/{name}' if tag else f'{SITE}/latest/download/{name}', timeout=60) as answer, path.open('xb') as f:
                 left = limit
                 while True:
                     block = answer.read1(min(BLOCK, left + 1))  # what there is: a slow server does not hold up the look at the clock
@@ -84,7 +86,7 @@ class Files:
     def __init__(self, directory):
         self.directory = directory
 
-    def get(self, name, path, limit):
+    def get(self, name, path, limit, tag=None):
         try:
             with (self.directory / name).open('rb') as f:
                 content = f.read(limit + 1)
@@ -124,3 +126,42 @@ def check(config, handover, signers, site):
         print(f'The check failed: {error}')
     (handover / RESULT).write_text(json.dumps({'version': version, 'error': error}), encoding='utf-8')
     return version, error
+
+
+def get_release(release, new, network, signers, site):
+    """Get the manifest of the newest release and its Linux archive into `new`, checked, and put that in the place of `release`.
+    Returns the version, and whether its files were there already."""
+    for name in PAIR:
+        site.get(name, new / name, SMALL)
+    data, raw, _ = manifest.verify_manifest(new, network, signers)
+    version, package = data['version'], [p for p in data['packages'] if p['platform'] == PLATFORM][:1]
+    if not package:
+        raise UpdaterError(f'v{version} has no package for {PLATFORM}')
+    try:
+        if (release / manifest.MANIFEST).read_bytes() == raw:
+            manifest.verify(release, network, version, signers, PLATFORM)
+            return version, True
+    except (OSError, manifest.BadRelease):
+        pass
+    shutil.rmtree(release, ignore_errors=True)  # older or damaged: of no use any more
+    site.get(package[0]['file'], new / package[0]['file'], package[0]['size'], data['tag'])
+    manifest.verify(new, network, version, signers, PLATFORM)
+    new.rename(release)
+    return version, False
+
+
+def download(config, state, signers, site):
+    """Get the files of the newest release, for root to take. How it went is for root to read. Returns the exit status."""
+    new, failed = state / 'new', 0
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir(mode=0o755)
+    try:
+        version, there = get_release(state / RELEASE, new, config.network, signers, site)
+        text = f'v{version} is {"here already" if there else "downloaded"}, and its signatures and hashes are good.'
+    except (UpdaterError, manifest.BadRelease, OSError) as e:
+        text, failed = f'the download failed: {plain(e)}', 1
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
+    print(text)
+    (state / RESULT).write_text(json.dumps({'text': text}), encoding='utf-8')
+    return failed
