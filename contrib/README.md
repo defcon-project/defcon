@@ -12,5 +12,6 @@
 | Build the CI and development images | [Containers](containers/README.md) |
 | Extract the macOS SDK or build an application bundle | [macOS deployment](macdeploy/README.md) |
 | Sign a release and check a downloaded one | [Release manifest](release-manifest/README.md) |
+| Learn of new releases on a server | [Updater](updater/README.md) |
 
 Official release packages follow the [DeFCoN release process](../doc/release-process.md).

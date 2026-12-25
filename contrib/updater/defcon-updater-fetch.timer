@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a new signed DeFCoN release every day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=12h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

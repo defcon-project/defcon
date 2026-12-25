@@ -1,0 +1,37 @@
+[Unit]
+Description=Look for a new signed DeFCoN release
+Documentation=https://github.com/defcon-project/defcon/blob/v22.1.x/contrib/updater/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=defcon-updater
+ExecStart=/usr/local/bin/defcon-updater fetch
+# As root and outside the sandbox below: it has no network code, and checks a copy of its own.
+ExecStopPost=+/usr/local/bin/defcon-updater record
+TimeoutStartSec=600
+RuntimeDirectory=defcon-updater-fetch
+RuntimeDirectoryMode=0755
+UMask=0022
+
+# The node on this server comes first.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=

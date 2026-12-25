@@ -91,6 +91,9 @@ jobs:
       - name: Test the release manifest tool
         run: python3 contrib/release-manifest/test_release_manifest.py
 
+      - name: Test the updater
+        run: python3 contrib/updater/test_updater.py
+
   build-image:
     name: Build Image
     needs: changes

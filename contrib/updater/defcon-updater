@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -IB
+# Copyright (c) 2026 The DeFCoN Core developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""The command of defcon-updater, for /usr/local/bin. It takes code from one directory only, whoever starts it and wherever."""
+
+import sys
+
+sys.path.insert(0, '/usr/local/lib/defcon-updater')
+from defcon_updater import main  # noqa: E402
+
+sys.exit(main())
