@@ -332,6 +332,8 @@ struct Peer {
     int m_misbehavior_score GUARDED_BY(m_misbehavior_mutex){0};
     /** Whether this peer should be disconnected and marked as discouraged (unless it has NetPermissionFlags::NoBan permission). */
     bool m_should_discourage GUARDED_BY(m_misbehavior_mutex){false};
+    /** The score before and after the step that set m_should_discourage, and its reason, for the log. */
+    std::string m_discourage_reason GUARDED_BY(m_misbehavior_mutex);
 
     /** Protects block inventory data members */
     Mutex m_block_inv_mutex;
@@ -906,7 +908,7 @@ private:
     void _RelayTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     /** Helpers to process result of external handlers of message */
-    void ProcessPeerMsgRet(const PeerMsgRet& ret, CNode& pfrom) EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
+    void ProcessPeerMsgRet(const PeerMsgRet& ret, CNode& pfrom, const std::string& msg_type) EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
 
     /** Hold an MNAUTH received before blockchain sync (see Peer::m_deferred_mnauth). */
     void DeferMNAuthUntilSynced(const CNode& pfrom, Peer& peer, const CDataStream& vRecv);
@@ -967,6 +969,9 @@ private:
      * @return                True if the peer was marked for disconnection in this function
      */
     bool MaybeDiscourageAndDisconnect(CNode& pnode, Peer& peer);
+
+    /** Log, without -debug too, why the address of the peer gets marked as discouraged, if it is the address of a masternode. */
+    void LogDiscouragedMasternode(const CNode& pnode, const std::string& reason) const;
 
     void ProcessOrphanTx(std::set<uint256>& orphan_work_set) EXCLUSIVE_LOCKS_REQUIRED(cs_main, g_cs_orphans)
         EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
@@ -2435,6 +2440,7 @@ void PeerManagerImpl::Misbehaving(const NodeId pnode, const int howmuch, const s
     if (score_now >= DISCOURAGEMENT_THRESHOLD && score_before < DISCOURAGEMENT_THRESHOLD) {
         warning = " DISCOURAGE THRESHOLD EXCEEDED";
         peer->m_should_discourage = true;
+        peer->m_discourage_reason = strprintf("%d -> %d%s", score_before, score_now, message_prefixed);
         ::g_stats_client->inc("misbehavior.banned", 1.0f);
     } else {
         ::g_stats_client->count("misbehavior.amount", howmuch, 1.0);
@@ -2459,6 +2465,7 @@ bool PeerManagerImpl::IsBanned(NodeId pnode)
 bool PeerManagerImpl::MaybePunishNodeForBlock(NodeId nodeid, const BlockValidationState& state,
                                               bool via_compact_block, const std::string& message)
 {
+    const std::string reason{message.empty() ? "rejected block: " + state.ToString() : message};
     switch (state.GetResult()) {
     case BlockValidationResult::BLOCK_RESULT_UNSET:
         break;
@@ -2466,7 +2473,7 @@ bool PeerManagerImpl::MaybePunishNodeForBlock(NodeId nodeid, const BlockValidati
     case BlockValidationResult::BLOCK_CONSENSUS:
     case BlockValidationResult::BLOCK_MUTATED:
         if (!via_compact_block) {
-            Misbehaving(nodeid, 100, message);
+            Misbehaving(nodeid, 100, reason);
             return true;
         }
         break;
@@ -2481,7 +2488,7 @@ bool PeerManagerImpl::MaybePunishNodeForBlock(NodeId nodeid, const BlockValidati
             // Discourage outbound (but not inbound) peers if on an invalid chain.
             // Exempt HB compact block peers. Manual connections are always protected from discouragement.
             if (!via_compact_block && !node_state->m_is_inbound) {
-                Misbehaving(nodeid, 100, message);
+                Misbehaving(nodeid, 100, reason);
                 return true;
             }
             break;
@@ -2489,12 +2496,12 @@ bool PeerManagerImpl::MaybePunishNodeForBlock(NodeId nodeid, const BlockValidati
     case BlockValidationResult::BLOCK_INVALID_HEADER:
     case BlockValidationResult::BLOCK_CHECKPOINT:
     case BlockValidationResult::BLOCK_INVALID_PREV:
-        Misbehaving(nodeid, 100, message);
+        Misbehaving(nodeid, 100, reason);
         return true;
     // Conflicting (but not necessarily invalid) data or different policy:
     case BlockValidationResult::BLOCK_MISSING_PREV:
     case BlockValidationResult::BLOCK_CHAINLOCK:
-        Misbehaving(nodeid, 10, message);
+        Misbehaving(nodeid, 10, reason);
         return true;
     case BlockValidationResult::BLOCK_RECENT_CONSENSUS_CHANGE:
     case BlockValidationResult::BLOCK_TIME_FUTURE:
@@ -2514,7 +2521,7 @@ bool PeerManagerImpl::MaybePunishNodeForTx(NodeId nodeid, const TxValidationStat
     case TxValidationResult::TX_CONSENSUS:
         {
             LOCK(cs_main);
-            Misbehaving(nodeid, 100, message);
+            Misbehaving(nodeid, 100, message.empty() ? "rejected transaction: " + state.ToString() : message);
             return true;
         }
     // Conflicting (but not necessarily invalid) data or different policy:
@@ -4638,9 +4645,12 @@ void PeerManagerImpl::ProcessBlock(CNode& node, const std::shared_ptr<const CBlo
     }
 }
 
-void PeerManagerImpl::ProcessPeerMsgRet(const PeerMsgRet& ret, CNode& pfrom)
+void PeerManagerImpl::ProcessPeerMsgRet(const PeerMsgRet& ret, CNode& pfrom, const std::string& msg_type)
 {
-    if (!ret) Misbehaving(pfrom.GetId(), ret.error().score, ret.error().message);
+    if (ret) return;
+    // When the handler gives no reason, the type of the message stands for it
+    const std::string& reason{ret.error().message};
+    Misbehaving(pfrom.GetId(), ret.error().score, reason.empty() ? msg_type + " message" : reason);
 }
 
 void PeerManagerImpl::DeferMNAuthUntilSynced(const CNode& pfrom, Peer& peer, const CDataStream& vRecv)
@@ -4695,7 +4705,7 @@ void PeerManagerImpl::MaybeProcessDeferredMNAuth(CNode& node, Peer& peer)
     try {
         ProcessPeerMsgRet(CMNAuth::ProcessMessage(node, peer.m_their_services, m_connman, m_mn_metaman, m_mn_activeman,
                                                   m_mn_sync, m_dmnman->GetListAtChainTip(), NetMsgType::MNAUTH, vRecv),
-                          node);
+                          node, NetMsgType::MNAUTH);
     } catch (const std::exception& e) {
         LogPrint(BCLog::NET, "%s(mnauth, held): Exception '%s' (%s) caught, peer=%d\n", __func__, e.what(), typeid(e).name(), node.GetId());
     } catch (...) {
@@ -4926,9 +4936,9 @@ void PeerManagerImpl::ProcessMessage(
             if (cleanSubVer.find(strprintf("devnet.%s", gArgs.GetDevNetName())) == std::string::npos) {
                 LogPrintf("connected to wrong devnet. Reported version is %s, expected devnet name is %s\n", cleanSubVer, gArgs.GetDevNetName());
                 if (!pfrom.IsInboundConn())
-                    Misbehaving(pfrom.GetId(), 100); // don't try to connect again
+                    Misbehaving(pfrom.GetId(), 100, "missing expected devnet marker"); // don't try to connect again
                 else
-                    Misbehaving(pfrom.GetId(), 1); // whover connected, might just have made a mistake, don't ban him immediately
+                    Misbehaving(pfrom.GetId(), 1, "missing expected devnet marker"); // whover connected, might just have made a mistake, don't ban him immediately
                 pfrom.fDisconnect = true;
                 return;
             }
@@ -6623,16 +6633,16 @@ void PeerManagerImpl::ProcessMessage(
         //probably one the extensions
 #ifdef ENABLE_WALLET
         if (m_cj_ctx->queueman) {
-            ProcessPeerMsgRet(m_cj_ctx->queueman->ProcessMessage(pfrom, m_connman, *this, msg_type, vRecv), pfrom);
+            ProcessPeerMsgRet(m_cj_ctx->queueman->ProcessMessage(pfrom, m_connman, *this, msg_type, vRecv), pfrom, msg_type);
         }
         m_cj_ctx->walletman->ForEachCJClientMan([this, &pfrom, &msg_type, &vRecv](std::unique_ptr<CCoinJoinClientManager>& clientman) {
             clientman->ProcessMessage(pfrom, m_chainman.ActiveChainstate(), m_connman, m_mempool, msg_type, vRecv);
         });
 #endif // ENABLE_WALLET
-        ProcessPeerMsgRet(m_cj_ctx->server->ProcessMessage(pfrom, msg_type, vRecv), pfrom);
-        ProcessPeerMsgRet(m_sporkman.ProcessMessage(pfrom, m_connman, *this, msg_type, vRecv), pfrom);
+        ProcessPeerMsgRet(m_cj_ctx->server->ProcessMessage(pfrom, msg_type, vRecv), pfrom, msg_type);
+        ProcessPeerMsgRet(m_sporkman.ProcessMessage(pfrom, m_connman, *this, msg_type, vRecv), pfrom, msg_type);
         m_mn_sync.ProcessMessage(pfrom, msg_type, vRecv);
-        ProcessPeerMsgRet(m_govman.ProcessMessage(pfrom, m_connman, *this, msg_type, vRecv), pfrom);
+        ProcessPeerMsgRet(m_govman.ProcessMessage(pfrom, m_connman, *this, msg_type, vRecv), pfrom, msg_type);
         if (msg_type == NetMsgType::MNAUTH && !m_mn_sync.IsBlockchainSynced()) {
             DeferMNAuthUntilSynced(pfrom, *peer, vRecv);
         } else {
@@ -6641,7 +6651,7 @@ void PeerManagerImpl::ProcessMessage(
                 // both would read the second as a duplicate and punish it.
                 WITH_LOCK(peer->m_deferred_mnauth_mutex, peer->m_deferred_mnauth.reset());
             }
-            ProcessPeerMsgRet(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_mn_activeman, m_mn_sync, m_dmnman->GetListAtChainTip(), msg_type, vRecv), pfrom);
+            ProcessPeerMsgRet(CMNAuth::ProcessMessage(pfrom, peer->m_their_services, m_connman, m_mn_metaman, m_mn_activeman, m_mn_sync, m_dmnman->GetListAtChainTip(), msg_type, vRecv), pfrom, msg_type);
         }
         ProcessDSLMessage(pfrom, *peer, msg_type, vRecv);
         PostProcessMessage(m_llmq_ctx->quorum_block_processor->ProcessMessage(
@@ -6652,10 +6662,10 @@ void PeerManagerImpl::ProcessMessage(
                                           GetDataResponse::UNREQUESTED;
                                }),
                            pfrom.GetId());
-        ProcessPeerMsgRet(m_llmq_ctx->qdkgsman->ProcessMessage(pfrom, *this, is_masternode, msg_type, vRecv), pfrom);
-        ProcessPeerMsgRet(m_llmq_ctx->qman->ProcessMessage(pfrom, m_connman, msg_type, vRecv), pfrom);
+        ProcessPeerMsgRet(m_llmq_ctx->qdkgsman->ProcessMessage(pfrom, *this, is_masternode, msg_type, vRecv), pfrom, msg_type);
+        ProcessPeerMsgRet(m_llmq_ctx->qman->ProcessMessage(pfrom, m_connman, msg_type, vRecv), pfrom, msg_type);
         m_llmq_ctx->shareman->ProcessMessage(pfrom, *this, m_sporkman, msg_type, vRecv);
-        ProcessPeerMsgRet(m_llmq_ctx->sigman->ProcessMessage(pfrom, *this, msg_type, vRecv), pfrom);
+        ProcessPeerMsgRet(m_llmq_ctx->sigman->ProcessMessage(pfrom, *this, msg_type, vRecv), pfrom, msg_type);
 
         if (msg_type == NetMsgType::CLSIG) {
             if (llmq::AreChainLocksEnabled(m_sporkman)) {
@@ -6682,7 +6692,7 @@ void PeerManagerImpl::ProcessMessage(
             return; // CLSIG
         }
 
-        ProcessPeerMsgRet(m_llmq_ctx->isman->ProcessMessage(pfrom, *this, msg_type, vRecv), pfrom);
+        ProcessPeerMsgRet(m_llmq_ctx->isman->ProcessMessage(pfrom, *this, msg_type, vRecv), pfrom, msg_type);
         return;
     }
 
@@ -8345,8 +8355,30 @@ try
     return;
 }
 
+void PeerManagerImpl::LogDiscouragedMasternode(const CNode& pnode, const std::string& reason) const
+{
+    const CNetAddr& address{pnode.addr};
+    // A peer that a proxy reached by its name may have no address here, and a masternode may be registered without one
+    if (!m_dmnman || !address.IsValid()) return;
+    int masternodes{0};
+    try {
+        m_dmnman->GetListAtChainTip().ForEachMN(/*onlyValid=*/false, [&](const auto& dmn) {
+            if (address == dmn.pdmnState->addr) ++masternodes;
+        });
+    } catch (const std::exception& e) {
+        // SendMessages runs outside the dispatcher's try/catch: a list that cannot be read costs the line, not the thread
+        LogPrint(BCLog::NET, "%s: Exception '%s' caught, peer=%d\n", __func__, e.what(), pnode.GetId());
+    }
+    if (masternodes == 0) return;
+    const uint256 proTxHash{pnode.GetVerifiedProRegTxHash()};
+    LogPrintf("Discouraging %s, the address of %d masternode(s), because of peer=%d (%s), score %s\n",
+              address.ToStringAddr(), masternodes, pnode.GetId(),
+              proTxHash.IsNull() ? "not verified" : "masternode " + proTxHash.ToString(), reason);
+}
+
 bool PeerManagerImpl::MaybeDiscourageAndDisconnect(CNode& pnode, Peer& peer)
 {
+    std::string reason;
     {
         LOCK(peer.m_misbehavior_mutex);
 
@@ -8354,6 +8386,7 @@ bool PeerManagerImpl::MaybeDiscourageAndDisconnect(CNode& pnode, Peer& peer)
         if (!peer.m_should_discourage) return false;
 
         peer.m_should_discourage = false;
+        reason = peer.m_discourage_reason;
     } // peer.m_misbehavior_mutex
 
     if (pnode.HasPermission(NetPermissionFlags::NoBan)) {
@@ -8380,7 +8413,11 @@ bool PeerManagerImpl::MaybeDiscourageAndDisconnect(CNode& pnode, Peer& peer)
     // Normal case: Disconnect the peer only, but discourage all nodes sharing the address. Peers that share it (the
     // inbound ones that reach us through one Tor exit, say) are not the ones that misbehaved, and stay connected.
     LogPrint(BCLog::NET, "Disconnecting and discouraging peer %d!\n", peer.m_id);
-    if (m_banman) m_banman->Discourage(pnode.addr);
+    if (m_banman) {
+        // Once: not again while the address is marked
+        if (!m_banman->IsDiscouraged(pnode.addr)) LogDiscouragedMasternode(pnode, reason);
+        m_banman->Discourage(pnode.addr);
+    }
     pnode.fDisconnect = true;
     return true;
 }

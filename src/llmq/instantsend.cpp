@@ -1444,7 +1444,7 @@ std::unordered_set<uint256, StaticSaltedHasher> CInstantSendManager::ProcessPend
             if (batchVerifier.excusedSources.count(nodeId)) continue;
             // Let's not be too harsh, as the peer might simply be unlucky and might have sent us an old lock which
             // does not validate anymore due to changed quorums
-            peerman.Misbehaving(nodeId, 20);
+            peerman.Misbehaving(nodeId, 20, "invalid InstantSend lock");
         }
     }
     for (const auto& p : pend) {

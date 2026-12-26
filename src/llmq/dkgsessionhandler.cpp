@@ -139,7 +139,7 @@ bool CDKGPendingMessages::HasSeen(const uint256& hash) const
 void CDKGPendingMessages::Misbehaving(const NodeId from, const int score, PeerManager& peerman)
 {
     if (from == -1) return;
-    peerman.Misbehaving(from, score);
+    peerman.Misbehaving(from, score, "invalid DKG message");
 }
 
 void CDKGPendingMessages::Clear()

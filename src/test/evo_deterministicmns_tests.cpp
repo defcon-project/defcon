@@ -2,9 +2,11 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <test/util/logging.h>
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
 
+#include <banman.h>
 #include <base58.h>
 #include <chainparams.h>
 #include <consensus/validation.h>
@@ -42,6 +44,8 @@
 #include <llmq/dkgsession.h>
 #include <llmq/instantsend.h>
 #include <llmq/utils.h>
+#include <logging.h>
+#include <masternode/meta.h>
 
 #include <boost/test/unit_test.hpp>
 
@@ -1686,6 +1690,106 @@ void FuncDamagedHistoryStopsMessageHandling(TestChainSetup& setup)
     }
 }
 
+//! When the address of a masternode gets marked as discouraged, one line of the log tells why, without -debug=net. There
+//! is none while the address is marked already, and none for an address without a masternode.
+void FuncDiscouragedMasternodeAddressIsLogged(TestChainSetup& setup)
+{
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& dmnman = *Assert(setup.m_node.dmnman);
+    auto& banman = *Assert(setup.m_node.banman);
+    // A message goes through all handlers, and the one of MNAUTH requires the masternode metadata.
+    BOOST_REQUIRE(setup.m_node.mn_metaman->LoadCache(/*load_cache=*/false));
+
+    // A connman and a peer manager of the case's own: the fixture's connman is a plain CConnman, not a ConnmanTestMsg.
+    auto test_connman = std::make_unique<ConnmanTestMsg>(0x1337, 0x1337, *setup.m_node.addrman, *setup.m_node.netgroupman);
+    auto test_peerman = PeerManager::make(Params(), *test_connman, *setup.m_node.addrman, &banman,
+                                          chainman, *setup.m_node.mempool, *setup.m_node.mn_metaman, *setup.m_node.mn_sync,
+                                          *setup.m_node.govman, *setup.m_node.sporkman, /*mn_activeman=*/nullptr, setup.m_node.dmnman,
+                                          setup.m_node.cj_ctx, setup.m_node.llmq_ctx, setup.m_node.dslman, /*ignore_incoming_txs=*/false);
+    CConnman::Options options;
+    options.m_msgproc = test_peerman.get();
+    test_connman->Init(options);
+    auto& connman = *test_connman;
+    auto& peerman = *test_peerman;
+
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    uint256 protx_hash;
+    for (const int port : {1, 2}) { // two masternodes at one address
+        CKey owner_key;
+        CBLSSecretKey operator_key;
+        const auto tx_reg = CreateProRegTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, port,
+                                           GenerateRandomAddress(), setup.coinbaseKey, owner_key, operator_key);
+        setup.CreateAndProcessBlock({tx_reg}, setup.coinbaseKey);
+        protx_hash = tx_reg.GetHash();
+    }
+    dmnman.UpdatedBlockTip(WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip()));
+    const auto mn_list = dmnman.GetListAtChainTip();
+    BOOST_REQUIRE_EQUAL(mn_list.GetAllMNsCount(), 2U);
+    const std::string mn_address{Assert(mn_list.GetMN(protx_hash))->pdmnState->addr.ToStringAddr()};
+    const std::string other_address{"192.0.2.2"}; // for documentation, RFC 5737
+
+    struct NoNetCategory {
+        const bool was_on{LogInstance().WillLogCategory(BCLog::NET)};
+        NoNetCategory() { LogInstance().DisableCategory(BCLog::NET); }
+        ~NoNetCategory() { if (was_on) LogInstance().EnableCategory(BCLog::NET); }
+    } no_net_category;
+
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    NodeId id{0};
+    // Takes a peer from `host` to the threshold, and returns what the log says about its address.
+    const auto discourage = [&](const std::string& host, const uint256& verified, bool by_message)
+                                EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        CNode peer{/*id=*/id++,
+                   /*sock=*/nullptr,
+                   CAddress{LookupNumeric(host, 3), NODE_NETWORK},
+                   /*nKeyedNetGroupIn=*/0,
+                   /*nLocalHostNonceIn=*/0,
+                   CAddress{},
+                   /*addrNameIn=*/"",
+                   ConnectionType::INBOUND,
+                   /*inbound_onion=*/false};
+        connman.Handshake(peer, /*successfully_connected=*/true, ServiceFlags(NODE_NETWORK),
+                          ServiceFlags(NODE_NETWORK), PROTOCOL_VERSION, /*relay_txs=*/true);
+        if (!verified.IsNull()) peer.SetVerifiedProRegTxHash(verified);
+        if (by_message) {
+            // An empty spork message is worth 100 points, and its handler gives no reason.
+            connman.FlushSendBuffer(peer);
+            (void)connman.ReceiveMsgFrom(peer, CNetMsgMaker{peer.GetCommonVersion()}.Make(NetMsgType::SPORK));
+            peer.fPauseSend = false;
+            connman.ProcessMessagesOnce(peer);
+        } else {
+            peerman.Misbehaving(peer.GetId(), DISCOURAGEMENT_THRESHOLD - 10, "the first step");
+            peerman.Misbehaving(peer.GetId(), 10, "the last step");
+        }
+        std::vector<std::string> lines;
+        {
+            DebugLogHelper log{"Discouraging ", [&lines](const std::string* line) {
+                if (line != nullptr) lines.push_back(*line);
+                return false; // go on to the end, and none is no error
+            }};
+            BOOST_CHECK(peerman.SendMessages(&peer));
+        }
+        BOOST_CHECK(peer.fDisconnect);
+        BOOST_CHECK(banman.IsDiscouraged(peer.addr));
+        peerman.FinalizeNode(peer);
+        return lines;
+    };
+    const auto is_one_line = [](const std::vector<std::string>& lines, const std::string& text) {
+        BOOST_REQUIRE_EQUAL(lines.size(), 1U);
+        BOOST_CHECK_MESSAGE(lines[0].find(text) != std::string::npos, lines[0] << " does not have: " << text);
+    };
+
+    is_one_line(discourage(mn_address, protx_hash, /*by_message=*/false),
+                strprintf("Discouraging %s, the address of 2 masternode(s), because of peer=0 (masternode %s), "
+                          "score 90 -> 100: the last step", mn_address, protx_hash.ToString()));
+    BOOST_CHECK(discourage(mn_address, uint256{}, /*by_message=*/false).empty()); // marked already
+    BOOST_CHECK(discourage(other_address, uint256{}, /*by_message=*/false).empty()); // no masternode there
+
+    banman.ClearDiscouraged();
+    is_one_line(discourage(mn_address, uint256{}, /*by_message=*/true),
+                "because of peer=3 (not verified), score 0 -> 100: spork message");
+}
+
 //! A block shaped like a staked block past CheckBlock: a coinbase at vtx[0] with the
 //! empty first output and whatever the case adds behind it, and an empty-first-output
 //! coinstake at vtx[1].
@@ -2699,6 +2803,12 @@ BOOST_AUTO_TEST_CASE(damaged_history_stops_message_handling)
 {
     TestChainDIP3Setup setup;
     FuncDamagedHistoryStopsMessageHandling(setup);
+}
+
+BOOST_AUTO_TEST_CASE(discouraged_masternode_address_is_logged)
+{
+    TestChainDIP3Setup setup;
+    FuncDiscouragedMasternodeAddressIsLogged(setup);
 }
 
 BOOST_AUTO_TEST_CASE(undo_block_missing_diff_stops)

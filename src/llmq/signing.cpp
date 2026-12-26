@@ -642,7 +642,7 @@ bool CSigningManager::ProcessPendingRecoveredSigs(PeerManager& peerman)
                 LogPrint(BCLog::LLMQ, "CSigningManager::%s -- invalid recSig from other node, dropping the batch of peer=%d\n", __func__, nodeId);
             } else {
                 LogPrint(BCLog::LLMQ, "CSigningManager::%s -- invalid recSig from other node, banning peer=%d\n", __func__, nodeId);
-                peerman.Misbehaving(nodeId, 100);
+                peerman.Misbehaving(nodeId, 100, "invalid recovered signature");
             }
             continue;
         }
