@@ -701,6 +701,13 @@ size_t LegacyScriptPubKeyMan::KeypoolCountExternalKeys() const
     return setExternalKeyPool.size();
 }
 
+size_t LegacyScriptPubKeyMan::CountKeysLeft()
+{
+    LOCK(cs_KeyStore);
+    m_max_counted_index = m_max_keypool_index;
+    return setExternalKeyPool.size();
+}
+
 unsigned int LegacyScriptPubKeyMan::GetKeyPoolSize() const
 {
     LOCK(cs_KeyStore);
@@ -1676,6 +1683,11 @@ void LegacyScriptPubKeyMan::MarkReserveKeysAsUsed(int64_t keypool_id)
     std::set<int64_t> *setKeyPool = internal ? &setInternalKeyPool : &setExternalKeyPool;
     auto it = setKeyPool->begin();
 
+    // Where the wallet makes keys without HD, those that come in place of the ones removed here are in no backup yet, as after KeepDestination.
+    // Only a key up to m_max_counted_index comes off the count: a higher one was added after the count was set and is not in it.
+    // With HD keys a backup that has the seed gives them, too, and a wallet that makes no keys gets none in their place.
+    const bool count_as_used{CanGenerateKeys() && !IsHDEnabled()};
+
     WalletBatch batch(m_storage.GetDatabase());
     while (it != std::end(*setKeyPool)) {
         const int64_t& index = *(it);
@@ -1685,7 +1697,9 @@ void LegacyScriptPubKeyMan::MarkReserveKeysAsUsed(int64_t keypool_id)
         if (batch.ReadPool(index, keypool)) { //TODO: This should be unnecessary
             m_pool_key_to_index.erase(keypool.vchPubKey.GetID());
         }
-        batch.ErasePool(index);
+        const bool erased = batch.ErasePool(index);
+        // As in KeepDestination, not for a record that could not be erased
+        if (count_as_used && index <= m_max_counted_index) m_storage.KeepDestinationCallback(erased);
         WalletLogPrintf("keypool index %d removed\n", index);
         it = setKeyPool->erase(it);
     }

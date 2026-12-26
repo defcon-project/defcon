@@ -2074,7 +2074,10 @@ void CWallet::NewKeyPoolCallback()
 
 void CWallet::KeepDestinationCallback(bool erased)
 {
-    if (erased) --nKeysLeftSinceAutoBackup;
+    // Not below 0: more keys can leave the pool than are left of the last backup. In one step, so that the number that a new backup sets
+    // on another thread is not overwritten with one that was read before.
+    int64_t left{nKeysLeftSinceAutoBackup};
+    while (erased && left > 0 && !nKeysLeftSinceAutoBackup.compare_exchange_weak(left, left - 1)) {}
     if (!nWalletBackups) nKeysLeftSinceAutoBackup = 0;
 }
 
@@ -6272,7 +6275,8 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
         made = true;
 
         // Update nKeysLeftSinceAutoBackup using current external keypool size
-        nKeysLeftSinceAutoBackup = KeypoolCountExternalKeys();
+        auto legacy_spk_man = GetLegacyScriptPubKeyMan();
+        nKeysLeftSinceAutoBackup = legacy_spk_man ? legacy_spk_man->CountKeysLeft() : KeypoolCountExternalKeys();
         WalletLogPrintf("nKeysLeftSinceAutoBackup: %d\n", nKeysLeftSinceAutoBackup.load());
         if (IsLocked(true)) {
             warnings.push_back(_("Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool."));
