@@ -816,6 +816,11 @@ bool CCoinJoinClientManager::WaitForAnotherBlock() const
     return nCachedBlockHeight - nCachedLastSuccessBlock < nMinBlocksToWait;
 }
 
+bool CCoinJoinClientManager::HasSavedKeysFor(int outputs) const
+{
+    return !m_saved_keys_only || !m_wallet->IsLegacy() || m_wallet->nKeysLeftSinceAutoBackup - outputs >= COINJOIN_KEYS_THRESHOLD_WARNING;
+}
+
 bool CCoinJoinClientManager::CheckAutomaticBackup()
 {
     if (!CCoinJoinClientOptions::IsEnabled() || !IsMixing()) return false;
@@ -850,14 +855,14 @@ bool CCoinJoinClientManager::CheckAutomaticBackup()
         // We should never get here via mixing itself but probably something else is still actively using keypool
         strAutoDenomResult = strprintf(_("Very low number of keys left: %d") + Untranslated(", ") +
                                            _("no mixing available."),
-                                       m_wallet->nKeysLeftSinceAutoBackup);
+                                       m_wallet->nKeysLeftSinceAutoBackup.load());
         WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- %s\n", strAutoDenomResult.original);
         // It's getting really dangerous, stop mixing
         StopMixing();
         return false;
     } else if (m_wallet->nKeysLeftSinceAutoBackup < COINJOIN_KEYS_THRESHOLD_WARNING) {
         // Low number of keys left, but it's still more or less safe to continue
-        strAutoDenomResult = strprintf(_("Very low number of keys left: %d"), m_wallet->nKeysLeftSinceAutoBackup);
+        strAutoDenomResult = strprintf(_("Very low number of keys left: %d"), m_wallet->nKeysLeftSinceAutoBackup.load());
         WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- %s\n", strAutoDenomResult.original);
 
         if (fCreateAutoBackups) {
@@ -891,10 +896,25 @@ bool CCoinJoinClientManager::CheckAutomaticBackup()
             // Wait for something else (e.g. GUI action) to create automatic backup for us
             return false;
         }
+    } else if (m_wallet->nKeysLeftSinceAutoBackup < COINJOIN_KEYS_THRESHOLD_EARLY && gArgs.GetArg("-keypool", DEFAULT_KEYPOOL_SIZE) >= COINJOIN_KEYS_THRESHOLD_EARLY &&
+               WITH_LOCK(m_wallet->cs_wallet, return m_wallet->KeypoolCountExternalKeys()) >= COINJOIN_KEYS_THRESHOLD_EARLY) {
+        // One more transaction that makes denominations could take all the keys that are left, and mixing would stop for good. A new backup has
+        // enough of them, and so will the later ones, unless the key pool is set to be smaller. This makes it with the GUI, too, which asks the
+        // user when few are left. While the database is in use, by a rescan for example, mixing goes on, but for such transactions.
+        m_saved_keys_only = true;
+        bilingual_str error;
+        std::vector<bilingual_str> warnings;
+        bool in_use{false};
+        m_wallet->AutoBackupWallet("", error, warnings, /*made=*/nullptr, &in_use, /*early=*/true);
+        if (!warnings.empty() || !error.empty()) {
+            WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- WARNING! Something went wrong on automatic backup: %s %s\n", Join(warnings, Untranslated("\n")).original, error.original);
+        }
+        // It failed, or the user has stopped mixing meanwhile.
+        if (nWalletBackups <= 0 || !IsMixing()) return false;
     }
 
     WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- Keys left since latest backup: %d\n",
-                     m_wallet->nKeysLeftSinceAutoBackup);
+                     m_wallet->nKeysLeftSinceAutoBackup.load());
 
     return true;
 }
@@ -2056,7 +2076,8 @@ bool CCoinJoinClientSession::CreateLargeCoins(CAmount target, CAmount& small_tar
     int64_t outputs{txBuilder.CountOutputs()};
     while (outputs > first && !ordinary(txBuilder.GetChange())) txBuilder.KeepOutputs(--outputs);
     bilingual_str result;
-    if (outputs == first || !mixable || !txBuilder.Commit(result)) {
+    // Each output takes a key, as in CreateDenominated.
+    if (outputs == first || !mixable || !m_clientman.HasSavedKeysFor(outputs) || !txBuilder.Commit(result)) {
         WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- nothing made: %s\n", __func__, result.original);
         return false;
     }
@@ -2304,6 +2325,13 @@ bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate, con
     if (txBuilder.CountOutputs() > (fCreateMixingCollaterals ? 2 : 1) &&
         CoinJoin::IsDfcnScaleDenomination(CoinJoin::AmountToDenomination(txBuilder.GetChange()))) {
         txBuilder.KeepOutputs(txBuilder.CountOutputs() - 1);
+    }
+
+    // Each output takes a key. Without enough of them in the last backup the next attempts make a new one first.
+    if (!m_clientman.HasSavedKeysFor(txBuilder.CountOutputs())) {
+        strAutoDenomResult = strprintf(_("Very low number of keys left: %d"), m_wallet->nKeysLeftSinceAutoBackup.load());
+        WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- %s, %d needed\n", __func__, strAutoDenomResult.original, txBuilder.CountOutputs());
+        return false;
     }
 
     bilingual_str strResult;

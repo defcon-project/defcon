@@ -844,7 +844,9 @@ private:
     bool Unlock(const CKeyingMaterial& vMasterKeyIn, bool fForMixingOnly = false, bool accept_no_keys = false);
 
     //! AutoBackupWallet without its catch.
-    bool TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made, bool* in_use);
+    bool TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made, bool* in_use, bool early);
+    //! A copy and the clean-up after it are one step for the backups of a wallet: a clean-up that comes late would remove a newer copy.
+    RecursiveMutex m_auto_backup_mutex;
 
     //! Puts back, when it goes out of scope, the unlock mode the wallet had when it was made: locked, unlocked for mixing
     //! and staking only, or fully unlocked. For code that locks and unlocks the wallet for its own work, on every way
@@ -1160,7 +1162,8 @@ public:
     std::map<COutPoint, uint64_t> m_mixing_locks GUARDED_BY(cs_wallet);
     uint64_t m_last_mixing_lock_id GUARDED_BY(cs_wallet){0};
 
-    int64_t nKeysLeftSinceAutoBackup;
+    //! Keys of the key pool that are left of the last automatic backup. Mixing, the GUI and calls read and change it at the same time.
+    std::atomic<int64_t> nKeysLeftSinceAutoBackup{0};
 
     /** Registered interfaces::Chain::Notifications handler. */
     std::unique_ptr<interfaces::Handler> m_chain_notifications_handler;
@@ -1654,7 +1657,9 @@ public:
     //! `made`, if given, tells whether there is a new backup: false is returned for one that is made, too, if there is
     //! something to warn of. With `in_use`, an open wallet whose database something else uses is not backed up, and `in_use`
     //! is true, else false: the user of the database, as a rescan, may wait for cs_wallet, which the copy holds.
-    bool AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made = nullptr, bool* in_use = nullptr);
+    //! `early` is for one of an open wallet that is not due yet: its name has the seconds, too, so it is no other one's file. None is made of a locked
+    //! wallet, whose backup turns mixing off for all.
+    bool AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made = nullptr, bool* in_use = nullptr, bool early = false);
 
     bool BackupWallet(const std::string& strDest) const;
 

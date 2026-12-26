@@ -956,6 +956,181 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_attempt_does_not_wait_for_the_database, CTransa
 }
 #endif // USE_BDB
 
+#ifdef USE_BDB // without it there are no automatic backups
+// A transaction that makes denominations can take hundreds of keys at once. When one more could take those that are left of the last backup, the next
+// attempt makes a new one first and goes on, with the GUI as well. Before, the next backup came below 100 keys, and below 50, where such a
+// transaction can lead at once, mixing stopped for good without one.
+BOOST_FIXTURE_TEST_CASE(coinjoin_makes_the_next_backup_early, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int backups{nWalletBackups};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            nWalletBackups = backups;
+            gArgs.ForceRemoveArg("keypool");
+            gArgs.ForceRemoveArg("walletbackupsdir");
+            SetMockTime(0);
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    nWalletBackups = 10;
+    gArgs.ForceSetArg("-walletbackupsdir", fs::PathToString(gArgs.GetDataDirNet() / "early-backups"));
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+
+    // A database whose backup is a file
+    struct FileDatabase : public DummyDatabase {
+        enum class Answer { MADE, IN_USE, FAILS } answer{Answer::MADE};
+        std::function<void()> meanwhile{[] {}};
+        mutable int made{0};
+        mutable std::string last;
+        bool SupportsAutoBackup() override { return true; }
+        std::optional<bool> TryBackup(const std::string& file) const override
+        {
+            if (answer == Answer::IN_USE) return std::nullopt;
+            if (answer == Answer::FAILS) return false;
+            last = file;
+            std::ofstream{fs::PathFromString(file)} << ++made;
+            meanwhile();
+            return true;
+        }
+    };
+    const auto wallet_with_keys = [&](const std::string& name, int keys) {
+        gArgs.ForceSetArg("-keypool", ToString(keys));
+        auto database{std::make_unique<FileDatabase>()};
+        FileDatabase& ref{*database};
+        auto mixing{std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), name, std::move(database))};
+        WITH_LOCK(mixing->cs_wallet, mixing->SetupLegacyScriptPubKeyMan());
+        BOOST_REQUIRE(mixing->TopUpKeyPool());
+        return std::pair<std::shared_ptr<CWallet>, FileDatabase&>{mixing, ref};
+    };
+    const std::unique_ptr<CCoinJoinClientQueueManager> no_queue;
+    const auto manager_of = [&](const std::shared_ptr<CWallet>& mixing) {
+        return std::make_unique<CCoinJoinClientManager>(mixing, *Assert(m_node.cj_ctx)->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                                        *Assert(m_node.llmq_ctx)->isman, no_queue, /*is_masternode=*/false);
+    };
+    CoinJoinLogLines log;
+    int64_t now{(GetTime() / 60 + 1) * 60};
+    // Whether the attempt goes on, so many seconds after the last one
+    const auto attempt = [&](CCoinJoinClientManager& manager, int64_t seconds) {
+        SetMockTime(now += seconds);
+        manager.DoAutomaticDenominating(*m_node.chainman, *m_node.connman, *m_node.mempool);
+        return log.Logged("CheckAutomaticBackup -- Keys left since latest backup");
+    };
+    constexpr int EARLY{COINJOIN_KEYS_THRESHOLD_EARLY};
+    using Answer = FileDatabase::Answer;
+
+    const auto [mixing, database] = wallet_with_keys("early", EARLY);
+    const auto manager{manager_of(mixing)};
+    BOOST_REQUIRE(manager->StartMixing());
+    mixing->nKeysLeftSinceAutoBackup = EARLY;
+    BOOST_CHECK(attempt(*manager, 0) && database.made == 0);
+    // Also with the GUI, which makes those that are due
+    for (const bool gui : {false, true}) {
+        manager->fCreateAutoBackups = !gui;
+        for (const int keys_left : {EARLY - 1, COINJOIN_KEYS_THRESHOLD_WARNING}) {
+            const int made{database.made};
+            mixing->nKeysLeftSinceAutoBackup = keys_left;
+            BOOST_CHECK(attempt(*manager, 60));
+            BOOST_CHECK(database.made == made + 1 && mixing->nKeysLeftSinceAutoBackup == EARLY);
+        }
+    }
+    int made{database.made};
+    mixing->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_WARNING - 1;
+    BOOST_CHECK(!attempt(*manager, 60) && manager->IsMixing() && database.made == made);
+    manager->fCreateAutoBackups = true;
+    BOOST_CHECK(attempt(*manager, 0) && database.made == ++made);
+
+    // One that is early has a file of its own, also in the minute of one that was due
+    now = (now / 60 + 1) * 60;
+    mixing->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_WARNING - 1;
+    BOOST_CHECK(attempt(*manager, 0) && database.made == ++made);
+    std::set<std::string> files{database.last};
+    for (int n{0}; n < 2; ++n) {
+        mixing->nKeysLeftSinceAutoBackup = EARLY - 1;
+        BOOST_CHECK(attempt(*manager, 1) && database.made == ++made && files.insert(database.last).second);
+    }
+    for (const std::string& file : files) BOOST_CHECK(fs::exists(fs::PathFromString(file)));
+    mixing->nKeysLeftSinceAutoBackup = EARLY - 1;
+    BOOST_CHECK(attempt(*manager, 0) && database.made == made); // not twice in a second
+
+    // Mixing goes on without a backup while the database is in use
+    mixing->nKeysLeftSinceAutoBackup = EARLY - 1;
+    database.answer = Answer::IN_USE;
+    BOOST_CHECK(attempt(*manager, 60) && mixing->nKeysLeftSinceAutoBackup == EARLY - 1);
+    database.answer = Answer::MADE;
+
+    // The user stops mixing while the backup is made: the attempt ends.
+    database.meanwhile = [&mixing = mixing] { mixing->StopMixing(); };
+    BOOST_CHECK(!attempt(*manager, 60) && !manager->IsMixing() && database.made == ++made);
+    database.meanwhile = [] {};
+    BOOST_REQUIRE(manager->StartMixing());
+
+    // No backup that would not have enough keys either
+    const auto [small, small_database] = wallet_with_keys("small", EARLY - 1);
+    const auto small_manager{manager_of(small)};
+    BOOST_REQUIRE(small_manager->StartMixing());
+    small->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_WARNING;
+    BOOST_CHECK(attempt(*small_manager, 0) && small_database.made == 0);
+    // Nor where only this one would have, because the key pool was filled once beyond its size
+    mixing->nKeysLeftSinceAutoBackup = EARLY - 1;
+    BOOST_CHECK(attempt(*manager, 60) && database.made == made);
+    gArgs.ForceSetArg("-keypool", ToString(EARLY));
+
+    // The backup fails: nothing is mixed.
+    mixing->nKeysLeftSinceAutoBackup = EARLY - 1;
+    database.answer = Answer::FAILS;
+    BOOST_CHECK(!attempt(*manager, 60) && nWalletBackups == -1 && mixing->nKeysLeftSinceAutoBackup == EARLY - 1);
+    database.answer = Answer::MADE;
+    BOOST_CHECK(!attempt(*manager, 60) && database.made == made);
+
+    // A locked wallet's backup would turn mixing off for all wallets (-2): one that is not due yet is not made.
+    nWalletBackups = 10;
+    BOOST_REQUIRE(mixing->EncryptWallet(SecureString{"coinjoin-test-passphrase"}));
+    BOOST_REQUIRE(mixing->IsLocked(/*fForMixing=*/true));
+    made = database.made;
+    bilingual_str error;
+    std::vector<bilingual_str> warnings;
+    BOOST_CHECK(!mixing->AutoBackupWallet("", error, warnings, /*made=*/nullptr, /*in_use=*/nullptr, /*early=*/true));
+    BOOST_CHECK(database.made == made && nWalletBackups == 10 && warnings.empty());
+}
+
+// Once the next backup was wanted early, a transaction that makes denominations is only made of keys that are in the last one, and leaves 100 of them.
+BOOST_FIXTURE_TEST_CASE(coinjoin_denominations_take_saved_keys_only, CTransactionBuilderTestSetup)
+{
+    struct RestoreEnabled {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        ~RestoreEnabled() { CCoinJoinClientOptions::SetEnabled(enabled); }
+    } restore_enabled;
+    CCoinJoinClientOptions::SetEnabled(true);
+    const std::unique_ptr<CCoinJoinClientQueueManager> no_queue;
+    CCoinJoinClientManager manager(wallet, *Assert(m_node.cj_ctx)->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *Assert(m_node.llmq_ctx)->isman, no_queue, /*is_masternode=*/false);
+    CCoinJoinClientSession session(wallet, *m_node.cj_ctx->walletman, manager, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *m_node.llmq_ctx->isman, no_queue, /*is_masternode=*/false);
+    const auto transactions = [&] { return WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.size()); };
+    const size_t before{transactions()};
+    manager.UseSavedKeysOnly();
+    for (const int64_t keys_left : {int64_t{0}, int64_t{COINJOIN_KEYS_THRESHOLD_WARNING}}) {
+        wallet->nKeysLeftSinceAutoBackup = keys_left;
+        BOOST_CHECK(!CreateDenominatedForTest(session, 10 * COIN));
+    }
+    BOOST_CHECK_EQUAL(transactions(), before);
+    wallet->nKeysLeftSinceAutoBackup = 1000;
+    BOOST_CHECK(CreateDenominatedForTest(session, 10 * COIN));
+    BOOST_REQUIRE_EQUAL(transactions(), before + 1);
+    const int64_t used{1000 - wallet->nKeysLeftSinceAutoBackup};
+    BOOST_CHECK(used > 0);
+    // Just enough, and one key fewer
+    LOCK(wallet->cs_wallet);
+    wallet->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_WARNING + 20;
+    BOOST_CHECK(manager.HasSavedKeysFor(20) && !manager.HasSavedKeysFor(21));
+}
+#endif // USE_BDB
+
 // A backup that failed keeps backups off, and with them mixing, until the next start. Another wallet that is locked, and
 // whose backup is made at the same time, does not put its own mark (-2) in the place of that (-1), and an unlock that
 // takes that mark away does not turn backups on over it. Before, both did.
@@ -3415,6 +3590,8 @@ public:
 
     CScript NewScript() { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); }
 
+    void UseSavedKeysOnly() { m_clientman.UseSavedKeysOnly(); }
+
     // The transactions that an attempt of a wallet makes, from U on or before; with what the coin toss says, if there is one
     std::vector<CTransactionRef> AttemptOf(CWallet& w, CCoinJoinClientSession& session, bool open, bool toss)
     {
@@ -3624,6 +3801,21 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_makes_large_coins, LargeCoinsTestSetup)
     BOOST_REQUIRE_EQUAL(made.size(), 1U);
     BOOST_CHECK(Spends(made[0], {stake_20, stake_rest}));
     BOOST_CHECK(Count(made[0], THOUSAND) == 0 && Count(made[0], HUNDRED) == 0);
+}
+
+// Once the next backup was wanted early, the large coins, too, are only made with keys that are in the last one.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_take_saved_keys_only, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(2000);
+    const CScript script{NewScript()};
+    LockAllBut({OutputOf(PayOutputs({{script, 3000 * COIN}}, true), script, 3000 * COIN)});
+    UseSavedKeysOnly();
+    wallet->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_WARNING + 10;
+    for (const CTransactionRef& tx : Attempt(/*open=*/true)) BOOST_CHECK(Count(tx, HUNDRED) == 0 && SmallCoins(tx) == 0);
+    wallet->nKeysLeftSinceAutoBackup = 1000;
+    const std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK_EQUAL(Count(made[0], HUNDRED), 15);
 }
 
 BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_then_small_ones, LargeCoinsTestSetup) { MakeAllOfAStake(/*toss=*/false); }

@@ -47,6 +47,9 @@ static const int COINJOIN_DENOM_OUTPUTS_THRESHOLD = 500;
 static constexpr int COINJOIN_KEYS_THRESHOLD_WARNING = 100;
 // Stop mixing completely, it's too dangerous to continue when we have only this many keys left
 static constexpr int COINJOIN_KEYS_THRESHOLD_STOP = 50;
+// Make the next automatic backup already when fewer keys than this are left. One transaction that makes denominations takes up to
+// COINJOIN_DENOM_OUTPUTS_THRESHOLD of them and a pass more, and with the mixes of all sessions meanwhile COINJOIN_KEYS_THRESHOLD_WARNING remain.
+static constexpr int COINJOIN_KEYS_THRESHOLD_EARLY = COINJOIN_DENOM_OUTPUTS_THRESHOLD + 250;
 // Pseudorandomly mix up to this many times in addition to base round count
 static constexpr int COINJOIN_RANDOM_ROUNDS = 3;
 

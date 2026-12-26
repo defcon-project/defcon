@@ -6151,26 +6151,28 @@ bool CWallet::BackupWallet(const std::string& strDest) const
 // either supply the actual wallet_path to make a raw copy of wallet.dat or "" to backup current instance via BackupWallet()
 #ifdef USE_BDB
 //! Whether a file in the backups folder is an automatic backup of the wallet: the wallet's name and the time of the
-//! backup, as AutoBackupWallet names it. Other files there are not counted, whatever their age: when the folder is the
+//! backup, as AutoBackupWallet names it, with or without the seconds. Other files there are not counted, whatever their age: when the folder is the
 //! wallet's own, a rewrite's files are among them, also those of a wallet whose name is a number.
 static bool IsAutoBackupOf(const std::string& filename, const std::string& wallet_name)
 {
-    static constexpr std::string_view TIME{".0000-00-00-00-00"};
-    if (filename.size() != wallet_name.size() + TIME.size() || filename.compare(0, wallet_name.size(), wallet_name) != 0) return false;
-    for (size_t i{0}; i < TIME.size(); ++i) {
+    static constexpr std::string_view TIME{".0000-00-00-00-00-00"};
+    const size_t length{filename.size() - std::min(filename.size(), wallet_name.size())};
+    if ((length != TIME.size() && length != TIME.size() - 3) || filename.compare(0, wallet_name.size(), wallet_name) != 0) return false;
+    for (size_t i{0}; i < length; ++i) {
         const char c{filename[wallet_name.size() + i]};
         if (TIME[i] == '0' ? !IsDigit(c) : c != TIME[i]) return false;
     }
     return true;
 }
 
-bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made_out, bool* in_use)
+bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made_out, bool* in_use, bool early)
 {
+    LOCK(m_auto_backup_mutex);
     bool made{false};
     bool result{false};
     if (in_use) *in_use = false;
     try {
-        result = TryAutoBackupWallet(wallet_path, error_string, warnings, made, in_use);
+        result = TryAutoBackupWallet(wallet_path, error_string, warnings, made, in_use, early);
     } catch (const fs::filesystem_error& e) {
         const std::string reason{fsbridge::get_filesystem_error_message(e)};
         warnings.push_back(made ? strprintf(_("Failed to delete backup, error: %s"), reason)
@@ -6184,7 +6186,7 @@ bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error
     return result;
 }
 
-bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made, bool* in_use)
+bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool& made, bool* in_use, bool early)
 {
     std::string strWalletName = GetName();
     if (strWalletName.empty()) {
@@ -6245,12 +6247,14 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
 #endif
     std::string dateTimeStr = strprintf(".%04i-%02i-%02i-%02i-%02i",
             ts.tm_year + 1900, ts.tm_mon + 1, ts.tm_mday, ts.tm_hour, ts.tm_min);
+    if (early) dateTimeStr += strprintf("-%02i", ts.tm_sec);
 
     if (wallet_path.empty()) {
         // ... opened wallet
         LOCK(cs_wallet);
         fs::path backupFile = backupsDir / (strWalletName + dateTimeStr);
         backupFile.make_preferred();
+        if (early && (IsLocked(/*fForMixing=*/true) || fs::exists(backupFile))) return false;
         const std::string dest{fs::PathToString(backupFile)};
         const std::optional<bool> copied{in_use ? GetDatabase().TryBackup(dest) : BackupWallet(dest)};
         if (!copied) {
@@ -6269,7 +6273,7 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
 
         // Update nKeysLeftSinceAutoBackup using current external keypool size
         nKeysLeftSinceAutoBackup = KeypoolCountExternalKeys();
-        WalletLogPrintf("nKeysLeftSinceAutoBackup: %d\n", nKeysLeftSinceAutoBackup);
+        WalletLogPrintf("nKeysLeftSinceAutoBackup: %d\n", nKeysLeftSinceAutoBackup.load());
         if (IsLocked(true)) {
             warnings.push_back(_("Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool."));
             WalletLogPrintf("%s\n", Join(warnings, Untranslated("\n")).original);
@@ -6339,7 +6343,8 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
     for(auto it = folder_set.rbegin(); it != folder_set.rend(); ++it) {
         std::pair<const std::time_t, fs::path> file = *it;
         counter++;
-        if (counter > std::max(keep, nWalletBackups.load()))
+        // The new one stays, also when the clock was set back and an older one has a later time
+        if (counter > std::max(keep, nWalletBackups.load()) && fs::PathToString(file.second.filename()) != strWalletName + dateTimeStr)
         {
             // More backups than are to be kept: delete oldest one(s)
             try {
@@ -6356,7 +6361,7 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
     return true;
 }
 #elif defined(USE_SQLITE)
-bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made, bool* in_use)
+bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made, bool* in_use, bool early)
 {
     if (made) *made = false;
     if (in_use) *in_use = false;

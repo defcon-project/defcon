@@ -983,6 +983,33 @@ BOOST_AUTO_TEST_CASE(the_files_of_a_rewrite_are_not_backups)
     }
 }
 
+// The new backup is never the one that is removed, also when the clock was set back and an older one has a later time. One with the seconds in its
+// name is counted as the others are.
+BOOST_AUTO_TEST_CASE(the_new_backup_is_kept_after_the_clock_was_set_back)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "set_back";
+    const ForcedBackupsDir forced{dir / "backups"};
+    const KeepBackups keep{1};
+    fs::create_directories(dir / "backups");
+    const std::string older{"wallet.dat.2001-01-01-00-00"};
+    std::ofstream{dir / "backups" / fs::PathFromString(older)} << older;
+    fs::last_write_time(dir / "backups" / fs::PathFromString(older), fs::file_time_type::clock::now() + std::chrono::hours{1});
+    const std::string with_seconds{"wallet.dat.2001-01-01-00-00-30"}, another{"wallet.dat.2001-01-01-00-00-3"};
+    for (const std::string& name : {with_seconds, another}) {
+        std::ofstream{dir / "backups" / fs::PathFromString(name)} << name;
+        fs::last_write_time(dir / "backups" / fs::PathFromString(name), fs::file_time_type::clock::now() - std::chrono::hours{1});
+    }
+    auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir), FILE_NAME)};
+    WriteFourRecords(*database);
+    CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "", std::move(database));
+    bilingual_str error;
+    std::vector<bilingual_str> warnings;
+    BOOST_CHECK(wallet.AutoBackupWallet("", error, warnings));
+    const std::set<std::string> names{NamesIn(dir / "backups")};
+    BOOST_CHECK_EQUAL(names.size(), 3U);
+    BOOST_CHECK(names.count(older) == 1 && names.count(another) == 1 && names.count(with_seconds) == 0);
+}
+
 // Another wallet's backup that fails, or that is made while that wallet is locked, sets nWalletBackups to -1 or -2, on
 // another thread. When that happens between a backup and its clean-up, the clean-up still keeps the number of backups
 // it started with. Before the change it removed them all, the new one too.

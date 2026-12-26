@@ -433,6 +433,7 @@ BASE_SCRIPTS = [
     'feature_framework_lifecycle.py',
     'p2p_ibd_txrelay.py',
     'rpc_coinjoin.py',
+    'wallet_coinjoin_backup.py',
     'rpc_masternode.py',
     'rpc_mnauth.py',
     'p2p_mnauth_before_sync.py',
