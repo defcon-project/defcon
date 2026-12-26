@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <string_view>
 #include <system_error>
 
@@ -118,8 +119,13 @@ void BerkeleyEnvironment::Close()
     UnlockDirectory(fs::PathFromString(strPath), ".walletlock");
 }
 
+//! Berkeley DB clears only the header of a new page and writes the whole page to the file, so what was in that memory before would stay in
+//! the page's free space: a plaintext key of a page that an earlier environment had, for one. It gets cleared memory only.
+static void* ClearedMalloc(size_t size) { return std::calloc(1, size); }
+
 void BerkeleyEnvironment::Reset()
 {
+    [[maybe_unused]] static const int allocator{db_env_set_func_malloc(ClearedMalloc)};
     dbenv.reset(new DbEnv(DB_CXX_NO_EXCEPTIONS));
     fDbEnvInit = false;
     fMockDb = false;
@@ -482,8 +488,10 @@ int BerkeleyDatabase::CloseHandle()
 
 int BerkeleyDatabase::OpenRewriteCopy(Db& copy, const std::string& filename)
 {
+    // The copy's environment has no folder, so the file is given with its path.
+    const std::string path{fs::PathToString(env->Directory() / fs::PathFromString(filename))};
     return copy.open(nullptr,          // Txn pointer
-                     filename.c_str(), // Filename
+                     path.c_str(),     // Filename
                      "main",           // Logical db name
                      DB_BTREE,         // Database type
                      DB_CREATE | DB_EXCL, // Flags
@@ -601,9 +609,19 @@ bool BerkeleyDatabase::RewriteFile(const std::string_view skip)
         return false;
     }
 
+    // The copy has an environment of its own, in memory and without a log. In that of the wallet its new pages would take the memory of pages
+    // that the cache drops, those of the original among them, with the bytes of its erased records: after an encryption, of the plaintext
+    // keys. Each rewrite of a file larger than the cache of 1 MiB had some of them.
+    DbEnv copy_env(DB_CXX_NO_EXCEPTIONS);
+    if (const int ret{copy_env.open(nullptr, DB_CREATE | DB_INIT_MPOOL | DB_PRIVATE, 0)}; ret != 0) {
+        LogPrintf("BerkeleyBatch::Rewrite: Can't open an environment for the copy of %s (error %d)\n", full_path(strFile), ret);
+        copy_env.close(0);
+        return false;
+    }
+
     bool copied{false};
     { // surround usage of db with extra {}
-        Db copy(env->dbenv.get(), 0);
+        Db copy(&copy_env, 0);
         if (const int ret{OpenRewriteCopy(copy, copy_file)}; ret != 0) {
             LogPrintf("BerkeleyBatch::Rewrite: Can't create database file %s (error %d)\n", full_path(copy_file), ret);
         } else if (!CopyRecords(*source, copy, skip)) {
@@ -626,6 +644,7 @@ bool BerkeleyDatabase::RewriteFile(const std::string_view skip)
             copied = false;
         }
     }
+    copy_env.close(0); // the copy is closed, and on the disk
     // The original's batch is let go before its file is removed.
     source.reset();
     // A copy that is not complete is left under its name, which no later rewrite takes again, and nothing is removed.

@@ -775,6 +775,44 @@ BOOST_AUTO_TEST_CASE(a_rewrite_without_a_free_name_opens_the_original_first)
     }
 }
 
+// The new file has the records of the old one and nothing else of it: no bytes of the records that were erased before, as the plaintext keys
+// are by an encryption. Berkeley DB clears only the header of a new page and writes all of it. Before the change the copy's pages had what
+// was in their memory: pages of the original that the cache of 1 MiB had dropped, here from a file of more than 2 MiB, or, with a small
+// file, memory that the process had used and freed.
+BOOST_AUTO_TEST_CASE(a_rewritten_file_has_no_bytes_of_erased_records)
+{
+    const std::string erased(400, 'E');
+    for (const int count : {6000, 60}) {
+        BOOST_TEST_CONTEXT(count << " erased records")
+        {
+            const fs::path dir = gArgs.GetDataDirNet() / strprintf("erased%d", count);
+            FileDatabase database(GetBerkeleyEnv(dir), FILE_NAME);
+            {
+                const std::unique_ptr<DatabaseBatch> batch{database.MakeBatch()};
+                BOOST_REQUIRE(batch->TxnBegin());
+                for (int i{0}; i < count; ++i) BOOST_REQUIRE(batch->Write(std::make_pair(std::string{"erased"}, i), erased));
+                BOOST_REQUIRE(batch->TxnCommit());
+                BOOST_REQUIRE(batch->TxnBegin());
+                for (int i{0}; i < count; ++i) {
+                    BOOST_REQUIRE(batch->Erase(std::make_pair(std::string{"erased"}, i)));
+                    BOOST_REQUIRE(batch->Write(std::make_pair(std::string{"kept"}, i), std::string(400, 'k')));
+                }
+                BOOST_REQUIRE(batch->TxnCommit());
+            }
+            const std::vector<std::pair<std::string, std::string>> written{RecordsOf(database)};
+            BOOST_REQUIRE_EQUAL(written.size(), size_t(count) + 1); // and the version
+            { // memory of the size of a page that is freed with the bytes in it
+                std::vector<std::string> freed(2000);
+                for (size_t i{0}; i < freed.size(); ++i) freed[i].assign(4096 + 8 * (i % 64), 'E');
+            }
+            BOOST_REQUIRE(database.Rewrite());
+            BOOST_CHECK(RecordsOf(database) == Rewritten(written));
+            database.Close();
+            BOOST_CHECK_EQUAL(FileBytes(dir / FILE_NAME).find(erased.substr(0, 32)), std::string::npos);
+        }
+    }
+}
+
 // (a) An empty file under the copy's name, as the recovery of an environment left one after an unclean stop: the
 // rewrite takes the next number and leaves that file. (b) The order of the round that stopped before the change: a
 // rewrite, a reading that does not checkpoint, the environment opened again, which recovers from its log, and a second

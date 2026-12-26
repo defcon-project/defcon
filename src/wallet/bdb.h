@@ -110,7 +110,8 @@ public:
     void Open() override;
 
     /** Rewrite the entire database on disk, with the exception of key pszSkip if non-zero.
-     *  The copy is made under a free name of its own, drawn at random, whose database "main" is created exclusively;
+     *  The copy is made under a free name of its own, drawn at random, whose database "main" is created exclusively, and
+     *  in an environment of its own, so that no bytes of records that were erased before get into its free space;
      *  then, as before this change, the file is removed and the copy is renamed to its name. False if no free name is
      *  drawn, if the environment sets data directories, or if the file could not be copied: it is left as it was, and a
      *  copy that is not complete stays under its name. Also false, as before this change, if the removal of the file or
