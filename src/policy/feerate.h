@@ -31,6 +31,11 @@ enum class FeeEstimateMode {
  */
 class CFeeRate
 {
+public:
+    /** The largest fee that GetFee gives: that of the largest standard transaction at MAX_MONEY per kB. No payment has a fee like that, and an amount
+     *  can still be added to it. */
+    static constexpr CAmount MAX_FEE{100 * MAX_MONEY};
+
 private:
     /** Fee rate in sat/kvB (satoshis per 1000 virtualbytes) */
     CAmount nSatoshisPerK;
@@ -52,7 +57,7 @@ public:
     CFeeRate(const CAmount& nFeePaid, uint32_t num_bytes);
 
     /**
-     * Return the fee in satoshis for the given size in vbytes.
+     * Return the fee in satoshis for the given size in vbytes, between -MAX_FEE and MAX_FEE.
      */
     CAmount GetFee(uint32_t num_bytes) const;
 

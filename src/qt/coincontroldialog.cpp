@@ -22,6 +22,9 @@
 #include <policy/policy.h>
 #include <wallet/wallet.h>
 
+#include <algorithm>
+#include <limits>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QCursor>
@@ -454,7 +457,8 @@ void CoinControlDialog::updateLabels(CCoinControl& m_coin_control, WalletModel *
     bool fDust = false;
     for (const CAmount &amount : CoinControlDialog::payAmounts)
     {
-        nPayAmount += amount;
+        // All fields together can hold more than fits. The sum then stops at the most that does, which no coins cover either.
+        nPayAmount += std::min(amount, std::numeric_limits<CAmount>::max() - nPayAmount);
 
         if (amount > 0)
         {
@@ -541,7 +545,8 @@ void CoinControlDialog::updateLabels(CCoinControl& m_coin_control, WalletModel *
                 if (CoinControlDialog::fSubtractFeeFromAmount)
                     nBytes -= 34; // we didn't detect lack of change above
             } else if (!CoinControlDialog::fSubtractFeeFromAmount) {
-                nChange -= nPayFee;
+                // As much of it as fits, where the coins are far too few already
+                nChange -= std::min(nPayFee, std::numeric_limits<CAmount>::max() + std::min<CAmount>(nChange, 0));
             }
 
             // Never create dust outputs; if we would, just add the dust to the fee.

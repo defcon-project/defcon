@@ -149,10 +149,10 @@ bool IsLockSigningPaused(uint64_t pinned_usage, int64_t max_mempool_mb);
 CAmount GetLockFeePerK(CAmount min_relay_fee_per_k, uint64_t multiplier);
 
 /** The fee for size bytes at fee_per_k per kB, as CFeeRate::GetFee() gives it for a feerate that is not
- *  negative (rounded down, at least one unit for a feerate above zero), computed without the overflow of
- *  its product. A negative feerate, which no caller passes, gives no fee: 0. No value if the fee itself
- *  does not fit, nor for a size above a thousandth of the largest amount, far beyond any transaction,
- *  where the computation would not. */
+ *  negative (rounded down, at least one unit for a feerate above zero), but not limited to its MAX_FEE. A
+ *  negative feerate, which no caller passes, gives no fee: 0. No value if the fee itself does not fit,
+ *  nor for a size above a thousandth of the largest amount, far beyond any transaction, where the
+ *  computation would not. */
 std::optional<CAmount> GetFeeNoOverflow(CAmount fee_per_k, int64_t size);
 
 /** Whether a fee paid for vsize bytes amounts to at least fee_per_k per kB. Unlike a comparison of two
