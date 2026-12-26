@@ -10,8 +10,11 @@
 
 #include <chainparams.h>
 #include <coinjoin/common.h>
+#include <coinjoin/options.h>
 #include <consensus/amount.h>
+#include <interfaces/handler.h>
 #include <interfaces/node.h>
+#include <qt/appearancewidget.h>
 #include <qt/forms/ui_optionsdialog.h>
 #include <qt/guiutil.h>
 #include <qt/optionsdialog.h>
@@ -25,6 +28,7 @@
 #include <univalue.h>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDataWidgetMapper>
 #include <QDialog>
 #include <QDir>
@@ -381,6 +385,126 @@ void CoinJoinUiTests::savedTargetKept()
         const Shown equal = submit(std::nullopt);
         QVERIFY2(equal.problem.isEmpty(), qPrintable(equal.problem));
         QVERIFY2(!equal.running_shown && equal.running.isEmpty(), qPrintable(equal.running));
+    }
+#endif
+}
+
+void CoinJoinUiTests::rareSettingsHidden()
+{
+    // Multi-session mixing, parallel sessions and the number of coins of each
+    // amount are needed only rarely: the page shows them with the advanced
+    // interface, and always when one of them is not at its default, so that no
+    // changed setting is out of sight. The classic themes always show them, as
+    // every theme did before the change.
+#ifndef ENABLE_WALLET
+    QSKIP("The CoinJoin options are a wallet build's");
+#else
+    if (!GUIUtil::fontsLoaded()) QSKIP("The options dialog needs the application fonts; run minimal:enable_fonts");
+    // The settings, the arguments that the model sets from them and the values in use are put back.
+    struct PutBack {
+        interfaces::Node& node;
+        const bool multi_session{node.coinJoinOptions().isMultiSessionEnabled()};
+        const int sessions{node.coinJoinOptions().getSessions()}, goal{node.coinJoinOptions().getDenomsGoal()}, hard_cap{node.coinJoinOptions().getDenomsHardCap()};
+        util::Settings args;
+        std::map<QString, QVariant> preferences;
+        explicit PutBack(interfaces::Node& n) : node(n)
+        {
+            gArgs.LockSettings([&](util::Settings& s) { args = s; });
+            QSettings settings;
+            settings.setFallbacksEnabled(false);
+            for (const QString& key : settings.allKeys()) preferences.emplace(key, settings.value(key));
+        }
+        ~PutBack()
+        {
+            Use(multi_session, sessions, goal, hard_cap);
+            gArgs.LockSettings([&](util::Settings& s) { s = std::move(args); });
+            QSettings settings;
+            settings.setFallbacksEnabled(false);
+            settings.clear();
+            for (const auto& entry : preferences) settings.setValue(entry.first, entry.second);
+        }
+        void Use(bool multi, int parallel, int denoms_goal, int denoms_hard_cap)
+        {
+            node.coinJoinOptions().setMultiSessionEnabled(multi);
+            node.coinJoinOptions().setSessions(parallel);
+            node.coinJoinOptions().setDenomsGoal(denoms_goal);
+            node.coinJoinOptions().setDenomsHardCap(denoms_hard_cap);
+        }
+    } put_back(m_node);
+    struct OptionsButStartup : OptionsModel { // see savedTargetKept
+        QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override
+        {
+            return index.row() == StartAtStartup ? QVariant(false) : OptionsModel::data(index, role);
+        }
+    };
+    const struct {
+        const char* key;
+        QVariant value;
+        bool changed;
+    } cases[] = {
+        {"nCoinJoinSessions", DEFAULT_COINJOIN_SESSIONS, false},
+        {"nCoinJoinSessions", DEFAULT_COINJOIN_SESSIONS + 1, true},
+        {"fCoinJoinMultiSession", !DEFAULT_COINJOIN_MULTISESSION, true},
+        {"nCoinJoinDenomsGoal", DEFAULT_COINJOIN_DENOMS_GOAL + 10, true},
+        {"nCoinJoinDenomsHardCap", DEFAULT_COINJOIN_DENOMS_HARDCAP + 10, true},
+        {"in use", DEFAULT_COINJOIN_SESSIONS + 1, true}, // set by the command line, for one
+    };
+    const auto theme = [](const QString& name) {
+        QSettings().setValue("theme", name);
+        GUIUtil::loadTheme(/*fForce=*/true);
+    };
+    const QString theme_before{GUIUtil::getActiveTheme()};
+    const auto restore_theme = interfaces::MakeHandler([&theme, theme_before] { theme(theme_before); });
+    theme("Abyss");
+    for (const auto& [key, value, changed] : cases) {
+        for (const bool advanced : {false, true}) {
+            QSettings().setValue("fShowAdvancedCJUI", advanced);
+            QSettings().setValue("nCoinJoinSessions", DEFAULT_COINJOIN_SESSIONS);
+            QSettings().setValue("fCoinJoinMultiSession", DEFAULT_COINJOIN_MULTISESSION);
+            QSettings().setValue("nCoinJoinDenomsGoal", DEFAULT_COINJOIN_DENOMS_GOAL);
+            QSettings().setValue("nCoinJoinDenomsHardCap", DEFAULT_COINJOIN_DENOMS_HARDCAP);
+            const bool in_use = QString(key) == "in use";
+            if (!in_use) QSettings().setValue(key, value);
+            put_back.Use(DEFAULT_COINJOIN_MULTISESSION, in_use ? value.toInt() : DEFAULT_COINJOIN_SESSIONS, DEFAULT_COINJOIN_DENOMS_GOAL, DEFAULT_COINJOIN_DENOMS_HARDCAP);
+            OptionsButStartup options;
+            options.setNode(m_node);
+            QWidget owner; // of the dialog's two validators
+            OptionsDialog dialog(&owner, /*enableWallet=*/false);
+            dialog.setModel(&options);
+            const auto shown = [&dialog](bool expected) {
+                for (const char* name : {"coinJoinMultiSession", "lblCoinJoinSessionsText", "coinJoinSessions", "lblCoinJoinDenoms", "lblCoinJoinDenomsTarget",
+                                         "coinJoinDenomsGoal", "lblCoinJoinDenomsMaximum", "coinJoinDenomsHardCap"}) {
+                    const auto* widget = dialog.findChild<QWidget*>(name);
+                    if (!widget || widget->isHidden() == expected) return false;
+                }
+                return !dialog.findChild<QWidget*>("coinJoinRounds")->isHidden() && !dialog.findChild<QWidget*>("coinJoinAmount")->isHidden();
+            };
+            const QString what = QString("%1 = %2, advanced: %3").arg(key, value.toString()).arg(advanced);
+            QVERIFY2(shown(advanced || changed), qPrintable(what));
+            auto* advanced_switch = dialog.findChild<QCheckBox*>("showAdvancedCJUI");
+            QVERIFY(advanced_switch && advanced_switch->isChecked() == advanced);
+            advanced_switch->setChecked(!advanced);
+            QVERIFY2(shown(!advanced || changed), qPrintable(what + ", switched"));
+            // One that is changed here stays in sight, too.
+            advanced_switch->setChecked(true);
+            dialog.findChild<QSpinBox*>("coinJoinSessions")->setValue(DEFAULT_COINJOIN_SESSIONS + 2);
+            advanced_switch->setChecked(false);
+            QVERIFY2(shown(true), qPrintable(what + ", changed in the dialog"));
+            // One that was changed when the dialog opened, and is put back here, does not go from under the user's hand
+            const bool stays = QString(key) == "nCoinJoinSessions" && changed;
+            if (!stays && QString(key) != "nCoinJoinSessions") continue;
+            dialog.findChild<QSpinBox*>("coinJoinSessions")->setValue(DEFAULT_COINJOIN_SESSIONS);
+            advanced_switch->setChecked(true);
+            advanced_switch->setChecked(false);
+            QVERIFY2(shown(stays), qPrintable(what + ", put back in the dialog"));
+            // A classic theme shows them, also when it is chosen in the open dialog
+            theme("Light");
+            Q_EMIT dialog.findChild<AppearanceWidget*>()->appearanceChanged();
+            QVERIFY2(shown(true), qPrintable(what + ", Light"));
+            theme("Abyss");
+            Q_EMIT dialog.findChild<AppearanceWidget*>()->appearanceChanged();
+            QVERIFY2(shown(stays), qPrintable(what + ", Abyss again"));
+        }
     }
 #endif
 }

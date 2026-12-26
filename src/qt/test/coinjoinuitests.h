@@ -24,6 +24,7 @@ private Q_SLOTS:
     void helpDescribesLargerAmounts();
     void helpStatesThePracticalSize();
     void savedTargetKept();
+    void rareSettingsHidden();
 
 private:
     interfaces::Node& m_node;

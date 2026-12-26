@@ -15,6 +15,7 @@
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 
+#include <coinjoin/options.h>
 #include <interfaces/coinjoin.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
@@ -294,6 +295,27 @@ void OptionsDialog::setModel(OptionsModel *_model)
             });
         }
         showRunningCoinJoinValues();
+#endif
+
+#ifdef ENABLE_WALLET
+        // Settings of mixing that are needed only rarely: Abyss shows them with the advanced interface, and always when one of them, as it is
+        // here or as it is in use, is not at its default, or was not when the dialog opened. The classic themes always show them.
+        const auto changed = [this] {
+            auto& used = model->node().coinJoinOptions();
+            return ui->coinJoinMultiSession->isChecked() != DEFAULT_COINJOIN_MULTISESSION || used.isMultiSessionEnabled() != DEFAULT_COINJOIN_MULTISESSION ||
+                   ui->coinJoinSessions->value() != DEFAULT_COINJOIN_SESSIONS || used.getSessions() != DEFAULT_COINJOIN_SESSIONS ||
+                   ui->coinJoinDenomsGoal->value() != DEFAULT_COINJOIN_DENOMS_GOAL || used.getDenomsGoal() != DEFAULT_COINJOIN_DENOMS_GOAL ||
+                   ui->coinJoinDenomsHardCap->value() != DEFAULT_COINJOIN_DENOMS_HARDCAP || used.getDenomsHardCap() != DEFAULT_COINJOIN_DENOMS_HARDCAP;
+        };
+        const auto show_rare = [this, changed, was_changed = changed()](bool advanced) {
+            const std::initializer_list<QWidget*> rare{ui->coinJoinMultiSession, ui->lblCoinJoinSessionsText, ui->coinJoinSessions, ui->lblCoinJoinDenoms,
+                                                       ui->lblCoinJoinDenomsTarget, ui->coinJoinDenomsGoal, ui->lblCoinJoinDenomsMaximum, ui->coinJoinDenomsHardCap};
+            const bool shown = !GUIUtil::isModernTheme() || advanced || was_changed || changed();
+            for (QWidget* widget : rare) widget->setVisible(shown);
+        };
+        connect(ui->showAdvancedCJUI, &QCheckBox::toggled, this, show_rare);
+        connect(appearance, &AppearanceWidget::appearanceChanged, this, [this, show_rare] { show_rare(ui->showAdvancedCJUI->isChecked()); });
+        show_rare(ui->showAdvancedCJUI->isChecked());
 #endif
 
         appearance->setModel(_model);
