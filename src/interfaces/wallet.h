@@ -206,6 +206,8 @@ public:
 
     // Check if an outpoint is fully mixed
     virtual bool isFullyMixed(const COutPoint& outpoint) = 0;
+    //! How many of the inputs are fully mixed, all counted by the same setting
+    virtual int countFullyMixed(const std::vector<CTxIn>& inputs) = 0;
 
     //! Fill PSBT.
     virtual TransactionError fillPSBT(int sighash_type,

@@ -1837,17 +1837,27 @@ bool CWallet::IsDenominated(const COutPoint& outpoint) const
     return CoinJoin::IsKnownDenominationAmount(it->second.tx->vout[outpoint.n].nValue);
 }
 
-bool CWallet::IsFullyMixed(const COutPoint& outpoint, DfcnScaleRoundsMemo* dfcn_scale_memo) const
+int CWallet::CountFullyMixed(const std::vector<CTxIn>& inputs) const
 {
+    LOCK(cs_wallet); // so that the salt stays the same
+    const int rounds{CCoinJoinClientOptions::GetRounds()};
+    DfcnScaleRoundsMemo memo;
+    return std::count_if(inputs.begin(), inputs.end(), [&](const CTxIn& in) { return IsFullyMixed(in.prevout, &memo, rounds); });
+}
+
+bool CWallet::IsFullyMixed(const COutPoint& outpoint, DfcnScaleRoundsMemo* dfcn_scale_memo, std::optional<int> rounds) const
+{
+    LOCK(cs_wallet); // the setting and the salt of one moment
+    const int rounds_wanted{rounds ? *rounds : CCoinJoinClientOptions::GetRounds()};
     int nRounds = GetRealOutpointCoinJoinRounds(outpoint, 0, dfcn_scale_memo);
     // Mix again if we don't have N rounds yet
-    if (nRounds < CCoinJoinClientOptions::GetRounds()) return false;
+    if (nRounds < rounds_wanted) return false;
 
     // Try to mix a "random" number of rounds more than minimum.
     // If we have already mixed N + MaxOffset rounds, don't mix again.
     // Otherwise, we should mix again 50% of the time, this results in an exponential decay
     // N rounds 50% N+1 25% N+2 12.5%... until we reach N + GetRandomRounds() rounds where we stop.
-    if (nRounds < CCoinJoinClientOptions::GetRounds() + CCoinJoinClientOptions::GetRandomRounds()) {
+    if (nRounds < rounds_wanted + CCoinJoinClientOptions::GetRandomRounds()) {
         CDataStream ss(SER_GETHASH, PROTOCOL_VERSION);
         // A copy taken under the lock: `coinjoinsalt` may set a new salt from another thread.
         ss << outpoint << WITH_LOCK(cs_wallet, return nCoinJoinSalt);
