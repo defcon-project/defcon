@@ -29,14 +29,18 @@
 #include <QDialog>
 #include <QDir>
 #include <QLabel>
+#include <QLayout>
 #include <QLocale>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <QWindow>
 
 #include <cstdint>
 #include <limits>
@@ -323,6 +327,26 @@ void CoinJoinUiTests::savedTargetKept()
     // are not this case's, and some reach past the settings ("start at login",
     // the port mapping that OK starts); the dialog is built without the
     // wallet's part of OK (the wallets' cached blocks).
+    // The page with the values in use has room for all of its text, whichever page the window opens on. A screen that is too low for
+    // the window, as the one of the hosted run, has no such room.
+    {
+        QWidget owner;
+        OptionsDialog dialog(&owner, /*enableWallet=*/true);
+        dialog.setModel(&options);
+        auto* running = dialog.findChild<QLabel*>("coinJoinRunningValues");
+        auto* pages = dialog.findChild<QStackedWidget*>("stackedWidgetOptions");
+        auto* page = dialog.findChild<QWidget*>("pageCoinJoin");
+        QVERIFY(running && pages && page);
+        dialog.show();
+        pages->setCurrentWidget(page);
+        QTRY_VERIFY(dialog.windowHandle()->isExposed());
+        QCoreApplication::processEvents();
+        QVERIFY(running->isVisible());
+        const int room{dialog.screen()->availableGeometry().height() - (dialog.frameGeometry().height() - dialog.height())};
+        if (room >= dialog.layout()->totalHeightForWidth(dialog.width())) {
+            QTRY_VERIFY2(running->height() >= running->heightForWidth(running->width()), "the values in use are cut off");
+        }
+    }
     const auto submit = [&](std::optional<int> set) {
         // The dialog gives its two proxy validators to its parent to keep: they go with this one.
         QWidget owner;

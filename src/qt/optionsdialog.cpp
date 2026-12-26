@@ -35,6 +35,7 @@
 #include <QShowEvent>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <QWindow>
 
 OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     QDialog(parent, GUIUtil::dialog_flags),
@@ -634,8 +635,29 @@ void OptionsDialog::showEvent(QShowEvent* event)
     if (!event->spontaneous()) {
         updateWidth();
         GUIUtil::updateButtonGroupShortcuts(pageButtons);
+        m_grow_when_exposed = true;
     }
     QDialog::showEvent(event);
+    if (m_grow_when_exposed && windowHandle()) windowHandle()->installEventFilter(this);
+}
+
+bool OptionsDialog::eventFilter(QObject* object, QEvent* event)
+{
+    if (m_grow_when_exposed && object == windowHandle() && event->type() == QEvent::Expose && windowHandle()->isExposed()) {
+        m_grow_when_exposed = false;
+        QTimer::singleShot(0, this, &OptionsDialog::growForText);
+    }
+    return QDialog::eventFilter(object, event);
+}
+
+//! The height that the layout takes by itself does not count all lines of a text that wraps: with the values in use shown, the end of the
+//! CoinJoin page was cut off. A window that is too low for the text of its pages grows, as far as the screen has room, and stays on it.
+void OptionsDialog::growForText()
+{
+    const int needed{layout()->totalHeightForWidth(width())};
+    if (needed <= height()) return;
+    resize(width(), needed);
+    GUIUtil::fitWindowToScreen(this, /*center=*/false);
 }
 
 ProxyAddressValidator::ProxyAddressValidator(QObject *parent) :
