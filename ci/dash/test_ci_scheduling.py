@@ -1065,7 +1065,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'p2p_epoll_eof.py', 'p2p_compactblocks.py', 'feature_loadblock.py', 'p2p_mutated_blocks.py',
             'p2p_dstx.py', 'rpc_coinjoin.py', 'p2p_coinjoin_dfcn_denoms.py',
             'wallet_staking_coinjoin_amount.py', 'p2p_coinjoin_dfcn_attempt.py', 'p2p_coinjoin_dfcn_mix.py',
-            'p2p_coinjoin_dfcn_old_mix.py', 'p2p_coinjoin_dfcn_bits.py', 'p2p_coinjoin_dfcn_reorg.py',
+            'wallet_coinjoin_large_coins.py', 'p2p_coinjoin_dfcn_old_mix.py', 'p2p_coinjoin_dfcn_bits.py', 'p2p_coinjoin_dfcn_reorg.py',
             'rpc_getblock_prevout.py',
             'feature_instantsend_mempool.py', 'feature_llmq_dkg_invalid_share.py', 'p2p_llmq_sigshare_invalid.py',
             'feature_dip4_coinbasemerkleroots.py',

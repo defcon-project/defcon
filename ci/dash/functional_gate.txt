@@ -192,6 +192,7 @@
 12   p2p_v2_encrypted.py                    # the BIP324 v2 transport: inbound, outbound and downgrade, block relay across a rekey, decoy messages
 12   rpc_masternode_payments_genesis.py     # masternode payments at its edges: genesis, the smallest and largest counts, and a node without -txindex
 12   wallet_bls_change.py                   # a descriptor wallet that pays a BLS address keeps its change; a long data carrier output takes ordinary change
+10   wallet_coinjoin_large_coins.py        # the wallet makes coins of 100.001 and 1000.01 of its ordinary money for a CoinJoin goal of 2000 or more, once the network has opened them, and stops when it has enough
 11   feature_evodb_reconcile_below_dip3.py  # the evodb reconcile below DIP0003, where an empty evodb is current
 11   feature_evodb_repair_startup.py        # -evodbrepair finishes before the import, the network and the end of RPC warmup
 11   feature_v231_devnet_argument.py        # -v231activationheight on a devnet: taken on the grid, refused off it
