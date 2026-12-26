@@ -1952,8 +1952,9 @@ void PeerManagerImpl::FindNextBlocksToDownload(const Peer& peer, unsigned int co
         // pindexLastCommonBlock as long as all ancestors are already downloaded, or if it's
         // already part of our chain (and therefore don't need it even if pruned).
         for (const CBlockIndex* pindex : vToFetch) {
-            if (!pindex->IsValid(BLOCK_VALID_TREE)) {
-                // We consider the chain that this peer is on invalid.
+            if (!pindex->IsValid(BLOCK_VALID_TREE) || (pindex->nStatus & BLOCK_CONFLICT_CHAINLOCK)) {
+                // We consider the chain that this peer is on invalid, or it lost to a ChainLock. A block marked for that is
+                // refused when it comes, so it would be asked for again, and each time the peer that sends it would pay.
                 return;
             }
             if (pindex->nStatus & BLOCK_HAVE_DATA || m_chainman.ActiveChain().Contains(pindex)) {
@@ -4037,7 +4038,11 @@ void PeerManagerImpl::HeadersDirectFetchBlocks(CNode& pfrom, const Peer& peer, c
         const CBlockIndex *pindexWalk = pindexLast;
         // Calculate all the blocks we'd need to switch to pindexLast, up to a limit.
         while (pindexWalk && !m_chainman.ActiveChain().Contains(pindexWalk) && vToFetch.size() <= MAX_BLOCKS_IN_TRANSIT_PER_PEER) {
-            if (!(pindexWalk->nStatus & BLOCK_HAVE_DATA) &&
+            if (pindexWalk->nStatus & BLOCK_CONFLICT_CHAINLOCK) {
+                // It lost to a ChainLock, as in FindNextBlocksToDownload(): it and what is on top of it are of no use. What is
+                // below it can be, the block that won may need it, too.
+                vToFetch.clear();
+            } else if (!(pindexWalk->nStatus & BLOCK_HAVE_DATA) &&
                     !IsBlockRequested(pindexWalk->GetBlockHash())) {
                 // We don't have this block, and it's not yet in flight.
                 vToFetch.push_back(pindexWalk);
