@@ -5,6 +5,8 @@
 #include <wallet/wallet.h>
 
 #include <algorithm>
+#include <atomic>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <memory>
@@ -16,6 +18,7 @@
 #include <coinjoin/client.h>
 #include <coinjoin/context.h>
 #include <interfaces/chain.h>
+#include <interfaces/handler.h>
 #include <interfaces/coinjoin.h>
 #include <key_io.h>
 #include <node/blockstorage.h>
@@ -28,7 +31,11 @@
 #include <util/translation.h>
 #include <policy/settings.h>
 #include <validation.h>
+#ifdef USE_BDB
+#include <wallet/bdb.h>
+#endif
 #include <wallet/coincontrol.h>
+#include <wallet/rpcwallet.h>
 #include <wallet/test/wallet_test_fixture.h>
 
 #include <boost/test/unit_test.hpp>
@@ -368,6 +375,77 @@ BOOST_FIXTURE_TEST_CASE(importwallet_rescan, TestChain100Setup)
         }
     }
 }
+
+#ifdef USE_BDB
+// The command backupwallet waits until nobody has the file of a legacy wallet open. A rescan has it open from its first block to its last and
+// takes the lock for each. The command held the lock while it waited, so both stopped for good. Here this thread has the file open and takes
+// the lock, once the command has tried the file.
+BOOST_FIXTURE_TEST_CASE(a_backup_that_waits_for_the_file_lets_a_rescan_go_on, TestChain100Setup)
+{
+    struct TriedDatabase : public BerkeleyDatabase {
+        using BerkeleyDatabase::BerkeleyDatabase;
+        CWallet* m_wallet{nullptr};
+        mutable std::atomic<int> m_tries{0};
+        mutable std::atomic<bool> m_without_lock{false};
+        std::optional<bool> TryBackup(const std::string& dest) const override
+        {
+            // Whether another thread gets the lock, which the command holds for each try
+            if (std::async(std::launch::async, [this] { TRY_LOCK(m_wallet->cs_wallet, locked); return bool(locked); }).get()) m_without_lock = true;
+            ++m_tries;
+            return BerkeleyDatabase::TryBackup(dest);
+        }
+    };
+    const fs::path dir{gArgs.GetDataDirNet() / "waits"}, copy_dir{gArgs.GetDataDirNet() / "copy"};
+    fs::create_directories(copy_dir);
+    auto database{std::make_unique<TriedDatabase>(GetBerkeleyEnv(dir), "wallet.dat")};
+    TriedDatabase& tried_database{*database};
+    const auto wallet{std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "waits", std::move(database))};
+    tried_database.m_wallet = wallet.get();
+    BOOST_REQUIRE(wallet->LoadWallet() == DBErrors::LOAD_OK);
+    BOOST_REQUIRE(WalletBatch(wallet->GetDatabase()).WriteName("address", "name"));
+    const auto remove{interfaces::MakeHandler([&] { RemoveWallet(wallet, std::nullopt); })}; // however this ends, also from within the next line
+    BOOST_REQUIRE(AddWallet(wallet));
+    const auto soon = [](const std::function<bool()>& condition) {
+        for (int i{0}; i < 1000; ++i) {
+            if (condition()) return true;
+            UninterruptibleSleep(std::chrono::milliseconds{10});
+        }
+        return false;
+    };
+
+    std::future<bool> done; // before what it waits for: that is released first, however this ends
+    std::optional<WalletBatch> open{std::in_place, wallet->GetDatabase()};
+    done = std::async(std::launch::async, [&] {
+        JSONRPCRequest request;
+        request.strMethod = "backupwallet";
+        request.params.setArray();
+        request.params.push_back(fs::PathToString(copy_dir / "wallet.dat"));
+        for (const CRPCCommand& command : GetWalletRPCCommands()) {
+            UniValue result;
+            if (command.name == request.strMethod) return command.actor(request, result, /*last_handler=*/true);
+        }
+        return false;
+    });
+    const bool tried{soon([&] { return tried_database.m_tries > 0; })};
+    const bool lock_is_free{tried && soon([&] {
+        TRY_LOCK(wallet->cs_wallet, locked);
+        return bool(locked);
+    })};
+    const bool waits{done.wait_for(std::chrono::seconds{0}) == std::future_status::timeout};
+    open.reset(); // before anything is checked: the command ends then
+    BOOST_CHECK(tried);
+    BOOST_CHECK_MESSAGE(lock_is_free, "the command waits for the file with the lock held");
+    BOOST_CHECK_MESSAGE(waits, "the command did not wait for the file");
+    BOOST_CHECK(done.get());
+    BOOST_CHECK_MESSAGE(!tried_database.m_without_lock, "the command copied without the lock");
+
+    // The copy is a wallet file with what was written
+    BerkeleyDatabase copy{GetBerkeleyEnv(copy_dir), "wallet.dat"};
+    std::string name;
+    BOOST_CHECK(copy.MakeBatch()->Read(std::make_pair(DBKeys::NAME, std::string{"address"}), name));
+    BOOST_CHECK_EQUAL(name, "name");
+}
+#endif // USE_BDB
 
 // Verify getaddressinfo RPC produces more or less expected results
 BOOST_FIXTURE_TEST_CASE(rpc_getaddressinfo, TestChain100Setup)
