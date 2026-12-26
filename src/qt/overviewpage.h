@@ -147,6 +147,7 @@ private:
     bool m_privacy{false};
     int nDisplayUnit;
     bool fShowAdvancedCJUI{false};
+    bool m_shows_automatic_target{false}; //!< whether the line of the mixing target shows one that the wallet has chosen
     //! coinJoinStatus() state, per page: as function-local statics it was
     //! shared by every page, so a second one (another wallet, a recreated
     //! window) skipped its first update and kept the advanced CoinJoin widgets
@@ -334,6 +335,7 @@ private Q_SLOTS:
     void toggleCoinJoin();
     void updateDisplayUnit();
     void updateCoinJoinProgress();
+    void maskAutomaticTarget();
     void updateAdvancedCJUI(bool fShowAdvancedCJUI);
     void handleTransactionClicked(const QModelIndex &index);
     void updateAlerts(const QString &warnings);

@@ -222,7 +222,7 @@ private:
 
     /// Coins of the large amounts that the target lacks, made in one transaction. If none are made, as none are missing or no
     /// address has enough for one, the small amounts get all of the target but what the large coins are.
-    bool CreateLargeCoins(CAmount target, CAmount& small_target, CAmount small_coins) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
+    bool CreateLargeCoins(const CWallet::MixingTarget& mixing_target, CAmount& small_target, CAmount small_coins) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
 
     /// Create denominations. With fSpareStakes, of money that does not stake first, if one address has enough of it.
     bool CreateDenominated(CAmount nBalanceToDenominate, bool fSpareStakes = false);

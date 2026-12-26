@@ -54,6 +54,13 @@ CAmount GetSmallTarget(CAmount target, CAmount small_coins, const LargeCoins& la
     return std::max(GetSmallTarget(target, small_coins), target - GetLargePart(large_coins));
 }
 
+CAmount GetAutomaticSmallTarget(CAmount target, CAmount small_coins, const LargeCoins& large_coins)
+{
+    // As above, the old attempt ends when more than its target is mixed, hence one duff less than the small coins.
+    const CAmount left{target - GetLargePart(large_coins)};
+    return std::min(target, left > 0 ? std::max(left, small_coins - 1) : small_coins - 1);
+}
+
 LargeCoins PlanLargeCoins(CAmount target, CAmount small_target, CAmount largest, const LargeCoins& have)
 {
     // The largest amount is a tenth of the target at most, and one that the wallet's money makes.

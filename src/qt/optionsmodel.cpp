@@ -20,6 +20,7 @@
 #include <txdb.h>       // for -dbcache defaults
 #include <validation.h> // For DEFAULT_SCRIPTCHECK_THREADS
 #include <util/string.h>
+#include <univalue.h>
 
 #ifdef ENABLE_WALLET
 #include <coinjoin/options.h>
@@ -30,12 +31,24 @@
 #include <QSettings>
 #include <QStringList>
 
+#include <algorithm>
 #include <functional>
 #include <stdexcept>
 
 const char *DEFAULT_GUI_PROXY_HOST = "127.0.0.1";
 
 static const QString GetDefaultProxyAddress();
+
+#ifdef ENABLE_WALLET
+//! The saved mixing target. The automatic one is saved as the default of 1000, as versions without it have saved that by themselves: a
+//! target of 1000 that the user has set has a mark. Such a version goes on with 1000, where it would take a 0 for the smallest target.
+static int SavedCoinJoinAmount(const QSettings& settings)
+{
+    const int amount = settings.value("nCoinJoinAmount").toInt();
+    if (amount == DEFAULT_COINJOIN_AMOUNT && !settings.value("fCoinJoinAmountSet").toBool()) return AUTOMATIC_COINJOIN_AMOUNT;
+    return std::max(amount, MIN_COINJOIN_AMOUNT); // also for a value that is no number, as before
+}
+#endif
 
 OptionsModel::OptionsModel(QObject *parent, bool resetSettings) :
     QAbstractListModel(parent)
@@ -45,6 +58,12 @@ OptionsModel::OptionsModel(QObject *parent, bool resetSettings) :
 
 void OptionsModel::addOverriddenOption(const std::string &option)
 {
+    // The mixing target can be a number in settings.json. Negated it is the smallest one, not the 0 that GetArg() shows, which is the automatic one.
+    if (option == "-coinjoinamount") {
+        const std::string shown{gArgs.IsArgNegated(option) ? "-nocoinjoinamount=1" : option + "=" + gArgs.GetSetting(option).getValStr()};
+        strOverriddenByCommandLine += QString::fromStdString(shown) + " ";
+        return;
+    }
     strOverriddenByCommandLine += QString::fromStdString(option) + "=" + QString::fromStdString(gArgs.GetArg(option, "")) + " ";
 }
 
@@ -285,7 +304,7 @@ void OptionsModel::Init(bool resetSettings)
 
     if (!settings.contains("nCoinJoinAmount"))
         settings.setValue("nCoinJoinAmount", DEFAULT_COINJOIN_AMOUNT);
-    if (!gArgs.SoftSetArg("-coinjoinamount", settings.value("nCoinJoinAmount").toString().toStdString()))
+    if (!gArgs.SoftSetArg("-coinjoinamount", ToString(SavedCoinJoinAmount(settings))))
         addOverriddenOption("-coinjoinamount");
 
     if (!settings.contains("fCoinJoinMultiSession"))
@@ -544,7 +563,7 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
         case CoinJoinRounds:
             return settings.value("nCoinJoinRounds");
         case CoinJoinAmount:
-            return settings.value("nCoinJoinAmount");
+            return SavedCoinJoinAmount(settings);
         case CoinJoinDenomsGoal:
             return settings.value("nCoinJoinDenomsGoal");
         case CoinJoinDenomsHardCap:
@@ -757,10 +776,13 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
             }
             break;
         case CoinJoinAmount:
-            if (settings.value("nCoinJoinAmount") != value)
+            if (SavedCoinJoinAmount(settings) != value.toInt())
             {
-                node().coinJoinOptions().setAmount(value.toInt());
-                settings.setValue("nCoinJoinAmount", node().coinJoinOptions().getAmount());
+                const bool automatic = value.toInt() == AUTOMATIC_COINJOIN_AMOUNT;
+                const int amount = std::max(value.toInt(), MIN_COINJOIN_AMOUNT);
+                node().coinJoinOptions().setAmount(automatic ? AUTOMATIC_COINJOIN_AMOUNT : amount);
+                settings.setValue("nCoinJoinAmount", automatic ? DEFAULT_COINJOIN_AMOUNT : amount);
+                settings.setValue("fCoinJoinAmountSet", !automatic);
                 Q_EMIT coinJoinAmountChanged();
             }
             break;
