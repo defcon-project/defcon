@@ -389,8 +389,11 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
     WalletModel::SendCoinsReturn prepareStatus;
 
     updateCoinControlState();
+    m_others_enough = false;
+    CCoinControl other_coins{*m_coin_control}; // without the amounts that CoinJoin makes, so without mixed coins
+    other_coins.nCoinType = CoinType::ONLY_NONDENOMINATED;
 
-    prepareStatus = model->prepareTransaction(*m_current_transaction, *m_coin_control);
+    prepareStatus = model->prepareTransaction(*m_current_transaction, m_not_from_mixed ? other_coins : *m_coin_control);
 
     // process prepareStatus and on error generate message shown to user
     processSendCoinsReturn(prepareStatus,
@@ -463,7 +466,7 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
     if(m_coin_control->IsUsingCoinJoin()) {
         question_string.append(tr("using") + " <b>" + tr("%1 funds only").arg(strCoinJoinName) + "</b>");
     } else {
-        question_string.append(tr("using") + " <b>" + tr("any available funds") + "</b>");
+        question_string.append(tr("using") + " <b>" + (m_not_from_mixed ? tr("coins that are not mixed") : tr("any available funds")) + "</b>");
         // Mixed coins are among them, which the user may want to keep for payments of their own.
         const int mixed = model->wallet().countFullyMixed(m_current_transaction->getWtx()->vin);
         if (mixed > 0) {
@@ -471,6 +474,9 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
             question_string.append("<span style='" + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_WARNING) + "'>");
             question_string.append(tr("This payment spends %n coin(s) that this wallet counts as fully mixed.", "", mixed));
             question_string.append("</span>");
+            // Not when the user picked the coins. By the fee of this payment, as the other one is not made yet: if it cannot be made, it says why.
+            m_others_enough = !m_coin_control->HasSelected() &&
+                              model->wallet().getAvailableBalance(other_coins) >= m_current_transaction->getTotalTransactionAmount() + m_current_transaction->getTransactionFee();
         }
     }
 
@@ -552,15 +558,24 @@ void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
     if(!model || !model->getOptionsModel())
         return;
 
-    QString question_string, informative_text, detailed_text;
-    if (!PrepareSendText(question_string, informative_text, detailed_text)) return;
-    assert(m_current_transaction);
-
     const QString confirmation = model->wallet().privateKeysDisabled() ? tr("Confirm transaction proposal") : tr("Confirm send coins");
     const QString confirmButtonText = model->wallet().privateKeysDisabled() ? tr("Create Unsigned") : tr("Send");
-    SendConfirmationDialog confirmationDialog(confirmation, question_string, informative_text, detailed_text, SEND_CONFIRM_DELAY, confirmButtonText, this);
-    confirmationDialog.exec();
-    QMessageBox::StandardButton retval = static_cast<QMessageBox::StandardButton>(confirmationDialog.result());
+    QMessageBox::StandardButton retval{QMessageBox::NoButton};
+    m_not_from_mixed = false;
+    while (retval == QMessageBox::NoButton) {
+        QString question_string, informative_text, detailed_text;
+        if (!PrepareSendText(question_string, informative_text, detailed_text)) return;
+        assert(m_current_transaction);
+        SendConfirmationDialog confirmationDialog(confirmation, question_string, informative_text, detailed_text, SEND_CONFIRM_DELAY, confirmButtonText, this);
+        const QAbstractButton* const others = m_others_enough ? confirmationDialog.addButton(tr("Use other coins"), QMessageBox::ActionRole) : nullptr;
+        confirmationDialog.exec();
+        if (others != nullptr && confirmationDialog.clickedButton() == others) {
+            m_not_from_mixed = true; // made again, and asked again: the fee can be another one
+        } else {
+            retval = static_cast<QMessageBox::StandardButton>(confirmationDialog.result());
+            if (retval == QMessageBox::NoButton) retval = QMessageBox::Cancel;
+        }
+    }
 
     if(retval != QMessageBox::Yes)
     {

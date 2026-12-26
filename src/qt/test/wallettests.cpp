@@ -27,6 +27,7 @@
 #include <qt/transactionview.h>
 #include <qt/walletmodel.h>
 #include <key_io.h>
+#include <script/interpreter.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
 #include <wallet/coincontrol.h>
@@ -36,8 +37,11 @@
 #include <qt/recentrequeststablemodel.h>
 #include <qt/receiverequestdialog.h>
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
+#include <vector>
 
 #include <QAbstractButton>
 #include <QAction>
@@ -641,4 +645,144 @@ void WalletTests::transactionSortKeys()
     model->updateTransaction(QString::fromStdString(second->GetHash().ToString()), CT_NEW, true);
     QCOMPARE(model->rowCount({}), 2);
     QVERIFY(key_at_insertion);
+}
+
+// A payment of 50 takes the one coin of 100.001 that is enough, though it is fully mixed, and not the larger ordinary one. The question
+// offers the other one, and asks again.
+void WalletTests::paymentFromOtherCoins()
+{
+#ifdef Q_OS_MAC
+    if (QApplication::platformName() == "minimal") QSKIP("As in walletTests()");
+#endif
+    const ClassicTheme classic;
+    TestChain100Setup test;
+    struct RestoreContext {
+        interfaces::Node& node;
+        NodeContext* previous;
+        ~RestoreContext() { node.setContext(previous); }
+    } restore{m_node, m_node.context()};
+    m_node.setContext(&test.m_node);
+    const auto wallet = std::make_shared<CWallet>(test.m_node.chain.get(), test.m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+    AddWallet(wallet);
+    const auto wallet_cleanup = interfaces::MakeHandler([&wallet] { RemoveWallet(wallet, std::nullopt); });
+    wallet->LoadWallet();
+    wallet->GetOrCreateLegacyScriptPubKeyMan();
+    const CBlockIndex* const tip{WITH_LOCK(::cs_main, return test.m_node.chainman->ActiveChain().Tip())};
+    const CBlockIndex* const block{tip->GetAncestor(tip->nHeight - 10)};
+    WITH_LOCK(wallet->cs_wallet, wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+    auto& coinjoin = m_node.coinJoinOptions();
+    const auto coinjoin_cleanup = interfaces::MakeHandler([&coinjoin, enabled = coinjoin.isEnabled()] { coinjoin.setEnabled(enabled); });
+    coinjoin.setEnabled(true);
+    OptionsModel options;
+    ClientModel client(m_node, &options);
+    WalletModel model(interfaces::MakeWallet(wallet), client);
+
+    const auto new_script = [&model] {
+        CTxDestination address;
+        const bool made{model.wallet().getNewDestination("", address)};
+        assert(made);
+        return GetScriptForDestination(address);
+    };
+    const auto add = [&](CMutableTransaction& mtx, const CScript& own) {
+        const CTransactionRef tx{MakeTransactionRef(mtx)};
+        const bool added{wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)) != nullptr};
+        assert(added);
+        return COutPoint(tx->GetHash(), tx->vout.at(0).scriptPubKey == own ? 0 : 1);
+    };
+    // One round more with each transaction, the own coin beside another's, as the wallet counts the rounds of a coin of this amount
+    const CAmount amount{100 * COIN + 100000};
+    COutPoint mixed;
+    for (int round{-1}; round < 0 || (round < 20 && !model.isFullyMixed(mixed)); ++round) {
+        const CScript own{new_script()};
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+        mtx.vout.emplace_back(amount, own);
+        if (round >= 0) {
+            const std::vector<unsigned char> signature(71, uint8_t{SIGHASH_ALL | SIGHASH_ANYONECANPAY}), key(33, uint8_t{2});
+            mtx.vin.emplace_back(mixed, CScript() << signature << key);
+            mtx.vout.emplace_back(amount, GetScriptForDestination(PKHash(uint160(g_insecure_rand_ctx.randbytes(20)))));
+            std::sort(mtx.vin.begin(), mtx.vin.end(), CompareInputBIP69());
+            std::sort(mtx.vout.begin(), mtx.vout.end(), CompareOutputBIP69());
+        }
+        mixed = add(mtx, own);
+    }
+    QVERIFY(model.isFullyMixed(mixed));
+    CMutableTransaction plain;
+    const CScript own{new_script()};
+    plain.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+    plain.vout.emplace_back(300 * COIN, own);
+    const COutPoint ordinary{add(plain, own)};
+
+    SendCoinsDialog page;
+    page.setModel(&model);
+    uint256 sent;
+    QObject::connect(&page, &SendCoinsDialog::coinsSent, [&sent](const uint256& txid) { sent = txid; });
+    // The questions before a payment of 50, each with the names of its buttons, when they are answered with the buttons of these names
+    const auto ask = [&](const QStringList& answers) {
+        auto* const entry = qobject_cast<SendCoinsEntry*>(page.findChild<QVBoxLayout*>("entries")->itemAt(0)->widget());
+        entry->findChild<QValidatedLineEdit*>("payTo")->setText(QString::fromStdString(EncodeDestination(PKHash())));
+        entry->findChild<BitcoinAmountField*>("payAmount")->setValue(50 * COIN);
+        sent.SetNull();
+        QStringList questions;
+        const std::function<void(int)> answer = [&](int i) {
+            QTimer::singleShot(0, &page, [&, i] {
+                for (QWidget* widget : QApplication::topLevelWidgets()) {
+                    auto* const dialog = qobject_cast<SendConfirmationDialog*>(widget);
+                    if (dialog == nullptr || !dialog->isVisible()) continue;
+                    QString question{dialog->text()};
+                    QAbstractButton* chosen{dialog->button(QMessageBox::Cancel)};
+                    for (QAbstractButton* button : dialog->buttons()) {
+                        question += " [" + button->text() + "]";
+                        if (button->text().startsWith(answers.at(i))) chosen = button;
+                    }
+                    questions << question;
+                    if (i + 1 < answers.size()) answer(i + 1);
+                    chosen->setEnabled(true);
+                    chosen->click();
+                    return;
+                }
+            });
+        };
+        answer(0);
+        page.sendButtonClicked(false);
+        QApplication::processEvents(); // an answer without a question finds nothing
+        return questions;
+    };
+    const QString notice{"This payment spends 1 coin(s) that this wallet counts as fully mixed."}, offer{"[Use other coins]"};
+
+    // Without others, and when the user picked the coin, it only says so
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(ordinary));
+    QStringList questions{ask({"Cancel"})};
+    QCOMPARE(questions.size(), 1);
+    QVERIFY2(questions.at(0).contains(notice) && !questions.at(0).contains(offer), qPrintable(questions.at(0)));
+    WITH_LOCK(wallet->cs_wallet, wallet->UnlockCoin(ordinary));
+    page.m_coin_control->Select(mixed);
+    questions = ask({"Cancel"});
+    QCOMPARE(questions.size(), 1);
+    QVERIFY2(questions.at(0).contains(notice) && !questions.at(0).contains(offer), qPrintable(questions.at(0)));
+    page.m_coin_control->UnSelectAll();
+
+    // The other coin pays when the user chooses it, and only after the second question. The next payment starts with all coins again.
+    for (const QString last : {"Cancel", "Send"}) {
+        questions = ask({"Use other coins", last});
+        QCOMPARE(questions.size(), 2);
+        QVERIFY2(questions.at(0).contains(notice) && questions.at(0).contains("any available funds") && questions.at(0).contains(offer), qPrintable(questions.at(0)));
+        QVERIFY2(questions.at(1).contains("coins that are not mixed") && !questions.at(1).contains("fully mixed") && !questions.at(1).contains(offer), qPrintable(questions.at(1)));
+        QCOMPARE(sent.IsNull(), last == "Cancel");
+    }
+    {
+        LOCK(wallet->cs_wallet);
+        const CTransactionRef payment{wallet->mapWallet.at(sent).tx};
+        QCOMPARE(payment->vin.size(), size_t{1});
+        QVERIFY(payment->vin.at(0).prevout == ordinary);
+        wallet->UnlockAllCoins();
+        for (uint32_t i{0}; i < payment->vout.size(); ++i) wallet->LockCoin(COutPoint{sent, i}); // its change
+    }
+
+    // As before when it is just sent
+    questions = ask({"Send"});
+    QCOMPARE(questions.size(), 1);
+    QVERIFY(!sent.IsNull());
+    LOCK(wallet->cs_wallet);
+    QVERIFY(wallet->mapWallet.at(sent).tx->vin.at(0).prevout == mixed);
 }

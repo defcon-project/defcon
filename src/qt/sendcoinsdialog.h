@@ -40,6 +40,7 @@ class SendCoinsDialog : public QDialog
 {
     Q_OBJECT
     friend class AbyssTests; // Presentation-state regression tests, no runtime test hooks.
+    friend class WalletTests; // The same for a payment's inputs.
 
 public:
     explicit SendCoinsDialog(bool fCoinJoin = false, QWidget* parent = nullptr);
@@ -87,6 +88,10 @@ private:
     std::unique_ptr<WalletModelTransaction> m_current_transaction;
     bool fNewRecipientAllowed;
     bool send(const QList<SendCoinsRecipient>& recipients, QString& question_string, QString& informative_text, QString& detailed_text);
+    //! Whether m_current_transaction spends fully mixed coins though others would be enough: the question offers those then
+    bool m_others_enough{false};
+    //! Whether the user has chosen those at the question
+    bool m_not_from_mixed{false};
     bool fFeeMinimized;
     bool fKeepChangeAddress{false};
 
