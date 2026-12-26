@@ -111,6 +111,9 @@ PeerMsgRet CCoinJoinClientQueueManager::ProcessDSQueue(const CNode& peer, CConnm
             return tl::unexpected{10};
         }
 
+        // Only one of the sessions there submits below, but the wait is over for each.
+        if (dsq.fReady) m_walletman.ForEachCJClientMan([&dmn](auto& clientman) { clientman->QueueReady(dmn->proTxHash); });
+
         // if the queue is ready, submit if we can
         if (dsq.fReady &&
             m_walletman.ForAnyCJClientMan([this, &connman, &dmn](std::unique_ptr<CCoinJoinClientManager>& clientman) {
@@ -253,7 +256,14 @@ void CCoinJoinClientSession::ProcessMessage(CNode& peer, CChainState& active_cha
     }
 }
 
+using interfaces::CoinJoin::Activity;
+
 bool CCoinJoinClientManager::StartMixing() {
+    if (IsMixing()) return false;
+    // Before mixing is on, so that nobody reads what an earlier start left
+    m_wallet->m_no_mix_since = GetTime();
+    m_attempt_end = Activity::SEARCHING;
+    m_wallet->m_mixing_activity = Activity::NONE;
     return m_wallet->StartMixing();
 }
 
@@ -264,6 +274,31 @@ void CCoinJoinClientManager::StopMixing() {
 bool CCoinJoinClientManager::IsMixing() const
 {
     return m_wallet->IsMixing();
+}
+
+void CCoinJoinClientManager::UpdateActivity()
+{
+    {
+        TRY_LOCK(m_wallet->cs_wallet, wallet_lock);
+        if (wallet_lock) m_seen_locked = m_wallet->IsLocked(/*fForMixing=*/true);
+    }
+    Activity activity{m_attempt_end};
+    AssertLockNotHeld(cs_deqsessions);
+    LOCK(cs_deqsessions);
+    for (const auto& session : deqSessions) {
+        const int state{session.GetState()};
+        if (state == POOL_STATE_IDLE) continue;
+        if (state == POOL_STATE_ACCEPTING_ENTRIES || state == POOL_STATE_SIGNING) {
+            activity = Activity::MIXING;
+            break;
+        }
+        if (session.WaitsForOthers()) {
+            activity = Activity::WAITING;
+        } else if (activity != Activity::WAITING) {
+            activity = Activity::SEARCHING;
+        }
+    }
+    m_wallet->m_mixing_activity = m_seen_locked ? Activity::LOCKED : activity;
 }
 
 void CCoinJoinClientSession::ResetPool()
@@ -727,6 +762,7 @@ void CCoinJoinClientSession::CompletedTransaction(PoolMessage nMessageID)
 
     if (nMessageID == MSG_SUCCESS) {
         m_clientman.UpdatedSuccessBlock();
+        m_wallet->m_no_mix_since = GetTime();
         HandOverSpentInputs();
         keyHolderStorage.KeepAll();
         WalletCJLogPrint(m_wallet, "CompletedTransaction -- success\n");
@@ -979,6 +1015,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
             return false;
         }
 
+        if (!fDryRun) m_clientman.SetAttemptEnd(Activity::SEARCHING);
         const auto bal = m_wallet->GetBalance();
 
         // Whether this attempt is the DFCN-scale attempt (CJ4-B2b3), asked where the old path stops or goes on: the work
@@ -1014,6 +1051,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
             }
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Nothing to do\n");
             // nothing to do, just keep it in idle mode
+            if (!fDryRun) m_clientman.SetAttemptEnd(Activity::TARGET_REACHED);
             return false;
         }
 
@@ -1034,6 +1072,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
                 if (fDryRun) return true;
                 return PrepareAttempt(chainman, mempool, bal.m_denominated_untrusted_pending, /*fOrdinaryCollateralOnly=*/true);
             }
+            if (!fDryRun) m_clientman.SetAttemptEnd(nBalanceNeedsAnonymized == 0 ? Activity::TARGET_REACHED : Activity::NO_FUNDS);
             strAutoDenomResult = _("Not enough funds to mix.");
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- %s\n", strAutoDenomResult.original);
             return false;
@@ -1193,6 +1232,7 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
 {
     if (m_is_masternode) return false; // no client-side mixing on masternodes
     if (!CCoinJoinClientOptions::IsEnabled() || !IsMixing()) return false;
+    if (!fDryRun) m_attempt_end = Activity::SEARCHING; // what an earlier attempt found is over, wherever this one ends
 
     if (!m_mn_sync.IsBlockchainSynced()) {
         strAutoDenomResult = _("Can't mix while sync in progress.");
@@ -1224,7 +1264,10 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
                                  m_is_masternode);
     }
     for (auto& session : deqSessions) {
-        if (!CheckAutomaticBackup()) return false;
+        if (!CheckAutomaticBackup()) {
+            if (!fDryRun) m_attempt_end = Activity::NO_BACKUP;
+            return false;
+        }
 
         if (WaitForAnotherBlock()) {
             strAutoDenomResult = _("Last successful action was too recent.");
@@ -1616,6 +1659,16 @@ bool CCoinJoinClientManager::TrySubmitDenominate(const CService& mnAddr, CConnma
         }
     }
     return false;
+}
+
+void CCoinJoinClientManager::QueueReady(const uint256& protx_hash)
+{
+    AssertLockNotHeld(cs_deqsessions);
+    LOCK(cs_deqsessions);
+    for (auto& session : deqSessions) {
+        CDeterministicMNCPtr masternode;
+        if (session.GetMixingMasternodeInfo(masternode) && masternode->proTxHash == protx_hash) session.SetQueueReady();
+    }
 }
 
 bool CCoinJoinClientManager::MarkAlreadyJoinedQueueAsTried(CCoinJoinQueue& dsq) const
@@ -2364,6 +2417,7 @@ void CCoinJoinClientSession::RelayIn(const CCoinJoinEntry& entry, CConnman& conn
 void CCoinJoinClientSession::SetState(PoolState nStateNew)
 {
     WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::SetState -- nState: %d, nStateNew: %d\n", nState.load(), nStateNew);
+    if (nStateNew == POOL_STATE_QUEUE) m_queue_ready = false;
     nState = nStateNew;
 }
 
@@ -2398,6 +2452,7 @@ void CCoinJoinClientManager::DoMaintenance(ChainstateManager& chainman, CConnman
         DoAutomaticDenominating(chainman, connman, mempool);
         m_do_auto_next_run = m_tick + COINJOIN_AUTO_TIMEOUT_MIN + GetRandInt(COINJOIN_AUTO_TIMEOUT_MAX - COINJOIN_AUTO_TIMEOUT_MIN);
     }
+    UpdateActivity();
 }
 
 void CCoinJoinClientSession::GetJsonInfo(UniValue& obj) const
@@ -2417,7 +2472,9 @@ void CCoinJoinClientSession::GetJsonInfo(UniValue& obj) const
 void CCoinJoinClientManager::GetJsonInfo(UniValue& obj) const
 {
     assert(obj.isObject());
-    obj.pushKV("running", IsMixing());
+    const bool running{IsMixing()};
+    obj.pushKV("running", running);
+    if (running) obj.pushKV("no_mix_since", m_wallet->m_no_mix_since.load());
 
     UniValue arrSessions(UniValue::VARR);
     AssertLockNotHeld(cs_deqsessions);

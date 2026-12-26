@@ -26,6 +26,7 @@
 #include <logging.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
+#include <netbase.h>
 #include <netfulfilledman.h>
 #include <node/context.h>
 #include <chainparams.h>
@@ -114,6 +115,13 @@ bool DoAttemptForTest(CCoinJoinClientSession& session, ChainstateManager& chainm
     return session.DoAttempt(chainman, connman, mempool, /*fDryRun=*/false, fDfcnOpen, toss);
 }
 
+void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, int session_id, const CDeterministicMNCPtr& masternode)
+{
+    LOCK(clientman.cs_deqsessions);
+    clientman.deqSessions.at(0).SetState(state);
+    clientman.deqSessions.at(0).nSessionID = session_id;
+    clientman.deqSessions.at(0).mixingMasternode = masternode;
+}
 uint256 CollateralTxHashForTest(const CCoinJoinClientSession& session) { return session.txMyCollateral.GetHash(); }
 COutPoint CollateralCoinForTest(const CCoinJoinClientSession& session) { return session.txMyCollateral.vin.at(0).prevout; }
 
@@ -1175,6 +1183,159 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_failed_backup_is_not_forgotten, CTransactionB
     nWalletBackups = -2;
     with_a_failure_at("Keypool replenished, re-initializing automatic backups.", [&] { BOOST_CHECK(locked.Unlock(passphrase)); });
     BOOST_CHECK(nWalletBackups == -1);
+}
+
+// What mixing does now, and since when the wallet has finished no mix.
+BOOST_FIXTURE_TEST_CASE(coinjoin_what_mixing_does, CTransactionBuilderTestSetup)
+{
+    using interfaces::CoinJoin::Activity;
+    struct RestoreState {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int backups{nWalletBackups};
+        ~RestoreState()
+        {
+            SetMockTime(0);
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            nWalletBackups = backups;
+        }
+    } restore_state;
+    CCoinJoinClientOptions::SetEnabled(true);
+    nWalletBackups = 10;
+    wallet->nKeysLeftSinceAutoBackup = 1000;
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false));
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+    const std::unique_ptr<CCoinJoinClientQueueManager> no_queue;
+    CCoinJoinClientManager manager(wallet, *Assert(m_node.cj_ctx)->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *Assert(m_node.llmq_ctx)->isman, no_queue, /*is_masternode=*/false);
+    CBlockIndex tip;
+    tip.nHeight = 100;
+    manager.UpdatedBlockTip(&tip);
+    int64_t now{GetTime()};
+    const auto pass = [&now](int64_t seconds) { SetMockTime(now += seconds); };
+    const auto is = [&](Activity activity, int64_t since) {
+        manager.UpdateActivity();
+        return wallet->m_mixing_activity == activity && wallet->m_no_mix_since == since;
+    };
+    const auto attempt = [&] { manager.DoAutomaticDenominating(*m_node.chainman, *m_node.connman, *m_node.mempool); };
+    const auto info = [&] {
+        UniValue obj(UniValue::VOBJ);
+        manager.GetJsonInfo(obj);
+        return obj;
+    };
+    pass(0);
+    BOOST_CHECK(!info().exists("no_mix_since"));
+    BOOST_REQUIRE(manager.StartMixing());
+    BOOST_CHECK(wallet->m_mixing_activity == Activity::NONE); // until the client's maintenance says what it does
+    const int64_t start{now};
+    pass(600);
+    BOOST_CHECK(is(Activity::SEARCHING, start));
+    BOOST_CHECK_EQUAL(find_value(info(), "no_mix_since").get_int64(), start);
+    BOOST_CHECK(!manager.StartMixing()); // it is on already
+    BOOST_CHECK(is(Activity::SEARCHING, start));
+
+    // The attempt of a wallet with nothing to mix: all of its coins are locked
+    const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
+    const std::vector<std::pair<CScript, CAmount>> outputs{{new_script(), COIN}, {new_script(), COIN}};
+    const CTransactionRef pay{PayOutputs(outputs, true)};
+    const COutPoint input{OutputOf(pay, outputs.at(0).first, COIN)}, collateral{OutputOf(pay, outputs.at(1).first, COIN)};
+    LockAllBut({});
+    attempt();
+    BOOST_CHECK(is(Activity::NO_FUNDS, start));
+
+    // What the session does at a masternode comes first
+    const auto masternode_at = [](const std::string& address, const std::string& protx_hash) {
+        const auto state = std::make_shared<CDeterministicMNState>();
+        state->addr = LookupNumeric(address, 9999);
+        const auto masternode = std::make_shared<CDeterministicMN>(/*_internalId=*/1);
+        masternode->pdmnState = state;
+        masternode->proTxHash = uint256S(protx_hash);
+        return masternode;
+    };
+    const CDeterministicMNCPtr masternode{masternode_at("192.0.2.1", "a1")}, other_masternode{masternode_at("192.0.2.1", "a2")}, moved{masternode_at("192.0.2.3", "a1")};
+    SetSessionStateForTest(manager, POOL_STATE_QUEUE, 0, masternode); // it has not been accepted yet
+    BOOST_CHECK(is(Activity::SEARCHING, start));
+    SetSessionStateForTest(manager, POOL_STATE_QUEUE, 7, masternode);
+    BOOST_CHECK(is(Activity::WAITING, start));
+    manager.QueueReady(other_masternode->proTxHash);
+    BOOST_CHECK(is(Activity::WAITING, start));
+    manager.QueueReady(moved->proTxHash); // the others are there, whichever session submits, also when the masternode has a new address by now
+    BOOST_CHECK(is(Activity::SEARCHING, start));
+    SetSessionStateForTest(manager, POOL_STATE_QUEUE, 8, masternode); // its next queue
+    BOOST_CHECK(is(Activity::WAITING, start));
+    for (const PoolState state : {POOL_STATE_ACCEPTING_ENTRIES, POOL_STATE_SIGNING}) {
+        SetSessionStateForTest(manager, state, 8, masternode);
+        BOOST_CHECK(is(Activity::MIXING, start));
+    }
+    SetSessionStateForTest(manager, POOL_STATE_ERROR, 0, nullptr);
+    BOOST_CHECK(is(Activity::SEARCHING, start));
+    SetSessionStateForTest(manager, POOL_STATE_IDLE, 0, nullptr);
+    BOOST_CHECK(is(Activity::NO_FUNDS, start));
+
+    // What an attempt found is over with the next one, also when that ends before it looks at the money: it needs a backup, or
+    // it waits for a block after a mix.
+    manager.fCreateAutoBackups = false;
+    wallet->nKeysLeftSinceAutoBackup = COINJOIN_KEYS_THRESHOLD_WARNING - 1;
+    attempt();
+    BOOST_CHECK(is(Activity::NO_BACKUP, start));
+    for (const int off : {-1, -2}) {
+        nWalletBackups = off;
+        attempt();
+        BOOST_CHECK(is(Activity::NO_BACKUP, start));
+    }
+    nWalletBackups = 10;
+    wallet->nKeysLeftSinceAutoBackup = 1000;
+    manager.SetAttemptEnd(Activity::TARGET_REACHED);
+    BOOST_CHECK(is(Activity::TARGET_REACHED, start));
+    manager.UpdatedSuccessBlock();
+    attempt();
+    BOOST_CHECK(is(Activity::SEARCHING, start));
+
+    // A mix that failed is none, one that succeeded is
+    CCoinJoinClientSession session(wallet, *m_node.cj_ctx->walletman, manager, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                   *m_node.llmq_ctx->isman, no_queue, /*is_masternode=*/false);
+    WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
+    CompletedTransactionForTest(session, input, collateral, ERR_SESSION, /*has_signed=*/false);
+    BOOST_CHECK_EQUAL(wallet->m_no_mix_since, start);
+    pass(60);
+    CompletedTransactionForTest(session, input, collateral, MSG_SUCCESS, /*has_signed=*/false);
+    BOOST_CHECK_EQUAL(wallet->m_no_mix_since, now);
+
+    // A new start begins anew
+    pass(60);
+    manager.StopMixing();
+    BOOST_CHECK(!info().exists("no_mix_since"));
+    BOOST_REQUIRE(manager.StartMixing());
+    BOOST_CHECK(is(Activity::SEARCHING, now));
+
+    // Locked, which comes before everything else. While another thread has the wallet, what was seen last holds.
+    const SecureString passphrase{"coinjoin-test-passphrase"};
+    const auto lockable = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "coinjoin-lockable", CreateDummyWalletDatabase());
+    lockable->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    WITH_LOCK(lockable->cs_wallet, lockable->SetupDescriptorScriptPubKeyMans());
+    BOOST_REQUIRE(lockable->EncryptWallet(passphrase) && lockable->Unlock(passphrase));
+    CCoinJoinClientManager its_manager(lockable, *m_node.cj_ctx->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                       *m_node.llmq_ctx->isman, no_queue, /*is_masternode=*/false);
+    BOOST_REQUIRE(its_manager.StartMixing());
+    const auto it_is = [&](Activity activity) {
+        its_manager.UpdateActivity();
+        return lockable->m_mixing_activity == activity;
+    };
+    BOOST_CHECK(it_is(Activity::SEARCHING));
+    BOOST_REQUIRE(lockable->Lock());
+    BOOST_CHECK(it_is(Activity::LOCKED));
+    std::promise<void> held, looked;
+    std::thread other{[&] {
+        LOCK(lockable->cs_wallet);
+        BOOST_CHECK(lockable->Unlock(passphrase));
+        held.set_value();
+        looked.get_future().wait();
+    }};
+    held.get_future().wait();
+    BOOST_CHECK(it_is(Activity::LOCKED));
+    looked.set_value();
+    other.join();
+    BOOST_CHECK(it_is(Activity::SEARCHING));
 }
 
 BOOST_FIXTURE_TEST_CASE(coinjoin_manager_start_stop_tests, CTransactionBuilderTestSetup)
@@ -3190,6 +3351,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     size_t txes{tx_count()};
     BOOST_CHECK(!attempt(false));
     BOOST_CHECK(log.Logged("DoAutomaticDenominating -- Nothing to do"));
+    clientman.UpdateActivity();
+    BOOST_CHECK(wallet->m_mixing_activity == interfaces::CoinJoin::Activity::TARGET_REACHED);
     BOOST_CHECK(!attempt(true));
     BOOST_CHECK_MESSAGE(log.Logged("MakeCollateralAmountsOrdinary -- no collateral from ordinary funds"),
                         "the open attempt is the DFCN-scale attempt, whose maker finds nothing");

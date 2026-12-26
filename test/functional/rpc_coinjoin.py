@@ -3,7 +3,9 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+import os
 import random
+import shutil
 from decimal import Decimal
 
 from test_framework.test_framework import BitcoinTestFramework
@@ -19,6 +21,7 @@ from test_framework.script import (
 )
 from test_framework.util import (
     assert_equal,
+    assert_greater_than,
     assert_is_hex_string,
     assert_raises_rpc_error,
     force_finish_mnsync,
@@ -76,6 +79,9 @@ class CoinJoinTest(BitcoinTestFramework):
 
         self.test_dfcn_scale_coin(node)
 
+        if not self.options.descriptors:
+            self.test_failed_backup(node)
+
     def test_salt_presence(self, node):
         self.log.info('Salt should be automatically generated in new wallet')
         # Will raise exception if no salt generated
@@ -88,6 +94,7 @@ class CoinJoinTest(BitcoinTestFramework):
         cj_info = node.getcoinjoininfo()
         assert_equal(cj_info['enabled'], True)
         assert_equal(cj_info['running'], True)
+        assert_greater_than(cj_info['no_mix_since'], 0)
         # Repeated start should yield error
         assert_raises_rpc_error(-32603, 'Mixing has been started already.', node.coinjoin, 'start')
 
@@ -96,6 +103,7 @@ class CoinJoinTest(BitcoinTestFramework):
         cj_info = node.getcoinjoininfo()
         assert_equal(cj_info['enabled'], True)
         assert_equal(cj_info['running'], False)
+        assert 'no_mix_since' not in cj_info
         # Repeated stop should yield error
         assert_raises_rpc_error(-32603, 'No mix session to stop', node.coinjoin, 'stop')
 
@@ -113,6 +121,19 @@ class CoinJoinTest(BitcoinTestFramework):
         # path calls NewKeyPool under cs_wallet and cs_KeyStore for a non-HD wallet.
         node.sethdseed(True)
         assert_equal(node.getcoinjoininfo()['running'], False)
+
+    def test_failed_backup(self, node):
+        self.log.info('A failed automatic backup of any wallet ends the mixing of legacy wallets, and getcoinjoininfo says so')
+        node.createwallet(wallet_name='w_other', descriptors=False)
+        w_other = node.get_wallet_rpc('w_other')
+        assert_equal(w_other.getcoinjoininfo()['warnings'], '')
+        backups = os.path.join(node.datadir, self.chain, 'backups')
+        shutil.rmtree(backups)
+        with open(backups, 'w', encoding='utf8') as file:
+            file.write('not a folder')
+        assert_raises_rpc_error(-4, 'is not a valid backup folder!', node.createwallet, 'w_broken')
+        assert_equal(w_other.getcoinjoininfo()['warnings'],
+                     'An automatic wallet backup failed, see debug.log for details. Legacy wallets start no new mix until the node is restarted.')
 
     def test_setcoinjoinamount(self, node):
         self.log.info('"setcoinjoinamount" should update mixing target')
