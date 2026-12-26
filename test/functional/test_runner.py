@@ -219,6 +219,7 @@ BASE_SCRIPTS = [
     'p2p_coinjoin_dfcn_bits.py',
     'p2p_coinjoin_dfcn_reorg.py',
     'wallet_staking_coinjoin_amount.py',
+    'wallet_coinjoin_large_coins.py',
     'feature_import_corrupt_pos_block.py',
     'feature_notifications.py',
     'feature_release_signals.py',
