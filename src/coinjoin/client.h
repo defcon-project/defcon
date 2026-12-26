@@ -388,10 +388,18 @@ private:
     mutable Mutex m_spent_inputs_mutex;
     std::vector<SpentInput> m_spent_inputs GUARDED_BY(m_spent_inputs_mutex);
 
+    //! Set once the next automatic backup was wanted early: from then on no transaction that makes denominations takes keys that are in no backup.
+    std::atomic<bool> m_saved_keys_only{false};
+
     // Make sure we have enough keys since last backup
     bool CheckAutomaticBackup();
 
 public:
+    //! Whether a transaction that makes denominations may take so many keys now. It has to leave COINJOIN_KEYS_THRESHOLD_WARNING of the last backup
+    //! once the next one was wanted early. Asked with the wallet's lock held until that transaction is made.
+    bool HasSavedKeysFor(int outputs) const;
+    void UseSavedKeysOnly() { m_saved_keys_only = true; }
+
     int nCachedNumBlocks{std::numeric_limits<int>::max()};    // used for the overview screen
     bool fCreateAutoBackups{true}; // builtin support for automatic backups
 

@@ -3182,7 +3182,7 @@ static RPCHelpMan getwalletinfo()
     size_t kpExternalSize = pwallet->KeypoolCountExternalKeys();
     obj.pushKV("keypoolsize",   (int64_t)kpExternalSize);
     obj.pushKV("keypoolsize_hd_internal",   (int64_t)(pwallet->GetKeyPoolSize() - kpExternalSize));
-    obj.pushKV("keys_left",     pwallet->nKeysLeftSinceAutoBackup);
+    obj.pushKV("keys_left",     pwallet->nKeysLeftSinceAutoBackup.load());
     if (pwallet->IsCrypted()) {
         obj.pushKV("unlocked_until", pwallet->nRelockTime);
         obj.pushKV("unlock_mode", pwallet->IsLocked(/*fForMixing=*/true) ? "locked" : pwallet->IsLocked() ? "mixing_staking_only" : "full");

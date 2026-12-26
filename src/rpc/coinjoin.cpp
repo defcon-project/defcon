@@ -460,7 +460,7 @@ static RPCHelpMan getcoinjoininfo()
 
     std::string warning_msg{""};
     if (wallet->IsLegacy()) {
-        obj.pushKV("keys_left", wallet->nKeysLeftSinceAutoBackup);
+        obj.pushKV("keys_left", wallet->nKeysLeftSinceAutoBackup.load());
         if (wallet->nKeysLeftSinceAutoBackup < COINJOIN_KEYS_THRESHOLD_WARNING) {
             warning_msg = "WARNING: keypool is almost depleted!";
         }

@@ -1071,6 +1071,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'feature_dip4_coinbasemerkleroots.py',
             'rpc_getblockreward.py', 'rpc_getsupplyinfo.py', 'rpc_masternode_queue.py',
             'feature_pos_fee_source.py', 'feature_pos_staking_exclusion.py', 'feature_llmq_replay_after_crash.py',
+            'wallet_coinjoin_backup.py',
         ]), sorted(name for name, _ in functional_gate.read_gate()))
         functional = run_script(step_text(self.checks, 'Functional tests (named gate)'))
         self.assertIn('python3 ci/dash/functional_gate.py order --shard "$shard" > "$gate" || exit 1\n', functional)
