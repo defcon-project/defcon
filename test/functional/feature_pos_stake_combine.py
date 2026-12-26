@@ -46,6 +46,12 @@ SAME_KEY_PIECES = 64
 # that keeps them out were missing. At equal amounts the order among them is
 # the wallet's own, and a broken rule could pass by luck.
 DECOY = Decimal("1400")
+# Coins for CoinJoin at the same key: a large and a small denomination
+# (src/coinjoin/common.h). Combined with others they would show that all of
+# them have one owner. Smaller still than the decoys. They never win, either;
+# a collateral for mixing can on regtest, so that one is left to the unit
+# test, staking_never_combines_a_coinjoin_amount_in_either_scope.
+COINJOIN_DENOMINATIONS = (Decimal("100.001"), Decimal("10.0001"))
 BIG_COIN = Decimal("70000")      # three targets and a half
 
 POW_CHUNK = 500
@@ -233,6 +239,7 @@ class PosStakeCombineTest(BitcoinTestFramework):
         locked = self.fund(funder, key_a, DECOY)
         collateral = self.fund(funder, key_a, REGULAR_MN_COLLATERAL)
         other_key = self.fund(funder, key_b, DECOY)
+        coinjoin = {self.fund(funder, key_a, amount) for amount in COINJOIN_DENOMINATIONS}
 
         # phase 3: one output of three and a half targets
         split_addr = w_split.getnewaddress()
@@ -295,9 +302,11 @@ class PosStakeCombineTest(BitcoinTestFramework):
         assert_equal(info["stake_target_configured"], False)
         target = Decimal(str(info["stake_target"]))
         assert_equal(target, MIN_STAKE_TARGET)
-        # The regular pieces, the collateral, the shallow output and the other
-        # key's: the locked output is not available to spend, so not counted
-        assert_equal(info["stake_outputs"], SAME_KEY_PIECES + 3)
+        # The regular pieces, the collateral, the shallow output, the other
+        # key's and the coins for CoinJoin: the locked output is not available
+        # to spend, so not counted
+        assert_equal(info["stake_outputs"], SAME_KEY_PIECES + 3 + len(coinjoin))
+        assert_equal(Decimal(str(info["excluded"]["coinjoin"])), sum(COINJOIN_DENOMINATIONS))
 
         # What is left of the 5% budget, from the same answer: the eligible
         # weight plus what already rests, in parts per ten thousand, less the resting.
@@ -308,7 +317,7 @@ class PosStakeCombineTest(BitcoinTestFramework):
         assert_equal(Decimal(str(info["stake_combine_rest_allowance"])), Decimal(max(0, budget - resting)) / SATS)
         assert_greater_than(Decimal(str(info["stake_combine_rest_allowance"])), 0)
 
-        never = {locked, collateral, young}
+        never = {locked, collateral, young} | coinjoin
 
         def combines(block):
             return len(block["tx"][1]["vin"]) > 1
@@ -316,7 +325,7 @@ class PosStakeCombineTest(BitcoinTestFramework):
         # each win's plan line counts, by reason, the outputs it left out (K01)
         candidates_before = [u for u in w_comb.listunspent()
                              if u["confirmations"] >= KERNEL_DEPTH and u["amount"] != REGULAR_MN_COLLATERAL
-                             and u["amount"] <= target]
+                             and u["amount"] <= target and (u["txid"], u["vout"]) not in coinjoin]
         log_from = staker.debug_log_path.stat().st_size
         with staker.assert_debug_log(["coinstake plan inputs=", " room=", " skipped budget=", " size=", " split=", " signature="]):
             blocks = self.stake_until(staker, "combine", combines, max_blocks=4)
@@ -380,9 +389,9 @@ class PosStakeCombineTest(BitcoinTestFramework):
         assert compact_tx is not None
         assert_equal(len(compact_tx["vout"]), 2)
 
-        # the four that must never be combined are all still unspent
+        # those that must never be combined are all still unspent
         unspent = {(u["txid"], u["vout"]) for u in w_comb.listunspent(0)}
-        for op in (collateral, young):
+        for op in {collateral, young} | coinjoin:
             assert op in unspent
         locked_list = {(u["txid"], u["vout"]) for u in w_comb.listlockunspent()}
         assert locked in locked_list
