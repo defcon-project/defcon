@@ -360,6 +360,58 @@ void WalletTests::stakingCombinationLabels()
     }
 }
 
+// A transaction of the wallet to itself that makes coins of a CoinJoin amount, a small or a larger one, is listed as such. Of
+// the larger amounts, only the coins that can be mixed count.
+void WalletTests::coinJoinAmountsInTheList()
+{
+    TestChain100Setup test;
+    auto wallet = std::make_shared<CWallet>(test.m_node.chain.get(), test.m_node.coinjoin_loader.get(), "coinjoin-gui", CreateMockWalletDatabase());
+    wallet->LoadWallet();
+    auto iface = interfaces::MakeWallet(wallet);
+    const CTxDestination p2pkh{PKHash(test.coinbaseKey.GetPubKey())};
+    const CTxDestination p2sh{ScriptHash(GetScriptForDestination(p2pkh))};
+    const CTxDestination other{PKHash(uint160(std::vector<unsigned char>(20, 1)))};
+    // The outputs are the given ones and, after them, 3 DFCN at another address of the wallet
+    const auto type_with = [&](const std::vector<CAmount>& amounts, const CTxDestination& dest, isminetype mine) {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(COutPoint(uint256S("01"), 0));
+        interfaces::WalletTx wtx{};
+        for (const CAmount amount : amounts) {
+            tx.vout.emplace_back(amount, GetScriptForDestination(dest));
+            wtx.txout_address.push_back(dest);
+            wtx.txout_is_mine.push_back(mine);
+        }
+        tx.vout.emplace_back(3 * COIN, GetScriptForDestination(other));
+        wtx.txout_address.push_back(other);
+        wtx.txout_is_mine.push_back(ISMINE_SPENDABLE);
+        wtx.txout_address_is_mine = wtx.txout_is_mine;
+        wtx.tx = MakeTransactionRef(tx);
+        wtx.credit = CTransaction(tx).GetValueOut();
+        wtx.debit = wtx.credit + 1000;
+        wtx.txin_is_mine = {ISMINE_SPENDABLE};
+        const auto records{TransactionRecord::decomposeTransaction(*iface, wtx)};
+        return records.size() == 1 ? int(records[0].type) : -1;
+    };
+    const std::vector<CAmount> small{100001, 1000010, 10000100, 100001000, 1000010000};
+    const std::vector<CAmount> larger{10000100000, 100001000000, 1000010000000};
+    for (const CAmount amount : small) {
+        QCOMPARE(type_with({amount, amount}, p2pkh, ISMINE_SPENDABLE), int(TransactionRecord::CoinJoinCreateDenominations));
+        QCOMPARE(type_with({amount}, p2sh, ISMINE_SPENDABLE), int(TransactionRecord::CoinJoinCreateDenominations));
+    }
+    for (const CAmount amount : larger) {
+        QCOMPARE(type_with({amount, amount}, p2pkh, ISMINE_SPENDABLE), int(TransactionRecord::CoinJoinCreateDenominations));
+        // One coin of the amount is enough, also when it is the change of another payment or the result of combining coins
+        QCOMPARE(type_with({amount}, p2pkh, ISMINE_SPENDABLE), int(TransactionRecord::CoinJoinCreateDenominations));
+        // Coins that cannot be mixed: at a script address, or at an address that the wallet only watches
+        QCOMPARE(type_with({amount}, p2sh, ISMINE_SPENDABLE), int(TransactionRecord::SendToSelf));
+        QCOMPARE(type_with({amount}, p2pkh, ISMINE_WATCH_ONLY), int(TransactionRecord::SendToSelf));
+    }
+    QCOMPARE(type_with({100 * COIN}, p2pkh, ISMINE_SPENDABLE), int(TransactionRecord::SendToSelf));
+    // A wallet without private keys mixes nothing, though a descriptor one takes such an output for one that it can spend
+    wallet->SetWalletFlag(WALLET_FLAG_DISABLE_PRIVATE_KEYS);
+    for (const CAmount amount : larger) QCOMPARE(type_with({amount}, p2pkh, ISMINE_SPENDABLE), int(TransactionRecord::SendToSelf));
+}
+
 void WalletTests::stakingTransactionDetails()
 {
     TestChain100Setup test;

@@ -204,8 +204,12 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(interfaces::Wal
                     if (fMakeCollateral) {
                         sub.type = TransactionRecord::CoinJoinMakeCollaterals;
                     } else {
-                        for (const auto& txout : wtx.tx->vout) {
-                            if (coinJoinOptions.isDenominated(txout.nValue)) {
+                        for (size_t i = 0; i < wtx.tx->vout.size(); ++i) {
+                            const CTxOut& txout = wtx.tx->vout[i];
+                            // The larger amounts are for mixing only at an own P2PKH address of a wallet with the keys
+                            if (coinJoinOptions.isDenominated(txout.nValue) ||
+                                (coinJoinOptions.isKnownDenomination(txout.nValue) && txout.scriptPubKey.IsPayToPublicKeyHash() &&
+                                 (wtx.txout_is_mine[i] & ISMINE_SPENDABLE) && !wallet.privateKeysDisabled())) {
                                 sub.type = TransactionRecord::CoinJoinCreateDenominations;
                                 break; // Done, it's definitely a tx creating mixing denoms, no need to look any further
                             }

@@ -23,6 +23,7 @@ class WalletTests : public QObject
 private Q_SLOTS:
     void walletTests();
     void stakingCombinationLabels();
+    void coinJoinAmountsInTheList();
     void stakingTransactionDetails();
     void psbtFeeRow();
     void transactionSortKeys();
