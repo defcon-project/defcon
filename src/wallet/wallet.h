@@ -1037,7 +1037,12 @@ private:
     //! Addresses whose outputs never stake (setstakingexclusion), read from destdata with the wallet.
     std::set<CTxDestination> m_staking_excluded GUARDED_BY(cs_wallet);
 
-    bool CreateTransactionInternal(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out,  bool sign, int nExtraPayloadSize);
+    //! `for_its_coins`: whether it failed for the coins that were chosen, so that others can still do. `coins`: those to spend, all of them and no
+    //! others, for a search of its own. They have to be selected in `coin_control`.
+    bool CreateTransactionInternal(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out,  bool sign, int nExtraPayloadSize, bool& for_its_coins, const std::vector<COutput>* coins = nullptr);
+    /** A payment from fully mixed coins only, for which the choice at random found none that do. What they hold more than the amount is the fee, as
+     *  there is no change. So this one goes through the sums that they make, from the least up, and takes the first that pays. */
+    bool CreateMixedTransaction(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, CCoinControl coin_control, FeeCalculation& fee_calc_out, bool sign, int nExtraPayloadSize);
 
     /**
      * Catch wallet up to current chain, scanning new blocks, updating the best

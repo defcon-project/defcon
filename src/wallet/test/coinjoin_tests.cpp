@@ -53,6 +53,7 @@
 #include <txmempool.h>
 #include <consensus/validation.h>
 #include <wallet/coincontrol.h>
+#include <wallet/fees.h>
 #include <wallet/rpcwallet.h>
 #include <wallet/walletutil.h>
 #include <wallet/wallet.h>
@@ -3554,6 +3555,130 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     LockAllBut({mixed, mixed_small});
     BOOST_CHECK(MakeCollateralAmountsForTest(session));
     BOOST_CHECK(Spent(mixed) && Spent(mixed_small));
+}
+
+// A payment from fully mixed coins has no change: what they hold more than the amount is the fee, 0.1 at most. The choice of coins tries sums at random.
+// Where it fails for its coins, the wallet goes through the sums that they make, from the least up. The payments here failed before the change, whatever
+// the random numbers were.
+BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int rounds{CCoinJoinClientOptions::GetRounds()};
+        const CFeeRate min_relay_fee{minRelayTxFee}; // which another test may have changed
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            CCoinJoinClientOptions::SetRounds(rounds);
+            minRelayTxFee = min_relay_fee;
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    CCoinJoinClientOptions::SetRounds(1);
+    minRelayTxFee = CFeeRate(DEFAULT_MIN_RELAY_TX_FEE);
+    const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
+    const auto foreign = [](unsigned char n) { return GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, n)))); };
+    // Coins of an amount, and mixes of them that are made up, as the wallet counts them
+    const auto new_mixed_coins = [&](CAmount amount, size_t number) {
+        std::vector<COutPoint> coins;
+        while (coins.size() < number) {
+            const CScript script{new_script()};
+            COutPoint coin{OutputOf(PayOutputs({{script, amount}}, true), script, amount)};
+            for (int round{0}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) {
+                const CScript to{new_script()};
+                CMutableTransaction mtx;
+                mtx.vin.emplace_back(coin, CScript() << std::vector<unsigned char>(71, SIGHASH_ALL | SIGHASH_ANYONECANPAY) << std::vector<unsigned char>(33, 2));
+                mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+                mtx.vout.emplace_back(amount, to);
+                mtx.vout.emplace_back(amount, foreign(2));
+                std::sort(mtx.vin.begin(), mtx.vin.end(), CompareInputBIP69());
+                std::sort(mtx.vout.begin(), mtx.vout.end(), CompareOutputBIP69());
+                const CTransactionRef tx{MakeTransactionRef(mtx)};
+                const CBlockIndex* block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
+                BOOST_REQUIRE(wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+                coin = OutputOf(tx, to, amount);
+            }
+            BOOST_REQUIRE(wallet->IsFullyMixed(coin));
+            coins.push_back(coin);
+        }
+        return coins;
+    };
+    const CAmount tenth{CoinJoin::DenominationToAmount(1 << 2)}, hundredth{CoinJoin::DenominationToAmount(1 << 3)};
+    BOOST_REQUIRE(tenth == 10000100 && hundredth == 1000010);
+    const std::vector<COutPoint> large{new_mixed_coins(CoinJoin::DenominationToAmount(1 << 5), 1)}, one{new_mixed_coins(CoinJoin::DenominationToAmount(1 << 1), 1)},
+                                 tenths{new_mixed_coins(tenth, 9)}, hundredths{new_mixed_coins(hundredth, 9)};
+    // The payments can take these coins, and no others.
+    const auto only = [&](const std::vector<std::pair<const std::vector<COutPoint>&, size_t>>& coins) {
+        LOCK(wallet->cs_wallet);
+        for (const auto* all : {&large, &one, &tenths, &hundredths}) {
+            for (const COutPoint& coin : *all) wallet->LockCoin(coin);
+        }
+        for (const auto& [all, number] : coins) {
+            for (size_t n{0}; n < number; ++n) wallet->UnlockCoin(all[n]);
+        }
+    };
+    CCoinControl coin_control;
+    coin_control.UseCoinJoin(true);
+    CTransactionRef tx;
+    bilingual_str error;
+    const auto pay = [&](const std::vector<CRecipient>& recipients, CAmount rate) -> CAmount { // the fee, or -1
+        tx.reset();
+        coin_control.m_feerate = CFeeRate(rate);
+        CAmount fee{0};
+        int change_pos{-1};
+        FeeCalculation fee_calc;
+        return wallet->CreateTransaction(recipients, tx, fee, change_pos, error, coin_control, fee_calc) ? fee : -1;
+    };
+    const auto keys = [&] { LOCK(wallet->cs_wallet); return std::make_pair(wallet->GetKeyPoolSize(), int64_t{wallet->nKeysLeftSinceAutoBackup}); };
+
+    // The eighteen small coins hold just the amount, and the network asks for 2690 * 3500 = 9415000 for them. The choice at random looks from there on, for
+    // at least 108415990 then, and has nothing within the limit. One coin of 1.00001 pays: the network asks for 191 * 3500 = 668500, and it holds 1000010 more.
+    only({{one, 1}, {tenths, 9}, {hundredths, 9}});
+    const CAmount small{9 * tenth + 9 * hundredth};
+    BOOST_REQUIRE(wallet->TopUpKeyPool()); // as the first try does
+    const auto keys_before{keys()};
+    BOOST_CHECK_EQUAL(pay({{foreign(1), small, false}}, 3500000), hundredth);
+    BOOST_REQUIRE(tx && tx->vin.size() == 1);
+    BOOST_CHECK(tx->vin[0].prevout == one[0]);
+    BOOST_CHECK(keys() == keys_before); // for a change that there is not
+    // To a BLS address the first try makes a key for that, as before, and the second one none.
+    const CScript bls{wallet->GenerateNewBLSChangeAddress()};
+    BOOST_REQUIRE(!bls.empty());
+    const size_t bls_keys{wallet->GetBLSAddresses().size()};
+    BOOST_CHECK_EQUAL(pay({{bls, small, false}}, 3500000), hundredth);
+    BOOST_CHECK_EQUAL(wallet->GetBLSAddresses().size(), bls_keys + 1);
+    // Not for coins that the user picked, which are all spent, nor where the coins of an address have to go together
+    coin_control.Select(one[0]);
+    coin_control.Select(tenths[0]);
+    BOOST_CHECK_EQUAL(pay({{foreign(1), small, false}}, 3500000), -1);
+    coin_control.UnSelectAll();
+    coin_control.m_avoid_partial_spends = true;
+    BOOST_CHECK_EQUAL(pay({{foreign(1), small, false}}, 3500000), -1);
+    coin_control.m_avoid_partial_spends = false;
+
+    // The coin holds 100000 more, and the network asks for 191 * 523.566 = 100001: the choice at random takes it again and again.
+    only({{large, 1}, {hundredths, 1}});
+    BOOST_CHECK_EQUAL(pay({{foreign(1), 100 * COIN, false}}, 523566), 100000 + hundredth);
+    BOOST_CHECK(tx && tx->vin.size() == 2);
+
+    // Nine coins hold the amount, but the payment with 2920 outputs is too large with them: 12 + 2920 * 34 + 9 * 147 = 100615.
+    only({{tenths, 1}, {hundredths, 9}});
+    BOOST_CHECK_EQUAL(pay(std::vector<CRecipient>(2920, {foreign(1), 3080, false}), 1000), tenth - 2920 * 3080);
+    BOOST_CHECK(tx && tx->vin.size() == 1);
+
+    // The recipient who pays the network has 1000, less than the 1401 that it asks for with nine coins, and more than the 225 with one.
+    BOOST_CHECK_EQUAL(pay({{foreign(1), 2920 * 3080 - 1000, false}, {foreign(2), 1000, true}}, 1000), tenth - 2920 * 3080 + 225);
+    BOOST_CHECK(tx && tx->vin.size() == 1);
+    // No second search where two pay it
+    BOOST_CHECK_EQUAL(pay({{foreign(1), 2920 * 3080 - 1000, true}, {foreign(2), 1000, true}}, 2000), -1);
+
+    // Where no sum does, the payment fails as before.
+    only({{large, 1}});
+    BOOST_CHECK_EQUAL(pay({{foreign(1), 95 * COIN, false}}, 1000), -1);
+    BOOST_CHECK_EQUAL(error.original, "Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most 0.10 DFCN. Please try another amount.");
+    // The highest rate that there can be is no reason for a number that does not fit.
+    BOOST_CHECK_EQUAL(pay({{foreign(1), 100 * COIN, false}}, MAX_MONEY), -1);
+    BOOST_CHECK_EQUAL(GetMinimumFee(*wallet, 191, coin_control, nullptr), MAX_MONEY / 1000 * 191);
 }
 
 // The mixed balance follows the number of rounds that setcoinjoinrounds sets, also right after a balance was read, and

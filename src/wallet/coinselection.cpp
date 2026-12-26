@@ -10,6 +10,7 @@
 
 #include <coinjoin/common.h>
 
+#include <algorithm>
 #include <optional>
 
 // Descending order comparator
@@ -244,6 +245,33 @@ bool less_then_denom (const OutputGroup& group1, const OutputGroup& group2)
         if(group2.m_value == d) found2 = true;
     }
     return (!found1 && found2);
+}
+
+static_assert([] {
+    for (const CAmount a : CoinJoin::vecDenominationsByBit) {
+        for (const CAmount b : CoinJoin::vecDenominationsByBit) {
+            if (a % b != 0 && b % a != 0) return false;
+        }
+    }
+    return true;
+}(), "What follows needs denominations of which each is a multiple of every smaller one");
+
+DenominationCount LeastDenominations(const DenominationCount& coins, CAmount amount)
+{
+    if (amount <= 0 || !MoneyRange(amount)) return {};
+    // Each denomination is a multiple of every smaller one. So of the coins of the least sum none can be left out: it is the amount rounded up to a
+    // multiple of the smallest of them. And coins that make a sum are found, the fewest of them, when they are taken from the largest down.
+    for (const auto& [smallest, _] : coins) {
+        CAmount rest{(amount + smallest - 1) / smallest * smallest};
+        DenominationCount taken;
+        for (auto it = coins.rbegin(); it != coins.rend(); ++it) {
+            const int64_t count{std::min<int64_t>(rest / it->first, it->second)};
+            if (count > 0) taken[it->first] = count;
+            rest -= count * it->first;
+        }
+        if (rest == 0) return taken; // for the next denominations the sum is not less
+    }
+    return {};
 }
 
 bool KnapsackSolver(const CAmount& nTargetValue, std::vector<OutputGroup>& groups, std::set<CInputCoin>& setCoinsRet, CAmount& nValueRet, bool fFulyMixedOnly, CAmount maxTxFee)
