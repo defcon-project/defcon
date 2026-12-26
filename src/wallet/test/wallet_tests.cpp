@@ -9,8 +9,10 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <list>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdint.h>
 #include <string>
 #include <vector>
@@ -1557,6 +1559,137 @@ BOOST_FIXTURE_TEST_CASE(CreateWalletWithoutChain, BasicTestingSetup)
     auto wallet = TestLoadWallet(nullptr, nullptr);
     BOOST_CHECK(wallet);
     UnloadWallet(std::move(wallet));
+}
+
+// Without HD keys, the last backup holds the keys that were in the pool then. When a copy of the wallet uses one of them, the keys up to
+// it leave the pool here, too, and new ones that are in no backup take their place. Before the change the number of keys that are left
+// since the backup stayed as it was, so CoinJoin took that many of the new ones for keys of the backup. With HD keys the new ones come
+// from the seed that the backup has, and the number stays as it was.
+BOOST_FIXTURE_TEST_CASE(keys_used_by_a_copy_are_not_left_of_the_backup, TestChain100Setup)
+{
+    const struct RestoreOptions {
+        const int backups{nWalletBackups};
+        ~RestoreOptions()
+        {
+            nWalletBackups = backups;
+            gArgs.ForceRemoveArg("keypool");
+        }
+    } restore_options;
+    nWalletBackups = 2;
+    gArgs.ForceSetArg("-keypool", "20");
+
+    for (const bool hd : {false, true}) {
+        CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+        wallet.SetupLegacyScriptPubKeyMan();
+        if (hd) WITH_LOCK(wallet.cs_wallet, wallet.GetLegacyScriptPubKeyMan()->GenerateNewHDChain("", ""));
+        BOOST_REQUIRE_EQUAL(wallet.IsHDEnabled(), hd);
+        BOOST_REQUIRE(wallet.TopUpKeyPool());
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(wallet.cs_wallet, return wallet.KeypoolCountExternalKeys()), 20U);
+        wallet.nKeysLeftSinceAutoBackup = wallet.GetLegacyScriptPubKeyMan()->CountKeysLeft(); // as right after a backup
+        BOOST_REQUIRE_EQUAL(wallet.nKeysLeftSinceAutoBackup, 20);
+
+        std::set<CTxDestination> first_five;
+        CTxDestination fifth;
+        {
+            std::list<ReserveDestination> taken;
+            for (int i{0}; i < 5; ++i) {
+                BOOST_REQUIRE(taken.emplace_back(&wallet).GetReservedDestination(fifth, /*internal=*/false));
+                first_five.insert(fifth);
+            }
+        } // all five are back in the pool
+        BOOST_REQUIRE_EQUAL(first_five.size(), 5U);
+        BOOST_REQUIRE_EQUAL(wallet.nKeysLeftSinceAutoBackup, 20);
+
+        // The copy was paid at the address of the fifth key.
+        const auto pay = [&wallet, &fifth](uint32_t n) {
+            CMutableTransaction tx;
+            tx.vin.emplace_back(COutPoint(uint256::ONE, n));
+            tx.vout.emplace_back(COIN, GetScriptForDestination(fifth));
+            wallet.transactionAddedToMempool(MakeTransactionRef(tx), /*nAcceptTime=*/GetTime(), /*mempool_sequence=*/0);
+        };
+        const int left_after{hd ? 20 : 15};
+        pay(0);
+        BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, left_after);
+        pay(0); // the same transaction again
+        pay(1); // another one to the key, which is not in the pool any more
+        BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, left_after);
+
+        // A key that is used here counts as before, and the number does not go below 0.
+        CTxDestination address;
+        for (const int left : {1, 0, 0}) {
+            ReserveDestination next(&wallet);
+            BOOST_REQUIRE(next.GetReservedDestination(address, /*internal=*/false));
+            BOOST_CHECK_EQUAL(first_five.count(address), 0U); // all five have left the pool
+            if (left == 1) wallet.nKeysLeftSinceAutoBackup = 2;
+            next.KeepDestination();
+            BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, left);
+        }
+    }
+
+    // A watch-only wallet makes no keys in place of the removed ones, and the number stays as it was there, too.
+    CWallet watch_only(m_node.chain.get(), m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+    watch_only.SetupLegacyScriptPubKeyMan();
+    watch_only.SetWalletFlag(WALLET_FLAG_DISABLE_PRIVATE_KEYS);
+    CKey key;
+    key.MakeNewKey(/*fCompressed=*/true);
+    const CPubKey pubkey{key.GetPubKey()};
+    const CScript script{GetScriptForDestination(PKHash(pubkey))};
+    {
+        LOCK(watch_only.cs_wallet);
+        BOOST_REQUIRE(watch_only.ImportPubKeys({pubkey.GetID()}, {{pubkey.GetID(), pubkey}}, /*key_origins=*/{}, /*add_keypool=*/true,
+                                               /*internal=*/false, /*timestamp=*/1));
+        BOOST_REQUIRE(watch_only.ImportScriptPubKeys("", {script}, /*have_solving_data=*/true, /*apply_label=*/false, /*timestamp=*/1));
+    }
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(watch_only.cs_wallet, return watch_only.KeypoolCountExternalKeys()), 1U);
+    watch_only.nKeysLeftSinceAutoBackup = watch_only.GetLegacyScriptPubKeyMan()->CountKeysLeft();
+    BOOST_REQUIRE_EQUAL(watch_only.nKeysLeftSinceAutoBackup, 1);
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint(uint256::ONE, 2));
+    tx.vout.emplace_back(COIN, script);
+    watch_only.transactionAddedToMempool(MakeTransactionRef(tx), /*nAcceptTime=*/GetTime(), /*mempool_sequence=*/0);
+    BOOST_CHECK_EQUAL(WITH_LOCK(watch_only.cs_wallet, return watch_only.KeypoolCountExternalKeys()), 0U); // the key has left the pool
+    BOOST_CHECK_EQUAL(watch_only.nKeysLeftSinceAutoBackup, 1);
+
+    // Keys can be reserved when the copy's payment arrives. Here all fifty keys of the backup are, and the copy was paid at the address of a
+    // later key. No key of the backup is used, so all fifty are left when they come back.
+    gArgs.ForceSetArg("-keypool", "50");
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+    wallet.SetupLegacyScriptPubKeyMan();
+    BOOST_REQUIRE(wallet.TopUpKeyPool());
+    wallet.nKeysLeftSinceAutoBackup = wallet.GetLegacyScriptPubKeyMan()->CountKeysLeft();
+    BOOST_REQUIRE_EQUAL(wallet.nKeysLeftSinceAutoBackup, 50);
+
+    const auto pay = [&wallet](const CTxDestination& dest, uint32_t n) {
+        CMutableTransaction payment;
+        payment.vin.emplace_back(COutPoint(uint256::ONE, n));
+        payment.vout.emplace_back(COIN, GetScriptForDestination(dest));
+        wallet.transactionAddedToMempool(MakeTransactionRef(payment), /*nAcceptTime=*/GetTime(), /*mempool_sequence=*/0);
+    };
+    CTxDestination first, later;
+    {
+        std::list<ReserveDestination> saved;
+        for (int i{0}; i < 50; ++i) {
+            CTxDestination address;
+            BOOST_REQUIRE(saved.emplace_back(&wallet).GetReservedDestination(address, /*internal=*/false));
+            if (i == 0) first = address;
+        }
+        {
+            ReserveDestination fifty_first(&wallet);
+            BOOST_REQUIRE(fifty_first.GetReservedDestination(later, /*internal=*/false));
+        }
+        pay(later, 3);
+        BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, 50);
+
+        CTxDestination address;
+        ReserveDestination next(&wallet);
+        BOOST_REQUIRE(next.GetReservedDestination(address, /*internal=*/false));
+        BOOST_CHECK(!(address == later)); // it has left the pool
+    }
+    BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, 50);
+
+    // A key of the backup that the copy used comes off.
+    pay(first, 4);
+    BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, 49);
 }
 
 // A staking exclusion (setstakingexclusion) is not the address's label: deleting the address book entry, as the GUI

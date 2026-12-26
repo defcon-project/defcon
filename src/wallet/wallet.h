@@ -976,7 +976,7 @@ private:
     // Reset coinjoin and reset key counter
     void NewKeyPoolCallback() override;
 
-    // Decreases amount of nKeysLeftSinceAutoBackup after KeepDestination
+    // Counts a key that left the key pool for good off nKeysLeftSinceAutoBackup, which does not go below 0
     void KeepDestinationCallback(bool erased) override;
 
     /** Interface for accessing chain state. */

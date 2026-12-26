@@ -291,6 +291,8 @@ private:
     std::set<int64_t> setInternalKeyPool GUARDED_BY(cs_KeyStore);
     std::set<int64_t> setExternalKeyPool GUARDED_BY(cs_KeyStore);
     int64_t m_max_keypool_index GUARDED_BY(cs_KeyStore) = 0;
+    //! m_max_keypool_index as of the last CountKeysLeft; keys added after it have a higher index
+    int64_t m_max_counted_index GUARDED_BY(cs_KeyStore) = 0;
     std::map<CKeyID, int64_t> m_pool_key_to_index;
     // Tracks keypool indexes to CKeyIDs of keys that have been taken out of the keypool but may be returned to it
     std::map<int64_t, CKeyID> m_index_to_reserved_key;
@@ -351,6 +353,8 @@ public:
 
     int64_t GetOldestKeyPoolTime() const override;
     size_t KeypoolCountExternalKeys() const;
+    //! KeypoolCountExternalKeys, for setting the number of keys that are left; also notes how far the pool's indexes go now
+    size_t CountKeysLeft();
     unsigned int GetKeyPoolSize() const override;
 
     int64_t GetTimeFirstKey() const override;
