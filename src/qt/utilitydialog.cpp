@@ -126,10 +126,11 @@ HelpMessageDialog::HelpMessageDialog(QWidget *parent, HelpMode helpMode) :
 
 QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
 {
-    // What the text states is what the code does: the wallet makes and counts
-    // the five standard amounts only (CoinJoin::vecStandardDenominations); the
-    // three larger ones are made by the user and mixed from the height given
-    // here, apart from the target (CCoinJoinClientSession::DoAutomaticDenominating);
+    // What the text states is what the code does: the wallet makes the five
+    // standard amounts (CoinJoin::vecStandardDenominations) and, from the
+    // height given here and for a target that is large enough, the three
+    // larger ones (CoinJoin::PlanLargeCoins), which it mixes whatever the
+    // target is (CCoinJoinClientSession::DoAutomaticDenominating);
     // no coin of any of the eight amounts stakes or is combined
     // (CStakeWallet::ClassifyForStaking, PlanCombine); a normal payment spares
     // only the five (KnapsackSolver), and a payment of mixed coins has no change:
@@ -166,7 +167,7 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "<ul>"
             "<li><b>Staking:</b> coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, "
             "whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. "
-            "The target balance in Options sets roughly how much is mixed in the standard amounts.</li>"
+            "The target balance in Options sets roughly how much is mixed.</li>"
             "<li><b>Fees:</b> mixing transactions are free. Creating the standard amounts costs a normal small network fee. "
             "Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.</li>"
             "<li><b>Privacy:</b> the masternode running a session sees which coins take part in it, "
@@ -183,23 +184,20 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
         + tr(
             "<hr><b>Larger amounts</b>"
             "<p>For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. "
-            "Your wallet mixes coins of these amounts, but it does not make them. "
-            "You make them with one normal payment to yourself. "
-            "Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, "
-            "as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.</p>"
-            "<ol type=\"1\">"
-            "<li>Create a new receiving address for each coin you want, and one more.</li>"
-            "<li>On the Send page, add a recipient for each of these addresses. "
-            "Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, "
-            "with \"Subtract fee from amount\" switched off for every recipient.</li>"
-            "</ol>"
-            "<p>%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts "
-            "that it holds on such an address, whatever the target balance is. "
+            "%1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, "
+            "and only about 500 DFCN in the standard amounts, unless it has more in those already. "
+            "Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, "
+            "and what is more than 1,000 coins of each larger amount. "
+            "Money that does not stake is preferred. "
+            "When it splits a coin that stakes, what is left of that coin can stake again after about an hour, "
+            "if it is still large enough.</p>"
+            "<p>While mixing is switched on, your wallet mixes every coin of these amounts "
+            "that it holds on a P2PKH address of its own, whatever the target balance is. "
             "To keep a coin out, lock it before you start mixing: "
             "enable the coin control features in Options, then use Inputs… on the Send page.</p>"
             "<ul>"
-            "<li>The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. "
-            "If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.</li>"
+            "<li>Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. "
+            "If it has none left for them, mixing these amounts can wait.</li>"
             "<li>A normal payment can spend these coins like any other coin, mixed or not. "
             "Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. "
             "While mixing is running, choose coins that are not of a standard or a larger amount, "
@@ -209,15 +207,18 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "so a larger amount can wait longer for its rounds.</li>"
             "</ul>"
         ).arg(mixing_start)
-        // The cap is the target balance field's maximum in the options form; the
+        // Both numbers of the target are the code's: from CoinJoin::LARGE_COINS_TARGET on
+        // the larger amounts are made, and the options form's field has the maximum; the
         // fee limit is the wallet's default (-maxtxfee).
         + tr(
             "<hr><b>How much to mix</b>"
             "<p>The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. "
-            "The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, "
-            "and a payment can hold only so many coins: "
+            "A payment can hold only so many coins: "
             "one payment from coins of the standard amounts can be at most about 6,700 DFCN. "
-            "For more, use the larger amounts.</p>"
+            "For more, set a larger target balance in Options. It goes up to 100,000 DFCN, "
+            "and from 2,000 DFCN on your wallet makes larger coins for it, too, once mixing these has started. "
+            "Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than "
+            "the smallest stake, 10,000 DFCN on the main network.</p>"
             "<p>A payment from your %1 balance has no change. "
             "The mixed coins have to add up to the amount you send; what is left over goes to the fee, "
             "and the fee can be at most 0.1 DFCN by default. "

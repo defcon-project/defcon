@@ -517,7 +517,7 @@
          <item row="2" column="0">
           <widget class="QLabel" name="lblCoinJoinAmountText">
            <property name="toolTip">
-            <string>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</string>
+            <string>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</string>
            </property>
            <property name="statusTip">
             <string notr="true"/>
@@ -539,13 +539,13 @@
          <item row="2" column="1">
           <widget class="QSpinBox" name="coinJoinAmount">
            <property name="toolTip">
-            <string>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</string>
+            <string>At most 100,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</string>
            </property>
            <property name="minimum">
             <number>2</number>
            </property>
            <property name="maximum">
-            <number>10000</number>
+            <number>100000</number>
            </property>
            <property name="singleStep">
             <number>10</number>
@@ -558,7 +558,7 @@
          <item row="3" column="0">
           <widget class="QLabel" name="lblCoinJoinDenoms">
            <property name="toolTip">
-            <string>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</string>
+            <string>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</string>
            </property>
            <property name="text">
             <string>Inputs per denomination</string>
@@ -572,7 +572,7 @@
              <item>
               <widget class="QLabel" name="lblCoinJoinDenomsTarget">
                <property name="toolTip">
-                <string>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</string>
+                <string>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</string>
                </property>
                <property name="text">
                 <string>Target</string>

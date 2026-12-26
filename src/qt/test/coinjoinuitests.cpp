@@ -10,6 +10,7 @@
 
 #include <chainparams.h>
 #include <coinjoin/common.h>
+#include <coinjoin/largecoins.h>
 #include <coinjoin/options.h>
 #include <consensus/amount.h>
 #include <interfaces/handler.h>
@@ -85,46 +86,48 @@ void CoinJoinUiTests::initTestCase()
 
 void CoinJoinUiTests::targetFieldIsCapped()
 {
-    // The amounts the wallet makes are the small ones of the chain this one
-    // forked from (at most about 10 DFCN), and the largest one has no count
-    // limit: a target in the millions, which the field allowed, splits the
-    // balance into that many coins of 10 DFCN. The options form caps the field
-    // and says why, and that the larger amounts, which the wallet does not
-    // make, are mixed apart from the target. The form is read on its own: the
-    // dialog raises the cap only for a target saved above it
-    // (savedTargetKept), and it cannot be built without the application fonts.
+    // A target of thousands is made of the larger amounts, and only a part of
+    // it of the small ones of the chain this one forked from (at most about
+    // 10 DFCN), so the field goes up to a hundred thousand and says from which
+    // target on that is so. The form is read on its own: the dialog raises the
+    // cap only for a target saved above it (savedTargetKept), and it cannot be
+    // built without the application fonts.
     QDialog dialog;
     Ui::OptionsDialog form;
     form.setupUi(&dialog);
     QSpinBox* target = form.coinJoinAmount;
     QCOMPARE(target->minimum(), 2);
-    QCOMPARE(target->maximum(), 10000);
+    QCOMPARE(target->maximum(), 100000);
     QCOMPARE(target->value(), 1000);
     // A larger value typed in stops at the cap.
     target->setValue(1000000);
-    QCOMPARE(target->value(), 10000);
+    QCOMPARE(target->value(), 100000);
     const QString tip = target->toolTip();
     QVERIFY2(tip.startsWith(QString("At most %1 DFCN.").arg(Written(target->maximum()))), qPrintable(tip));
-    QVERIFY2(tip.contains("the standard amounts are at most about 10 DFCN", Qt::CaseInsensitive), qPrintable(tip));
-    // The larger amounts by their values in the wire table: the target does not count them.
+    QVERIFY2(tip.endsWith("The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN."), qPrintable(tip));
+    // The larger amounts by their values in the wire table, and the target from which on the wallet makes them.
     const QStringList larger = LargerAmounts();
     QCOMPARE(larger.size(), 3);
-    QVERIFY2(tip.endsWith(QString(" Coins of %1, %2 and %3 DFCN are mixed apart from this target.").arg(larger[0], larger[1], larger[2])), qPrintable(tip));
-    // The label says which mixing the target turns off.
-    QCOMPARE(form.lblCoinJoinAmountText->toolTip(), QString("This amount acts as a threshold to turn off mixing of the standard amounts once it's reached."));
+    QVERIFY2(tip.contains(QString("From %1 DFCN on, your wallet also makes coins of %2, %3 and %4 DFCN for it")
+                              .arg(Written(CoinJoin::LARGE_COINS_TARGET / COIN), larger[0], larger[1], larger[2])), qPrintable(tip));
+    QVERIFY2(tip.contains("None is more than about a tenth of the target."), qPrintable(tip));
+    // The numbers of inputs are for the standard amounts only.
+    for (const QLabel* label : {form.lblCoinJoinDenoms, form.lblCoinJoinDenomsTarget}) QVERIFY2(label->toolTip().contains("each standard amount"), qPrintable(label->toolTip()));
+    // The label says what the target is for.
+    QCOMPARE(form.lblCoinJoinAmountText->toolTip(), QString("Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too."));
 }
 
 void CoinJoinUiTests::helpDescribesLargerAmounts()
 {
-    // The three larger amounts are bits 5-7 of the wire table: the wallet mixes
-    // them and counts none of them toward the target, but makes none; the
-    // user does. The help names them as they are typed, says which wallets the
-    // recipe is for, gives the recipe, and says from which block they are
-    // mixed: the height the mixing client reads, or that this version has
-    // none yet.
-    const QString start = "Mixing these amounts starts at block 123456. From then on, while mixing is switched on,";
+    // The three larger amounts are bits 5-7 of the wire table: the wallet makes
+    // them for a target that is large enough, and mixes them whatever the
+    // target is. The help names them as they are typed, and says from which
+    // target on they are made, of which money, and from which block they are
+    // made and mixed: the height the mixing client reads, or that this version
+    // has none yet.
+    const QString start = "Mixing these amounts starts at block 123456. From then on, with a target balance";
     const QString no_start = "The block at which mixing these amounts starts is not set in this version yet. "
-                             "From then on, while mixing is switched on,";
+                             "From then on, with a target balance";
     const QString set = HelpMessageDialog::coinJoinHelp(int64_t{123456});
     const QString unset = HelpMessageDialog::coinJoinHelp(std::nullopt);
     QVERIFY2(set.contains(start) && !set.contains("is not set in this version"), qPrintable(set));
@@ -162,13 +165,7 @@ void CoinJoinUiTests::helpDescribesLargerAmounts()
     const int size = set.indexOf("<hr><b>How much to mix</b>");
     QVERIFY2(list_end > 0 && section > list_end && size > section, qPrintable(set));
     const QString text = set.mid(section, size - section);
-    // Which wallets the recipe is for stands before its steps: a coin paid to
-    // an address the wallet does not track as its own would leave its balance.
-    const int condition = text.indexOf("Use this recipe only in a wallet whose receiving and change addresses are its own "
-                                       "spendable P2PKH addresses, as they are by default");
-    const int steps = text.indexOf("<ol");
-    QVERIFY2(condition > 0 && steps > condition, qPrintable(text));
-    // The amounts by their values in the wire table, none of them one the wallet makes.
+    // The amounts by their values in the wire table, none of them a standard one.
     for (size_t bit = 5; bit < CoinJoin::vecDenominationsByBit.size(); ++bit) {
         const CAmount amount = CoinJoin::vecDenominationsByBit[bit];
         QVERIFY(CoinJoin::IsDfcnScaleDenomination(CoinJoin::AmountToDenomination(amount)));
@@ -177,16 +174,15 @@ void CoinJoinUiTests::helpDescribesLargerAmounts()
     const QStringList larger = LargerAmounts();
     QCOMPARE(larger.size(), 3);
     for (const QString& expected : {QString("three more amounts: %1, %2 and %3 DFCN").arg(larger[0], larger[1], larger[2]),
-                                    QString("Your wallet mixes coins of these amounts, but it does not make them"),
-                                    QString("Create a new receiving address for each coin you want, and one more"),
-                                    QString("Pay exactly %1, %2 or %3 DFCN to each coin's address and 0.01 DFCN to the last one")
-                                        .arg(larger[0], larger[1], larger[2]),
-                                    QString("with \"Subtract fee from amount\" switched off for every recipient"),
-                                    QString("a wallet that was given other active descriptors may not recognise the coins it pays to itself"),
-                                    QString("mixes every coin of these amounts that it holds on such an address, whatever the target balance is"),
+                                    QString("with a target balance of %1 DFCN or more, your wallet also makes coins of these amounts for it")
+                                        .arg(Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
+                                    QString("and only about 500 DFCN in the standard amounts"),
+                                    QString("What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each "
+                                            "larger amount. Money that does not stake is preferred"),
+                                    QString("mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is"),
                                     QString("To keep a coin out, lock it before you start mixing: enable the coin control features in Options, "
                                             "then use Inputs… on the Send page"),
-                                    QString("The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts"),
+                                    QString("Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money"),
                                     QString("A normal payment can spend these coins like any other coin, mixed or not"),
                                     // Locking is for before mixing starts: a session that has sent its
                                     // collateral counts on its coin until its entry is in.
@@ -200,6 +196,9 @@ void CoinJoinUiTests::helpDescribesLargerAmounts()
         QVERIFY2(text.contains(expected), qPrintable(expected));
     }
     QVERIFY2(!text.contains("%1"), qPrintable(text));
+#ifdef ENABLE_WALLET
+    QCOMPARE(CoinJoin::GetSmallTarget(CoinJoin::LARGE_COINS_TARGET, /*small_coins=*/0), 500 * COIN);
+#endif
     // What the list before it says about staking covers these amounts too.
     QVERIFY2(set.left(section).contains("coins of exactly a standard amount, or of one of the larger amounts below, "
                                         "do not earn staking rewards, whether they are mixed or not"),
@@ -223,10 +222,10 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
     QVERIFY2(larger > 0 && section > larger, qPrintable(text));
     const QString added = text.mid(section);
     for (const QString& expected : {QString("at most about 10 DFCN, so on their own they suit smaller sums"),
-                                    QString("The target balance in Options goes up to %1 DFCN").arg(Written(form.coinJoinAmount->maximum())),
-                                    QString("a thousand mixed coins or more"),
                                     QString("one payment from coins of the standard amounts can be at most about 6,700 DFCN"),
-                                    QString("For more, use the larger amounts"),
+                                    QString("if that is less than the smallest stake, 10,000 DFCN on the main network"),
+                                    QString("For more, set a larger target balance in Options. It goes up to %1 DFCN, and from %2 DFCN on your wallet "
+                                            "makes larger coins for it, too, once mixing these has started").arg(Written(form.coinJoinAmount->maximum()), Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
                                     QString("A payment from your CoinJoin balance has no change"),
                                     QString("what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default"),
                                     // Both ends of what a payment from larger coins can leave over, and the
@@ -294,7 +293,7 @@ void CoinJoinUiTests::savedTargetKept()
     // A target saved when the field went higher, and a running one apart from
     // it, as -coinjoinamount and setcoinjoinamount set it. The rounds in use
     // are not the saved ones either; the other values are.
-    QSettings().setValue("nCoinJoinAmount", 50000);
+    QSettings().setValue("nCoinJoinAmount", 500000);
     QSettings().setValue("nCoinJoinRounds", 2);
     QSettings().setValue("nCoinJoinSessions", m_node.coinJoinOptions().getSessions());
     QSettings().setValue("nCoinJoinDenomsGoal", m_node.coinJoinOptions().getDenomsGoal());
@@ -377,25 +376,25 @@ void CoinJoinUiTests::savedTargetKept()
     const Shown first = submit(std::nullopt);
     QVERIFY2(first.problem.isEmpty(), qPrintable(first.problem));
     QCOMPARE(m_node.coinJoinOptions().getAmount(), 500);
-    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 50000);
-    QCOMPARE(first.value, 50000);
-    QCOMPARE(first.maximum, 50000);
+    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 500000);
+    QCOMPARE(first.value, 500000);
+    QCOMPARE(first.maximum, 500000);
     // The page says which values are in use instead of the saved ones.
     const auto line = [](const char* name, int value) -> QString { return "\n" + OptionsDialog::tr(name) + ": " + QString::number(value); };
     QVERIFY(first.running_shown);
     QVERIFY2(first.running.endsWith(line("Mixing rounds", 7) + line("Target balance", 500)), qPrintable(first.running));
     // Any change brings the cap back: a new target above it stops there, and
     // that is the running and the saved one.
-    const Shown second = submit(20000);
+    const Shown second = submit(200000);
     QVERIFY2(second.problem.isEmpty(), qPrintable(second.problem));
-    QCOMPARE(m_node.coinJoinOptions().getAmount(), 10000);
-    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 10000);
-    QCOMPARE(second.edited, 10000);
+    QCOMPARE(m_node.coinJoinOptions().getAmount(), 100000);
+    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 100000);
+    QCOMPARE(second.edited, 100000);
     // Under the cap, the next dialog has the cap from the start.
     const Shown third = submit(8000);
     QVERIFY2(third.problem.isEmpty(), qPrintable(third.problem));
-    QCOMPARE(third.value, 10000);
-    QCOMPARE(third.maximum, 10000);
+    QCOMPARE(third.value, 100000);
+    QCOMPARE(third.maximum, 100000);
     QCOMPARE(m_node.coinJoinOptions().getAmount(), 8000);
     QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 8000);
     // The target in use was the saved one by then; without the rounds the page

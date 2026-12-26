@@ -39,6 +39,7 @@
 #include <key_io.h>
 
 #include <coinjoin/client.h>
+#include <coinjoin/largecoins.h>
 #include <coinjoin/common.h>
 #include <coinjoin/options.h>
 #include <llmq/chainlocks.h>
@@ -2990,14 +2991,14 @@ static RPCHelpMan setcoinjoinamount()
 {
     return RPCHelpMan{"setcoinjoinamount",
         "\nSet the goal amount in " + CURRENCY_UNIT + " for CoinJoin.\n"
-        "The goal counts only the wallet's coins of the small amounts (10.0001, 1.00001, 0.100001, 0.0100001 and 0.00100001).\n"
-        "To reach it, the wallet splits ordinary funds into such coins. How many depends on those funds: with the default settings\n"
-        "a goal of 10000 makes about 1200 of them from one coin of 11000, and about 2200 from coins of 100 at 110 addresses.\n"
-        "A larger goal can take more.\n"
-        "Coins of 100.001, 1000.01 and 10000.1 do not count, and a goal that is reached does not end their mixing. The wallet\n"
-        "mixes those at P2PKH addresses of its own where the network has opened these amounts, as the main network has. That\n"
-        "takes collateral, or a little ordinary money, such as 0.01 " + CURRENCY_UNIT + ", at an address without small coins to make it from.\n"
-        "To mix a large sum, make coins of these amounts and keep the goal small.\n",
+        "To reach it, the wallet splits ordinary funds into coins of the small amounts (10.0001, 1.00001, 0.100001, 0.0100001 and\n"
+        "0.00100001). From a goal of " + ToString(CoinJoin::LARGE_COINS_TARGET / COIN) + " on, it also makes coins of 100.001, 1000.01 and 10000.1 for it where\n"
+        "the network has opened these amounts, as the main network has, and only about 500 in small ones: for a goal of 53300 from\n"
+        "one coin, with the default settings, 51 of 1000.01, 18 of 100.001 and about 245 small ones. Small coins that it has already\n"
+        "count first. Each large coin is made of the funds of one address. What no address has enough for is made in small coins,\n"
+        "too, and what is more than 1000 coins of each large amount. Funds that do not stake are preferred.\n"
+        "The large coins of the wallet at P2PKH addresses of its own are mixed whatever the goal is. That takes collateral, or a\n"
+        "little ordinary money, such as 0.01 " + CURRENCY_UNIT + ", at an address without small coins to make it from.\n",
         {
             {"amount", RPCArg::Type::NUM, RPCArg::Optional::NO,
                 "The default amount is " + ToString(DEFAULT_COINJOIN_AMOUNT) +

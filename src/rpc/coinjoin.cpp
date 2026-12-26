@@ -401,7 +401,7 @@ static RPCHelpMan getcoinjoininfo()
                             {RPCResult::Type::NUM, "max_sessions", "How many parallel mixing sessions can there be at once"},
                             {RPCResult::Type::NUM, "max_rounds", "How many rounds to mix"},
                             {RPCResult::Type::NUM, "max_amount", "Target CoinJoin balance in " + CURRENCY_UNIT + ""},
-                            {RPCResult::Type::NUM, "denoms_goal", "How many inputs of each denominated amount to target"},
+                            {RPCResult::Type::NUM, "denoms_goal", "How many inputs of each denominated amount up to 10.0001 to target"},
                             {RPCResult::Type::NUM, "denoms_hardcap", "Maximum limit of how many inputs of each denominated amount but the largest, 10.0001, to create"},
                             {RPCResult::Type::NUM, "queue_size", "How many queues there are currently on the network"},
                             {RPCResult::Type::BOOL, "running", "Whether mixing is currently running"},
