@@ -632,6 +632,19 @@
         </layout>
        </item>
        <item>
+        <widget class="QLabel" name="coinJoinRunningValues">
+         <property name="text">
+          <string notr="true"/>
+         </property>
+         <property name="textFormat">
+          <enum>Qt::PlainText</enum>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
         <spacer name="verticalSpacerPS">
          <property name="orientation">
           <enum>Qt::Vertical</enum>

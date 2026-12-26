@@ -293,6 +293,7 @@ void OptionsDialog::setModel(OptionsModel *_model)
                 ui->coinJoinAmount->setMaximum(coinjoin_cap);
             });
         }
+        showRunningCoinJoinValues();
 #endif
 
         appearance->setModel(_model);
@@ -576,6 +577,36 @@ void OptionsDialog::updateCoinJoinDenomHardCap()
     if (ui->coinJoinDenomsGoal->value() > ui->coinJoinDenomsHardCap->value()) {
         ui->coinJoinDenomsHardCap->setValue(ui->coinJoinDenomsGoal->value());
     }
+}
+
+//! The fields show what is saved. The values in use can be others: setcoinjoinrounds
+//! and setcoinjoinamount change only those, and the command line and the
+//! configuration file go before what is saved. Each is compared with what its field
+//! shows, which has the same limits as the value in use.
+void OptionsDialog::showRunningCoinJoinValues()
+{
+#ifdef ENABLE_WALLET
+    auto& running = model->node().coinJoinOptions();
+    const QString denoms = ui->lblCoinJoinDenoms->text() + ", ";
+    const struct {
+        const QSpinBox* field;
+        int value;
+        QString name;
+    } values[] = {
+        {ui->coinJoinSessions, running.getSessions(), ui->lblCoinJoinSessionsText->text()},
+        {ui->coinJoinRounds, running.getRounds(), ui->lblCoinJoinRoundsText->text()},
+        {ui->coinJoinAmount, running.getAmount(), ui->lblCoinJoinAmountText->text()},
+        {ui->coinJoinDenomsGoal, running.getDenomsGoal(), denoms + ui->lblCoinJoinDenomsTarget->text()},
+        {ui->coinJoinDenomsHardCap, running.getDenomsHardCap(), denoms + ui->lblCoinJoinDenomsMaximum->text()},
+    };
+    QStringList lines;
+    for (const auto& [field, value, name] : values) {
+        if (field->value() != value) lines += name + ": " + QString::number(value);
+    }
+    if (!lines.isEmpty()) lines.prepend(tr("In use now instead of the saved values above (a command, the command line or the configuration file can set them):"));
+    ui->coinJoinRunningValues->setText(lines.join("\n"));
+#endif
+    ui->coinJoinRunningValues->setVisible(!ui->coinJoinRunningValues->text().isEmpty());
 }
 
 void OptionsDialog::updateWidth()

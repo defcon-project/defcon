@@ -262,9 +262,10 @@ void CoinJoinUiTests::savedTargetKept()
     struct PutBack {
         interfaces::Node& node;
         const int amount;
+        const int rounds;
         util::Settings args;
         std::map<QString, QVariant> preferences;
-        explicit PutBack(interfaces::Node& n) : node(n), amount(n.coinJoinOptions().getAmount())
+        explicit PutBack(interfaces::Node& n) : node(n), amount(n.coinJoinOptions().getAmount()), rounds(n.coinJoinOptions().getRounds())
         {
             gArgs.LockSettings([&](util::Settings& s) { args = s; });
             QSettings settings;
@@ -274,6 +275,7 @@ void CoinJoinUiTests::savedTargetKept()
         ~PutBack()
         {
             node.coinJoinOptions().setAmount(amount);
+            node.coinJoinOptions().setRounds(rounds);
             gArgs.LockSettings([&](util::Settings& s) { s = std::move(args); });
             QSettings settings;
             settings.setFallbacksEnabled(false);
@@ -282,8 +284,13 @@ void CoinJoinUiTests::savedTargetKept()
         }
     } put_back(m_node);
     // A target saved when the field went higher, and a running one apart from
-    // it, as -coinjoinamount and setcoinjoinamount set it.
+    // it, as -coinjoinamount and setcoinjoinamount set it. The rounds in use
+    // are not the saved ones either; the other values are.
     QSettings().setValue("nCoinJoinAmount", 50000);
+    QSettings().setValue("nCoinJoinRounds", 2);
+    QSettings().setValue("nCoinJoinSessions", m_node.coinJoinOptions().getSessions());
+    QSettings().setValue("nCoinJoinDenomsGoal", m_node.coinJoinOptions().getDenomsGoal());
+    QSettings().setValue("nCoinJoinDenomsHardCap", m_node.coinJoinOptions().getDenomsHardCap());
     // "Start at login" is read from the system and not from the settings (on
     // Windows the read makes the startup folder where it is missing): the
     // dialog gets a fixed answer for it, and nothing can be written through it.
@@ -301,11 +308,14 @@ void CoinJoinUiTests::savedTargetKept()
     } options;
     options.setNode(m_node);
     m_node.coinJoinOptions().setAmount(500);
+    m_node.coinJoinOptions().setRounds(7);
     struct Shown {
         int value;
         int maximum;
         int edited;
         QString problem;
+        bool running_shown; // the values in use that the page shows apart from the fields
+        QString running;
     };
     // One dialog, as the wallet opens a new one each time: the field as it is
     // shown, the user's value if any, then OK's submit() on the dialog's own
@@ -320,10 +330,11 @@ void CoinJoinUiTests::savedTargetKept()
         dialog.setModel(&options);
         auto* field = dialog.findChild<QSpinBox*>("coinJoinAmount");
         const QList<QDataWidgetMapper*> mappers = dialog.findChildren<QDataWidgetMapper*>(QString(), Qt::FindDirectChildrenOnly);
-        if (!field || mappers.size() != 1) return Shown{0, 0, 0, "the dialog's target field or its mapper was not found"};
+        auto* running = dialog.findChild<QLabel*>("coinJoinRunningValues");
+        if (!field || !running || mappers.size() != 1) return Shown{0, 0, 0, "the dialog's target field, its running values or its mapper was not found", false, QString()};
         QDataWidgetMapper* mapper = mappers.first();
-        if (mapper->mappedSection(field) != OptionsModel::CoinJoinAmount) return Shown{0, 0, 0, "the target field is not mapped to its row"};
-        Shown shown{field->value(), field->maximum(), 0, QString()};
+        if (mapper->mappedSection(field) != OptionsModel::CoinJoinAmount) return Shown{0, 0, 0, "the target field is not mapped to its row", false, QString()};
+        Shown shown{field->value(), field->maximum(), 0, QString(), !running->isHidden(), running->text()};
         if (set) field->setValue(*set);
         shown.edited = field->value();
         for (int other = 0; other < options.rowCount(); ++other) {
@@ -341,6 +352,10 @@ void CoinJoinUiTests::savedTargetKept()
     QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 50000);
     QCOMPARE(first.value, 50000);
     QCOMPARE(first.maximum, 50000);
+    // The page says which values are in use instead of the saved ones.
+    const auto line = [](const char* name, int value) -> QString { return "\n" + OptionsDialog::tr(name) + ": " + QString::number(value); };
+    QVERIFY(first.running_shown);
+    QVERIFY2(first.running.endsWith(line("Mixing rounds", 7) + line("Target balance", 500)), qPrintable(first.running));
     // Any change brings the cap back: a new target above it stops there, and
     // that is the running and the saved one.
     const Shown second = submit(20000);
@@ -355,5 +370,17 @@ void CoinJoinUiTests::savedTargetKept()
     QCOMPARE(third.maximum, 10000);
     QCOMPARE(m_node.coinJoinOptions().getAmount(), 8000);
     QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 8000);
+    // The target in use was the saved one by then; without the rounds the page
+    // has nothing to say.
+    QVERIFY(third.running_shown);
+    QVERIFY2(third.running.endsWith(line("Mixing rounds", 7)), qPrintable(third.running));
+    QVERIFY2(!third.running.contains(OptionsDialog::tr("Target balance")), qPrintable(third.running));
+    m_node.coinJoinOptions().setRounds(2);
+    for (const int saved : {2, 1}) { // 1 is below the limit of the field and of the value in use: both are 2
+        QSettings().setValue("nCoinJoinRounds", saved);
+        const Shown equal = submit(std::nullopt);
+        QVERIFY2(equal.problem.isEmpty(), qPrintable(equal.problem));
+        QVERIFY2(!equal.running_shown && equal.running.isEmpty(), qPrintable(equal.running));
+    }
 #endif
 }

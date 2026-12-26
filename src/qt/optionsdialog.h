@@ -76,6 +76,7 @@ private Q_SLOTS:
     void updateCoinJoinVisibility();
     void updateCoinJoinDenomGoal();
     void updateCoinJoinDenomHardCap();
+    void showRunningCoinJoinValues();
 
     void updateWidth();
 
