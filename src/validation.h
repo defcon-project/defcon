@@ -1025,6 +1025,14 @@ public:
      */
     std::set<CBlockIndex*> m_failed_blocks;
 
+    /**
+     * Those of m_failed_blocks that failed only because a ChainLock is on
+     * another block. A peer that has not seen the lock yet announces them,
+     * and blocks on top of them, in good faith: AcceptBlockHeader tells these
+     * from blocks that are invalid themselves.
+     */
+    std::set<const CBlockIndex*> m_chainlock_losers;
+
     /** Best header we've seen so far (used for getheaders queries' starting points). */
     CBlockIndex* m_best_header = nullptr;
 

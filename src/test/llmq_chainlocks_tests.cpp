@@ -825,6 +825,137 @@ BOOST_FIXTURE_TEST_CASE(announcements_on_a_header_refused_for_a_chainlock_are_no
     for (CNode* peer : peers) peerman.FinalizeNode(*peer);
 }
 
+namespace {
+//! A proof-of-work block on `parent`, which need not be in the active chain, at `height`.
+CBlock ChildOf(const CBlock& parent, int height)
+{
+    CBlock child{parent};
+    CMutableTransaction coinbase{*child.vtx[0]};
+    coinbase.vin[0].scriptSig = CScript{} << height << OP_1;
+    child.vtx[0] = MakeTransactionRef(coinbase);
+    child.hashPrevBlock = parent.GetHash();
+    child.hashMerkleRoot = BlockMerkleRoot(child);
+    child.nTime = parent.nTime + 1;
+    child.nNonce = 1; // zero is the nonce of a proof-of-stake header
+    while (!CheckProofOfWork(child.GetHash(), child.nBits, Params().GetConsensus())) ++child.nNonce;
+    return child;
+}
+
+//! The node has a sibling of its tip, as a side block, when the tip gets a ChainLock. Then a block on top of the sibling
+//! arrives: the node tries that branch, which has more work, the lock refuses it, and the node returns to its tip. Another
+//! block on top of the sibling, which came before the lock, is invalid itself: its coinbase has a wrong height.
+struct LostBranchSetup : public TestChain100Setup {
+    ChainstateManager& chainman{*m_node.chainman};
+    const CBlockIndex* const tip{WITH_LOCK(cs_main, return chainman.ActiveChain().Tip())};
+    const CBlock sibling{SiblingOf(tip)};
+    const CBlock child{ChildOf(sibling, tip->nHeight + 1)};
+    const CBlock broken{ChildOf(sibling, tip->nHeight + 2)};
+    const CBlockIndex* sibling_index{nullptr};
+    const CBlockIndex* child_index{nullptr};
+    const CBlockIndex* broken_index{nullptr};
+
+    LostBranchSetup()
+    {
+        sibling_index = Process(sibling);
+        BOOST_REQUIRE(sibling_index != nullptr);
+        BOOST_REQUIRE_EQUAL(Marks(sibling_index), 0U);
+        broken_index = Process(broken);
+        BOOST_REQUIRE(broken_index != nullptr);
+        BOOST_REQUIRE_EQUAL(Marks(broken_index), uint32_t{BLOCK_FAILED_VALID});
+        llmq::ChainLocksTestAccess::LockAt(*m_node.llmq_ctx->clhandler, tip);
+        child_index = Process(child);
+        BOOST_REQUIRE(child_index != nullptr);
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(cs_main, return chainman.ActiveChain().Tip()), tip);
+    }
+
+    const CBlockIndex* Process(const CBlock& block)
+    {
+        chainman.ProcessNewBlock(Params(), std::make_shared<const CBlock>(block), /*force_processing=*/true, /*new_block=*/nullptr);
+        return WITH_LOCK(cs_main, return chainman.m_blockman.LookupBlockIndex(block.GetHash()));
+    }
+
+    static uint32_t Marks(const CBlockIndex* index)
+    {
+        return WITH_LOCK(cs_main, return index->nStatus & (BLOCK_FAILED_MASK | BLOCK_CONFLICT_CHAINLOCK));
+    }
+};
+} // namespace
+
+// A block that lost to a ChainLock stays marked as one that failed, and so does what is on top of it. But a peer that has not
+// seen the lock yet, and announces these, is not taken for one that sends invalid blocks: where it paid 100 points, it pays 10.
+BOOST_FIXTURE_TEST_CASE(announcing_the_branch_that_lost_to_a_chainlock_costs_little, LostBranchSetup)
+{
+    BOOST_CHECK_EQUAL(Marks(sibling_index), uint32_t{BLOCK_FAILED_VALID});
+    BOOST_CHECK_EQUAL(Marks(child_index), uint32_t{BLOCK_FAILED_CHILD});
+
+    auto& peerman = *Assert(m_node.peerman);
+    const auto header_on = [](const CBlock& block, const CBlockIndex* index) { return ChildOf(block, index->nHeight + 1).GetBlockHeader(); };
+    const CBlockHeader on_child{header_on(child, child_index)}, on_broken{header_on(broken, broken_index)};
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    NodeId id{111};
+    // What a new peer pays for the header, one that the node chose or one that came in by itself; also with 50 more headers that do not connect.
+    const auto cost = [&](const CBlockHeader& header, ConnectionType type, int strangers = 0) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        auto peer{MakeTestPeer(id++, PROTOCOL_VERSION, type)};
+        peerman.InitializeNode(*peer, NODE_NETWORK);
+        SendHeaders(peerman, *peer, {header});
+        for (int i{0}; i < strangers; ++i) {
+            CBlockHeader stranger{header};
+            stranger.hashPrevBlock = InsecureRand256();
+            SendHeaders(peerman, *peer, {stranger});
+        }
+        const int score{MisbehaviorScore(peerman, *peer)};
+        peerman.FinalizeNode(*peer);
+        return score;
+    };
+    // The same for the block as a compact one
+    const auto cost_of_compact = [&](const CBlock& block, ConnectionType type) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        auto peer{MakeTestPeer(id++, PROTOCOL_VERSION, type)};
+        peerman.InitializeNode(*peer, NODE_NETWORK);
+        CDataStream compact{SER_NETWORK, PROTOCOL_VERSION};
+        compact << CBlockHeaderAndShortTxIDs{block};
+        SendMessage(peerman, *peer, NetMsgType::CMPCTBLOCK, std::move(compact));
+        const int score{MisbehaviorScore(peerman, *peer)};
+        peerman.FinalizeNode(*peer);
+        return score;
+    };
+    const auto out{ConnectionType::OUTBOUND_FULL_RELAY}, in{ConnectionType::INBOUND};
+
+    for (const CBlock& known : {sibling, child}) {
+        BOOST_CHECK_EQUAL(cost(known.GetBlockHeader(), out), 10);
+        BOOST_CHECK_EQUAL(cost(known.GetBlockHeader(), in), 0);
+        BOOST_CHECK_EQUAL(cost_of_compact(known, out), 0);
+    }
+    BOOST_CHECK_EQUAL(cost(on_child, out), 10);
+    BOOST_CHECK_EQUAL(cost(on_child, in), 10);
+    // Nothing of a known header is dropped, so what does not connect later is counted. A new one is: more may come on top of it.
+    BOOST_CHECK_EQUAL(cost(sibling.GetBlockHeader(), in, /*strangers=*/50), 100);
+    BOOST_CHECK_EQUAL(cost(on_child, in, /*strangers=*/50), 10);
+
+    // A block with a fault of its own costs what it did, although the one below it lost.
+    BOOST_CHECK_EQUAL(cost(broken.GetBlockHeader(), out), 100);
+    BOOST_CHECK_EQUAL(cost(broken.GetBlockHeader(), in), 0);
+    BOOST_CHECK_EQUAL(cost(on_broken, in), 100);
+
+    // And that is what the lost ones would cost if they had failed for anything else.
+    WITH_LOCK(cs_main, chainman.m_chainlock_losers.clear());
+    BOOST_CHECK_EQUAL(cost(child.GetBlockHeader(), out), 100);
+    BOOST_CHECK_EQUAL(cost(child.GetBlockHeader(), in), 0);
+    BOOST_CHECK_EQUAL(cost_of_compact(child, out), 0);
+    BOOST_CHECK_EQUAL(cost(on_child, in), 100);
+}
+
+// A later ChainLock on that branch makes the node follow it, as before, and nothing of it counts as having lost any more.
+BOOST_FIXTURE_TEST_CASE(later_chainlock_on_the_branch_that_lost, LostBranchSetup)
+{
+    BOOST_CHECK_EQUAL(WITH_LOCK(cs_main, return chainman.m_chainlock_losers.count(sibling_index)), 1U);
+    llmq::ChainLocksTestAccess::LockAt(*m_node.llmq_ctx->clhandler, child_index);
+    BlockValidationState state;
+    chainman.ActiveChainstate().EnforceBlock(state, child_index);
+    BOOST_CHECK(chainman.ActiveChainstate().ActivateBestChain(state));
+    BOOST_CHECK_EQUAL(WITH_LOCK(cs_main, return chainman.ActiveChain().Tip()), child_index);
+    BOOST_CHECK(WITH_LOCK(cs_main, return chainman.m_chainlock_losers.empty()));
+}
+
 // A new block is built only on the best ChainLock's own chain: not on a tip below that lock, its block known or
 // not, nor on a tip of another branch. With ChainLocks off or no lock yet, on any tip (after dash#8121).
 BOOST_FIXTURE_TEST_CASE(a_block_is_built_only_on_the_best_chainlock_chain, TestingSetup)
