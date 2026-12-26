@@ -2157,17 +2157,7 @@ void OverviewPage::coinJoinStatus(bool fForce)
 }
 
 void OverviewPage::toggleCoinJoin(){
-    QSettings settings;
-    // Popup some information on first mixing
-    QString hasMixed = settings.value("hasMixed").toString();
     QString strCoinJoinName = QString::fromStdString(gCoinJoinName);
-    if(hasMixed.isEmpty()){
-        QMessageBox::information(this, strCoinJoinName,
-                tr("If you don't want to see internal %1 fees/transactions select \"Most Common\" as Type on the \"Transactions\" tab.").arg(strCoinJoinName),
-                QMessageBox::Ok, QMessageBox::Ok);
-        settings.setValue("hasMixed", "hasMixed");
-    }
-
     bool mixing{false};
     walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); });
     if (!mixing) {

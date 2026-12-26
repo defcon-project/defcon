@@ -88,6 +88,7 @@ private:
     QAction *copyLabelAction{nullptr};
     EmptyStateWidget* m_empty_state{nullptr};
     bool m_out_of_sync{false};
+    bool m_seen_watched{false}; //!< whether the wallet has had a watched address since the page was opened
 
     QWidget *createDateRangeWidget();
     void updateCalendarWidgets();

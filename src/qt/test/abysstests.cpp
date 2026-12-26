@@ -13122,14 +13122,16 @@ static QList<QVariant> SavedTypeRows()
     return saved;
 }
 
+static QString WatchAddress(WalletFixture& fixture);
+
 void AbyssTests::transactionTypeSaved()
 {
     // The type filter saves the row of its choice ("transactionType"), and
     // the list lost a row: what v23.0.0 saved from 10 up names another row
     // here, and its 14 ("Staked") names none. A wallet's page does not open
-    // on the saved row, though, in v23.0.0 either: opening it ends on "All",
-    // or on "Most Common" with CoinJoin off, and saves that. So whatever was
-    // saved, the page opens on that choice with the wallet's payment listed:
+    // on the saved row, though, in v23.0.0 either: opening it ends on "Most
+    // Common" (there on "All" with CoinJoin on), and saves that. So whatever
+    // was saved, the page opens on that choice with the wallet's payment listed:
     // an upgrade leaves no page without a transaction under an empty box.
     // Every theme: the filter is not the look's.
     RestoreAppearance restore;
@@ -13140,11 +13142,18 @@ void AbyssTests::transactionTypeSaved()
     Settle();
     QCOMPARE(fixture.model->getTransactionTableModel()->rowCount({}), 1);
     SavedTypeRow put_back;
-    const int opens_on = fixture.model->node().coinJoinOptions().isEnabled() ? 0 : 1;
+    struct RestoreEnabled {
+        interfaces::Node& node;
+        const bool enabled;
+        ~RestoreEnabled() { node.coinJoinOptions().setEnabled(enabled); }
+    } restore_enabled{m_node, m_node.coinJoinOptions().isEnabled()};
+    const int opens_on = 1;
     for (const char* theme : {"Light", "Dark", "Traditional", "Abyss"}) {
         Theme(theme);
         for (const QVariant& value : SavedTypeRows()) {
-            const QString what = QString("%1, saved \"%2\"").arg(theme, value.toString());
+            const bool coinjoin = !m_node.coinJoinOptions().isEnabled(); // on and off in turn
+            m_node.coinJoinOptions().setEnabled(coinjoin);
+            const QString what = QString("%1, saved \"%2\", CoinJoin %3").arg(theme, value.toString(), coinjoin ? "on" : "off");
             QSettings().setValue("transactionType", value);
             // As WalletView opens it.
             TransactionView view;
@@ -13156,11 +13165,43 @@ void AbyssTests::transactionTypeSaved()
             QVERIFY2(type && table && table->model(), qPrintable(what));
             QVERIFY2(type->count() == TYPE_ROWS_OF_V23_0_0 - 1, qPrintable(what));
             QVERIFY2(type->currentIndex() == opens_on, qPrintable(QString("%1: opens on row %2").arg(what).arg(type->currentIndex())));
+            QVERIFY2(type->currentText() == TransactionView::tr("Most Common"), qPrintable(what + ": " + type->currentText()));
             QVERIFY2(!type->currentText().isEmpty(), qPrintable(what));
             QVERIFY2(table->model()->rowCount() == 1, qPrintable(QString("%1: lists %2 rows").arg(what).arg(table->model()->rowCount())));
             QVERIFY2(QSettings().value("transactionType").toInt() == opens_on,
                      qPrintable(QString("%1: saves \"%2\"").arg(what, QSettings().value("transactionType").toString())));
         }
+    }
+
+    // Where an address is only watched, a payment between two others can look
+    // like a step of mixing. With CoinJoin on, such a wallet's page shows all,
+    // also when the first address is watched while the page is open.
+    m_node.coinJoinOptions().setEnabled(true);
+    fixture.wallet->ConnectScriptPubKeyManNotifiers(); // as a wallet that the node opens
+    TransactionView open;
+    open.setModel(fixture.model.get());
+    QComboBox* type = TypeFilter(open);
+    QVERIFY(type != nullptr);
+    QCOMPARE(type->currentIndex(), 1);
+    QVERIFY(!WatchAddress(fixture).isEmpty());
+    QTRY_COMPARE(type->currentIndex(), 0);
+    QCOMPARE(QSettings().value("transactionType").toInt(), 0);
+    // A choice by hand stays with the next address that is watched.
+    type->setCurrentIndex(1);
+    Q_EMIT type->activated(1);
+    QVERIFY(!WatchAddress(fixture).isEmpty());
+    Settle();
+    QCOMPARE(type->currentIndex(), 1);
+    // Also when the wallet has got the keys of all watched addresses before that.
+    Q_EMIT fixture.model->notifyWatchonlyChanged(false);
+    Q_EMIT fixture.model->notifyWatchonlyChanged(true);
+    QCOMPARE(type->currentIndex(), 1);
+    for (const bool coinjoin : {true, false}) {
+        m_node.coinJoinOptions().setEnabled(coinjoin);
+        TransactionView view;
+        view.setModel(fixture.model.get());
+        QVERIFY(TypeFilter(view) != nullptr);
+        QCOMPARE(TypeFilter(view)->currentIndex(), coinjoin ? 0 : 1);
     }
 }
 
