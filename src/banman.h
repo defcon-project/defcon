@@ -38,11 +38,12 @@ class CSubNet;
 // net_processing.cpp), we'll mark that address as discouraged. We still allow
 // incoming connections from them, but they're preferred for eviction when
 // we receive new incoming connections. We never make outgoing connections to
-// them, and do not gossip their address to other peers. This is implemented as
-// a bloom filter. We can (probabilistically) test for membership, but can't
-// list all discouraged addresses or unmark them as discouraged. Discouragement
-// can prevent our limited connection slots being used up by incompatible
-// or broken peers.
+// them, except masternode connections and those that name their destination
+// (addnode, -connect, seed nodes), and do not gossip their address to other
+// peers. This is implemented as a bloom filter. We can (probabilistically) test
+// for membership, but can't list all discouraged addresses or unmark them as
+// discouraged. Discouragement can prevent our limited connection slots being
+// used up by incompatible or broken peers.
 //
 // Neither banning nor discouragement are protections against denial-of-service
 // attacks, since if an attacker has a way to waste our resources and we

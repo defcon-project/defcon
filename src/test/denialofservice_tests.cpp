@@ -10,6 +10,7 @@
 #include <llmq/context.h>
 #include <net.h>
 #include <net_processing.h>
+#include <netbase.h>
 #include <pubkey.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -17,6 +18,7 @@
 #include <test/util/net.h>
 #include <test/util/setup_common.h>
 #include <timedata.h>
+#include <util/sock.h>
 #include <util/string.h>
 #include <util/system.h>
 #include <util/time.h>
@@ -26,6 +28,7 @@
 #include <array>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdint.h>
 
 #include <boost/test/unit_test.hpp>
@@ -450,6 +453,57 @@ BOOST_AUTO_TEST_CASE(peer_discouragement)
         peerLogic->FinalizeNode(*node);
     }
     connman->ClearTestNodes();
+}
+
+// A masternode connection leaves the node for a discouraged address too, on any port: the masternodes that share the address
+// with a peer that misbehaved are still reached. It does not leave for a banned address. A full relay connection to an
+// address leaves for neither.
+BOOST_AUTO_TEST_CASE(masternode_connection_to_a_discouraged_address)
+{
+    auto banman = std::make_unique<BanMan>(m_args.GetDataDirBase() / "banlist", nullptr, DEFAULT_MISBEHAVING_BANTIME);
+    auto connman = std::make_unique<ConnmanTestMsg>(0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman);
+    CConnman::Options options;
+    options.m_banman = banman.get();
+    connman->Init(options);
+
+    // An attempt that leaves the node asks for a socket. It gets none, so nothing is connected.
+    struct RestoreCreateSock {
+        const decltype(CreateSock) original{CreateSock};
+        ~RestoreCreateSock() { CreateSock = original; }
+    } restore_create_sock;
+    int attempts{0};
+    CreateSock = [&attempts](const CService&) {
+        ++attempts;
+        return std::unique_ptr<Sock>{};
+    };
+
+    const CNetAddr discouraged{ip(0xa0b0c011)};
+    const CNetAddr banned{ip(0xa0b0c012)};
+    const CNetAddr other{ip(0xa0b0c013)};
+    banman->Discourage(discouraged);
+    banman->Ban(banned);
+
+    for (const uint16_t port : {uint16_t{20001}, uint16_t{20002}}) {
+        const auto leaves = [&](const CNetAddr& host, std::optional<CConnman::MasternodeProbeConn> masternode) {
+            const CAddress addr{CService{host, port}, NODE_NETWORK};
+            attempts = 0;
+            if (masternode) {
+                connman->OpenMasternodeConnection(addr, /*use_v2transport=*/false, *masternode);
+            } else {
+                connman->OpenNetworkConnection(addr, /*fCountFailure=*/false, /*grant_outbound=*/{}, /*strDest=*/nullptr,
+                                               ConnectionType::OUTBOUND_FULL_RELAY, /*use_v2transport=*/false);
+            }
+            return attempts == 1;
+        };
+        for (const auto probe : {CConnman::MasternodeProbeConn::IsNotConnection, CConnman::MasternodeProbeConn::IsConnection}) {
+            BOOST_CHECK(leaves(other, probe));
+            BOOST_CHECK(leaves(discouraged, probe));
+            BOOST_CHECK(!leaves(banned, probe));
+        }
+        BOOST_CHECK(leaves(other, std::nullopt));
+        BOOST_CHECK(!leaves(discouraged, std::nullopt));
+        BOOST_CHECK(!leaves(banned, std::nullopt));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(DoS_bantime)
