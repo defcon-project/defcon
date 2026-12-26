@@ -250,8 +250,11 @@ public:
     bool GetReservedDestination(CTxDestination& pubkey, bool internal);
     //! Return reserved address
     void ReturnDestination();
-    //! Keep the address. Do not return its key to the keypool when this object goes out of scope
-    void KeepDestination();
+    //! Keep the address. Do not return its key to the keypool when this object goes out of scope. Who keeps many at once flushes only
+    //! with the last one that is reserved: each flush waits for the disk, with the key store locked.
+    void KeepDestination(bool flush = true);
+    //! Whether an address is reserved, neither kept nor returned yet
+    bool IsReserved() const { return nIndex != -1; }
 };
 
 /** Address book data */

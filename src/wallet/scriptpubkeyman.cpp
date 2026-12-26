@@ -1568,12 +1568,12 @@ void LegacyScriptPubKeyMan::AddKeypoolPubkeyWithDB(const CPubKey& pubkey, const 
     m_pool_key_to_index[pubkey.GetID()] = index;
 }
 
-void LegacyScriptPubKeyMan::KeepDestination(int64_t nIndex)
+void LegacyScriptPubKeyMan::KeepDestination(int64_t nIndex, bool flush)
 {
     // Remove from key pool
     {
         LOCK(cs_KeyStore);
-        WalletBatch batch(m_storage.GetDatabase());
+        WalletBatch batch(m_storage.GetDatabase(), /*_fFlushOnClose=*/flush);
         bool erased = batch.ErasePool(nIndex);
         m_storage.KeepDestinationCallback(erased);
         CPubKey pubkey;
@@ -1619,7 +1619,7 @@ bool LegacyScriptPubKeyMan::GetKeyFromPool(CPubKey& result, bool internal)
             result = GenerateNewKey(batch, 0, internal);
             return true;
         }
-        KeepDestination(nIndex);
+        KeepDestination(nIndex, /*flush=*/true);
         result = keypool.vchPubKey;
     }
     return true;

@@ -20,7 +20,8 @@ public:
     explicit CKeyHolder(CWallet* pwalletIn);
     CKeyHolder(CKeyHolder&&) = delete;
     CKeyHolder& operator=(CKeyHolder&&) = delete;
-    void KeepKey();
+    [[nodiscard]] bool HasKey() const { return reserveDestination.IsReserved(); }
+    void KeepKey(bool flush);
     void ReturnKey();
 
     [[nodiscard]] CScript GetScriptForDestination() const;
@@ -63,8 +64,10 @@ public:
     [[nodiscard]] CAmount GetAmount() const { return nAmount; }
     /// Try update the amount of this output. Returns true if it was successful and false if not (e.g. insufficient amount left).
     bool UpdateAmount(CAmount nAmount);
+    /// Whether the output has a key that is neither kept nor returned yet
+    [[nodiscard]] bool HasKey() const { return dest.IsReserved(); }
     /// Tell the wallet to remove the key used by this output from the keypool
-    void KeepKey() { dest.KeepDestination(); }
+    void KeepKey(bool flush) { dest.KeepDestination(flush); }
     /// Tell the wallet to return the key used by this output to the keypool
     void ReturnKey() { dest.ReturnDestination(); }
 };

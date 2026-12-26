@@ -5172,10 +5172,10 @@ bool ReserveDestination::GetReservedDestination(CTxDestination& dest, bool fInte
     return true;
 }
 
-void ReserveDestination::KeepDestination()
+void ReserveDestination::KeepDestination(bool flush)
 {
     if (nIndex != -1) {
-        m_spk_man->KeepDestination(nIndex);
+        m_spk_man->KeepDestination(nIndex, flush);
     }
     nIndex = -1;
     address = CNoDestination();

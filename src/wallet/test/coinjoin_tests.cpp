@@ -263,13 +263,46 @@ BOOST_AUTO_TEST_CASE(coinjoin_accept_tests)
     // CMutableTransaction custom_cmt()
 }
 
+//! A wallet's database that remembers of its batches, in their order, whether they flush when they are closed
+class CountingDatabase : public WalletDatabase
+{
+    const std::unique_ptr<WalletDatabase> m_real{CreateMockWalletDatabase()};
+
+public:
+    std::vector<bool> flushes;
+
+    void Open() override { m_real->Open(); }
+    void AddRef() override { m_real->AddRef(); }
+    void RemoveRef() override { m_real->RemoveRef(); }
+    bool Rewrite(const char* skip = nullptr) override { return true; } // the mock database has no file: neither this nor a reload
+    bool Backup(const std::string& dest) const override { return m_real->Backup(dest); }
+    void Flush() override { m_real->Flush(); }
+    void Close() override { m_real->Close(); }
+    bool PeriodicFlush() override { return m_real->PeriodicFlush(); }
+    void IncrementUpdateCounter() override
+    {
+        ++nUpdateCounter;
+        m_real->IncrementUpdateCounter();
+    }
+    void ReloadDbEnv() override {}
+    std::string Filename() override { return m_real->Filename(); }
+    std::string Format() override { return m_real->Format(); }
+    std::unique_ptr<DatabaseBatch> MakeBatch(bool flush_on_close = true) override
+    {
+        flushes.push_back(flush_on_close);
+        return m_real->MakeBatch(flush_on_close);
+    }
+    bool SupportsAutoBackup() override { return m_real->SupportsAutoBackup(); }
+};
+
 class CTransactionBuilderTestSetup : public TestChain100Setup
 {
 public:
-    CTransactionBuilderTestSetup()
+    //! The database is made here, after the chain is chosen, which an SQLite one asks for
+    explicit CTransactionBuilderTestSetup(const std::function<std::unique_ptr<WalletDatabase>()>& make_database = [] { return CreateMockWalletDatabase(); })
     {
         CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
-        wallet = std::make_unique<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "", CreateMockWalletDatabase());
+        wallet = std::make_unique<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "", make_database());
         wallet->SetupLegacyScriptPubKeyMan();
         wallet->LoadWallet();
         AddWallet(wallet);
@@ -515,6 +548,80 @@ private:
     std::list<std::function<void(const std::string&)>>::iterator m_connection;
 };
 } // namespace
+
+// The keys that a mixing session and a transaction keep leave the keypool one by one, and reach the disk with one flush.
+struct CountedFlushesSetup : public CTransactionBuilderTestSetup {
+    CountedFlushesSetup() : CTransactionBuilderTestSetup{[] { return std::make_unique<CountingDatabase>(); }} {}
+};
+BOOST_FIXTURE_TEST_CASE(coinjoin_many_keys_are_kept_with_one_flush, CountedFlushesSetup)
+{
+    const struct KeyPool {
+        KeyPool() { gArgs.ForceSetArg("-keypool", "20"); }
+        ~KeyPool() { gArgs.ForceRemoveArg("keypool"); }
+    } key_pool;
+    CWallet& wallet{*this->wallet};
+    std::vector<bool>& flushes{static_cast<CountingDatabase&>(wallet.GetDatabase()).flushes};
+    // so many batches, of which only the last one flushes
+    const auto one_flush = [&](size_t batches) { return flushes.size() == batches && std::count(flushes.begin(), flushes.end(), true) == 1 && flushes.back(); };
+    const auto in_the_pool = [&](int64_t index) {
+        CKeyPool keypool;
+        return WalletBatch(wallet.GetDatabase(), /*_fFlushOnClose=*/false).ReadPool(index, keypool);
+    };
+    const auto oldest = [&] {
+        int64_t index{0};
+        while (!in_the_pool(index)) BOOST_REQUIRE(++index < 10000);
+        return index;
+    };
+    CKeyHolderStorage keys;
+    const auto add_keys = [&](size_t count) {
+        LOCK(wallet.cs_wallet); // as mixing does
+        for (size_t i{0}; i < count; ++i) keys.AddKey(&wallet);
+    };
+    BOOST_REQUIRE(wallet.TopUpKeyPool());
+
+    // A session's keys: the first four of the pool are kept
+    const int64_t first{oldest()};
+    add_keys(4);
+    BOOST_CHECK(in_the_pool(first)); // reserved, not kept yet
+    wallet.nKeysLeftSinceAutoBackup = 100;
+    flushes.clear();
+    keys.KeepAll();
+    BOOST_CHECK(one_flush(4));
+    BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, 96);
+    for (int64_t index{first}; index < first + 4; ++index) BOOST_CHECK(!in_the_pool(index));
+    BOOST_CHECK_EQUAL(oldest(), first + 4);
+
+    // A transaction's keys, when it is made and when it is not
+    const CompactTallyItem coins{GetTallyItem({10 * COIN})};
+    for (const bool commit : {false, true}) {
+        const int64_t before{oldest()};
+        {
+            CTransactionBuilder builder(wallet, coins);
+            for (int i{0}; i < 5; ++i) BOOST_REQUIRE(builder.AddOutput(COIN));
+            bilingual_str error;
+            if (commit) BOOST_REQUIRE_MESSAGE(builder.Commit(error), error.original);
+            wallet.nKeysLeftSinceAutoBackup = 100;
+            flushes.clear();
+        }
+        BOOST_CHECK(commit ? one_flush(5) : flushes.empty());
+        BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, commit ? 95 : 100);
+        BOOST_CHECK_EQUAL(oldest(), commit ? before + 5 : before);
+    }
+
+    // Without keys in the pool the last holders have none: the last key is flushed all the same
+    BOOST_REQUIRE(wallet.EncryptWallet("passphrase"));
+    BOOST_REQUIRE(wallet.IsLocked());
+    const size_t external{wallet.GetLegacyScriptPubKeyMan()->KeypoolCountExternalKeys()};
+    BOOST_REQUIRE(external > 0);
+    add_keys(external + 2);
+    flushes.clear();
+    keys.KeepAll();
+    BOOST_CHECK(one_flush(external));
+    BOOST_CHECK_EQUAL(wallet.GetLegacyScriptPubKeyMan()->KeypoolCountExternalKeys(), 0U);
+    flushes.clear();
+    keys.KeepAll(); // nothing to keep
+    BOOST_CHECK(flushes.empty());
+}
 
 // A mixing session releases the locks it took, and no lock that somebody else asked for before or since: the user, for
 // good or not, or another session.
