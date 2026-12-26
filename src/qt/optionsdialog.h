@@ -79,6 +79,7 @@ private Q_SLOTS:
     void showRunningCoinJoinValues();
 
     void updateWidth();
+    void growForText();
 
 Q_SIGNALS:
     void appearanceChanged();
@@ -91,10 +92,12 @@ private:
     QButtonGroup* pageButtons;
     QString previousTheme;
     AppearanceWidget* appearance;
+    bool m_grow_when_exposed{false}; // the window is new, and its frame is not known yet
     bool fCoinJoinEnabledPrev{false};
     bool m_enable_wallet{false};
 
     void showEvent(QShowEvent* event) override;
+    bool eventFilter(QObject* object, QEvent* event) override;
 };
 
 #endif // BITCOIN_QT_OPTIONSDIALOG_H
