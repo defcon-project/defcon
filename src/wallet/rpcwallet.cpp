@@ -2984,7 +2984,15 @@ static RPCHelpMan setcoinjoinrounds()
 static RPCHelpMan setcoinjoinamount()
 {
     return RPCHelpMan{"setcoinjoinamount",
-        "\nSet the goal amount in " + CURRENCY_UNIT + " for CoinJoin.\n",
+        "\nSet the goal amount in " + CURRENCY_UNIT + " for CoinJoin.\n"
+        "The goal counts only the wallet's coins of the small amounts (10.0001, 1.00001, 0.100001, 0.0100001 and 0.00100001).\n"
+        "To reach it, the wallet splits ordinary funds into such coins. How many depends on those funds: with the default settings\n"
+        "a goal of 10000 makes about 1200 of them from one coin of 11000, and about 2200 from coins of 100 at 110 addresses.\n"
+        "A larger goal can take more.\n"
+        "Coins of 100.001, 1000.01 and 10000.1 do not count, and a goal that is reached does not end their mixing. The wallet\n"
+        "mixes those at P2PKH addresses of its own where the network has opened these amounts, as the main network has. That\n"
+        "takes collateral, or a little ordinary money, such as 0.01 " + CURRENCY_UNIT + ", at an address without small coins to make it from.\n"
+        "To mix a large sum, make coins of these amounts and keep the goal small.\n",
         {
             {"amount", RPCArg::Type::NUM, RPCArg::Optional::NO,
                 "The default amount is " + ToString(DEFAULT_COINJOIN_AMOUNT) +
