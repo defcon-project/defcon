@@ -158,6 +158,7 @@ BITCOIN_CORE_H = \
   coinjoin/client.h \
   coinjoin/common.h \
   coinjoin/context.h \
+  coinjoin/largecoins.h \
   coinjoin/options.h \
   coinjoin/server.h \
   coinjoin/util.h \
@@ -631,6 +632,7 @@ libbitcoin_wallet_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 libbitcoin_wallet_a_SOURCES = \
   coinjoin/client.cpp \
   coinjoin/interfaces.cpp \
+  coinjoin/largecoins.cpp \
   coinjoin/util.cpp \
   evo/dmn_types.cpp \
   wallet/bip39.cpp \

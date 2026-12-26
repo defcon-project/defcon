@@ -414,6 +414,9 @@ struct WalletMixingProgress
     CAmount dfcn_scale_normalized_balance = 0;
     CAmount dfcn_scale_anonymized_balance = 0;
     float average_rounds = 0; //!< of the small and the DFCN-scale coins
+    CAmount target = 0;       //!< how much the user wants to be mixed
+    CAmount small_target = 0; //!< the part of it for small coins: where the wallet makes DFCN-scale coins, too, what those leave
+    CAmount large_part = 0;   //!< what DFCN-scale coins that are mixed or that mixing takes are of the other part
 };
 
 // Wallet transaction information.

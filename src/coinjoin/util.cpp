@@ -218,6 +218,17 @@ CTransactionBuilderOutput* CTransactionBuilder::AddOutput(CAmount nAmountOutput)
     return nullptr;
 }
 
+void CTransactionBuilder::KeepOutputs(size_t nCount)
+{
+    std::vector<std::unique_ptr<CTransactionBuilderOutput>> vecOutputsRemoved;
+    {
+        // As in Clear: the keys are returned without cs_outputs
+        LOCK(cs_outputs);
+        for (; vecOutputs.size() > nCount; vecOutputs.pop_back()) vecOutputsRemoved.push_back(std::move(vecOutputs.back()));
+    }
+    for (auto& output : vecOutputsRemoved) output->ReturnKey();
+}
+
 unsigned int CTransactionBuilder::GetBytesTotal() const
 {
     LOCK(cs_outputs);

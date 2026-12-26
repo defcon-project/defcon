@@ -1854,17 +1854,20 @@ void OverviewPage::updateCoinJoinProgress()
     if (!walletModel || !clientModel || clientModel->node().shutdownRequested() || !clientModel->masternodeSync().isBlockchainSynced()) return;
 
     QString strAmountAndRounds;
-    QString strCoinJoinAmount = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, clientModel->coinJoinOptions().getAmount() * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS);
+    const interfaces::WalletMixingProgress mixing = walletModel->wallet().getMixingProgress();
+    // What the coins of 100.001, 1000.01 and 10000.1 are of the target, where the wallet makes those, too, but not those that the user locked.
+    const CAmount nLargePart{mixing.large_part};
+    QString strCoinJoinAmount = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, mixing.target, false, BitcoinUnits::SeparatorStyle::ALWAYS);
 
     CAmount nMaxToAnonymize{0};
     if (m_balances.balance != 0) {
         nMaxToAnonymize = walletModel->wallet().getAnonymizableBalance(false, false) + m_balances.anonymized_balance;
-        // If it's more than the anon threshold, limit to that.
-        nMaxToAnonymize = std::min<CAmount>(nMaxToAnonymize, clientModel->coinJoinOptions().getAmount() * COIN);
+        // If it's more than what the target has for small coins, limit to that.
+        nMaxToAnonymize = std::min<CAmount>(nMaxToAnonymize, mixing.small_target);
     }
 
-    // The line follows the target, which counts the five small amounts.
-    if (nMaxToAnonymize == 0) {
+    // The line follows the target.
+    if (nMaxToAnonymize + nLargePart == 0) {
         // just show info from settings
         strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
         strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
@@ -1872,13 +1875,13 @@ void OverviewPage::updateCoinJoinProgress()
     } else if (m_privacy) {
         strAmountAndRounds = "#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0);
         ui->labelAmountRounds->setToolTip("");
-    } else if (nMaxToAnonymize >= clientModel->coinJoinOptions().getAmount() * COIN) {
+    } else if (nMaxToAnonymize + nLargePart >= mixing.target) {
         ui->labelAmountRounds->setToolTip(tr("Found enough compatible inputs to mix %1")
                                           .arg(strCoinJoinAmount));
         strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
         strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
     } else {
-        QString strMaxToAnonymize = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, nMaxToAnonymize, false, BitcoinUnits::SeparatorStyle::ALWAYS);
+        QString strMaxToAnonymize = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, nMaxToAnonymize + nLargePart, false, BitcoinUnits::SeparatorStyle::ALWAYS);
         ui->labelAmountRounds->setToolTip(tr("Not enough compatible inputs to mix <span style='%1'>%2</span>,<br>"
                                              "will mix <span style='%1'>%3</span> instead")
                                           .arg(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR))
@@ -1894,8 +1897,7 @@ void OverviewPage::updateCoinJoinProgress()
     if (!fShowAdvancedCJUI) return;
 
     // The coins of 100.001, 1000.01 and 10000.1 are mixed whatever the target is: all of them count, beside what the
-    // target asks for.
-    const interfaces::WalletMixingProgress mixing = walletModel->wallet().getMixingProgress();
+    // target asks for in small coins.
     const CAmount nAll{nMaxToAnonymize + mixing.dfcn_scale_balance};
     // Also with a balance of which nothing counts here: what was shown before must not stay.
     if (nAll == 0) {
@@ -1912,7 +1914,7 @@ void OverviewPage::updateCoinJoinProgress()
     // completeness of full amount anonymization
     float anonFullPart = 0;
 
-    // of the small coins no more than the target asks for
+    // of the small coins no more than the target has for them
     const auto part = [&](CAmount small, CAmount dfcn_scale) {
         return (float)(std::min(small, nMaxToAnonymize) + dfcn_scale) / nAll * 100;
     };

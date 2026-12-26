@@ -1213,6 +1213,10 @@ public:
      *  now). No cut: a session's budget is cut where it chooses its queue and at the ready step. */
     std::array<CAmount, 3> GetDfcnScaleMixingWork() const;
 
+    //! How many coins of 10000.1, 1000.01 and 100.001 count toward the target of mixing: all that mixing takes or has mixed, those too that are
+    //! locked or not confirmed yet.
+    std::array<int64_t, 3> CountDfcnScaleCoins() const;
+
     std::vector<CompactTallyItem> SelectCoinsGroupedByAddresses(bool fSkipDenominated = true, bool fAnonymizable = true, bool fSkipUnconfirmed = true, int nMaxOupointsPerAddress = -1) const;
 
     bool HasCollateralInputs(bool fOnlyConfirmed = true) const;
@@ -1350,11 +1354,11 @@ public:
         CAmount m_watchonly_trusted{0};
         CAmount m_watchonly_untrusted_pending{0};
         CAmount m_watchonly_immature{0};
-        CAmount m_anonymized{0};             //!< Fully mixed coins of the five v23.0.0 amounts: what the mixing target counts
+        CAmount m_anonymized{0};             //!< Fully mixed coins of the five v23.0.0 amounts
         CAmount m_denominated_trusted{0};
         CAmount m_denominated_untrusted_pending{0};
     };
-    /** CJ4: the DFCN-scale coins are never part of the mixing target and its figures. A caller that shows or guards them
+    /** CJ4: the DFCN-scale coins are never part of the figures of mixing. A caller that shows or guards them
      *  asks for them through `dfcn_scale_anonymized` (fully mixed, with `coinControl`'s selection, as m_anonymized) or
      *  `dfcn_scale_denominated` (all, mixed or not), filled in the same walk under the same lock; zero while CoinJoin is
      *  disabled, as the mixing fields. A caller that asks for neither gets no DFCN-scale work. */
@@ -1362,8 +1366,8 @@ public:
                        CAmount* dfcn_scale_anonymized = nullptr, CAmount* dfcn_scale_denominated = nullptr) const;
 
     CAmount GetAnonymizableBalance(bool fSkipDenominated = false, bool fSkipUnconfirmed = true) const;
-    /** What the progress of mixing shows, zero while CoinJoin is disabled. The coins of the DFCN-scale amounts are mixed
-     *  whatever the target is, so they are kept apart from those of the five small amounts, which the target counts. Of
+    /** What the progress of mixing shows; but for the target, zero while CoinJoin is disabled. The coins of the DFCN-scale
+     *  amounts are mixed whatever the target is, so they are kept apart from those of the five small amounts. Of
      *  them only those count that are fully mixed or that mixing takes: not one that the user locked before, nor one that
      *  this wallet cannot mix, which GetAnonymizableBalance counts as ordinary funds. */
     struct MixingProgress {
@@ -1372,6 +1376,9 @@ public:
         CAmount m_dfcn_scale_normalized{0}; //! the same by their rounds
         CAmount m_dfcn_scale_mixed{0};      //! the fully mixed ones of them
         float m_average_rounds{0};          //! of all these coins, small ones too
+        CAmount m_target{0};                //! how much the user wants to be mixed
+        CAmount m_small_target{0};          //! the part of it for small coins: where the wallet makes DFCN-scale coins, too, what those leave
+        CAmount m_large_part{0};            //! what DFCN-scale coins that are mixed or that mixing takes are of the other part
     };
     MixingProgress GetMixingProgress() const;
 

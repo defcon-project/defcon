@@ -11,6 +11,7 @@
 #include <coinjoin/client.h>
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/context.h>
+#include <coinjoin/largecoins.h>
 #include <coinjoin/options.h>
 #include <coinjoin/util.h>
 #include <consensus/amount.h>
@@ -29,6 +30,7 @@
 #include <node/context.h>
 #include <chainparams.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmn_types.h>
 #include <evo/evodb.h>
 #include <llmq/chainlocks.h>
 #include <script/descriptor.h>
@@ -3234,6 +3236,624 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_balance_follows_the_rounds, CTransactionBuilder
     BOOST_CHECK_EQUAL(wallet->GetDirtyCount(), dirty + 3);
     const CAmount after_fewer_rounds{wallet->GetBalance().m_anonymized};
     BOOST_CHECK_EQUAL(after_fewer_rounds, amount);
+}
+
+// How many coins of 10000.1, 1000.01 and 100.001 a target has, and which money makes them: on wallets drawn at random, transaction
+// after transaction until nothing is missing, never past the target.
+BOOST_AUTO_TEST_CASE(coinjoin_plan_of_large_coins)
+{
+    using namespace CoinJoin;
+    const CAmount plenty{10000000 * COIN};
+    const auto plan = [&](int target, CAmount small_coins = 0, LargeCoins have = {}) {
+        const LargeCoins coins{PlanLargeCoins(target * COIN, GetSmallTarget(target * COIN, small_coins), plenty, have)};
+        return std::vector<int64_t>{coins.begin(), coins.end()};
+    };
+    using Plan = std::vector<int64_t>;
+    BOOST_CHECK(plan(2000) == Plan({0, 0, 15}));
+    BOOST_CHECK(plan(10000) == Plan({0, 8, 15}));
+    BOOST_CHECK(plan(53300) == Plan({0, 51, 18}));
+    BOOST_CHECK(plan(100000) == Plan({8, 18, 15}));
+    BOOST_CHECK(plan(53300, 40000 * COIN) == Plan({0, 11, 23})); // the small coins that are there have their part
+    BOOST_CHECK(plan(53300, 60000 * COIN) == Plan({0, 0, 0}));
+    BOOST_CHECK(plan(20000000) == Plan({1000, 1000, 1000}));
+    // What is there already, also more of an amount than the plan has
+    BOOST_CHECK(plan(53300, 0, {0, 20, 0}) == Plan({0, 31, 18}));
+    BOOST_CHECK(plan(100000, 0, {0, 0, 40}) == Plan({8, 15, 5}));
+    BOOST_CHECK(plan(10000, 0, {1, 0, 0}) == Plan({0, 0, 0}));
+    // Without a coin that is enough for one, the lesser amounts take its place.
+    const LargeCoins small_money{PlanLargeCoins(100000 * COIN, 500 * COIN, 9000 * COIN, /*have=*/{})};
+    BOOST_CHECK(small_money[0] == 0 && small_money[1] == 98 && small_money[2] == 15);
+
+    BOOST_CHECK_EQUAL(GetSmallTarget(2000 * COIN, 0), 500 * COIN);
+    BOOST_CHECK_EQUAL(GetSmallTarget(10000 * COIN, 700 * COIN), 700 * COIN - 1); // all of them are mixed, and no more are made
+    BOOST_CHECK_EQUAL(GetSmallTarget(10000 * COIN, 20000 * COIN), 10000 * COIN);
+    BOOST_CHECK_EQUAL(GetSmallTarget(10000 * COIN, 0, {0, 8, 14}), 600 * COIN); // what the large ones leave
+    BOOST_CHECK_EQUAL(GetSmallTarget(10000 * COIN, 700 * COIN, {0, 8, 15}), 700 * COIN - 1);
+
+    BOOST_CHECK_EQUAL(GetLargePart({1, 2, 3}), 12300 * COIN);
+    const CAmount stake_min{10000 * COIN};
+    // What is left of staking money stakes if it can. All of what is missing of the second one, and the coin for the small amounts, would
+    // leave less than that of either; so would the coin for the small amounts of the last one.
+    const auto first = [&](const std::vector<CAmount>& stakes, int target) {
+        std::vector<CoinSource> sources;
+        for (const CAmount coin : stakes) sources.push_back({true, true, {coin * COIN}});
+        const auto tx{ChooseLargeCoinsTx(sources, /*have=*/{}, target * COIN, /*small_coins=*/0, stake_min, /*max_outputs=*/500)};
+        BOOST_REQUIRE(tx && tx->for_small == 0);
+        BOOST_CHECK(stakes[tx->source] * COIN - tx->stake_lost >= stake_min);
+        return std::make_pair(tx->source, std::vector<int64_t>{tx->made.begin(), tx->made.end()});
+    };
+    BOOST_CHECK(first({31700, 32646}, 22980) == std::make_pair(size_t{1}, Plan({0, 20, 24})));
+    BOOST_CHECK(first({31700}, 22980) == std::make_pair(size_t{0}, Plan({0, 20, 16})));
+    BOOST_CHECK(first({13928}, 3920) == std::make_pair(size_t{0}, Plan({0, 0, 34})));
+    // No more coins are spent than the large ones take.
+    const auto inputs = [&](const CoinSource& source, int target) {
+        const auto tx{ChooseLargeCoinsTx({source}, /*have=*/{}, target * COIN, /*small_coins=*/0, stake_min, /*max_outputs=*/500)};
+        return tx ? tx->inputs : 0;
+    };
+    BOOST_CHECK_EQUAL(inputs({false, false, {201 * COIN, COIN}}, 2000), 1U);
+    BOOST_CHECK_EQUAL(inputs({true, true, {6000000 * COIN, 6000000 * COIN}}, 10000000), 1U);
+    BOOST_CHECK_EQUAL(inputs({false, false, {60 * COIN, 60 * COIN}}, 2000), 2U);
+    BOOST_CHECK_EQUAL(inputs({false, false, {60 * COIN}}, 2000), 0U);
+    // The coin for the small amounts is never one to mix itself. It is left to them, also after a collateral was made of it.
+    for (const CAmount more : {CAmount{0}, GetMaxCollateralAmount() + 225, GetMaxCollateralAmount() + COIN / 100}) {
+        const CAmount money{MoneyForSmallCoins(LARGE_AMOUNTS[2] - MoneyForSmallCoins(0) + more)};
+        BOOST_CHECK(money - GetMaxCollateralAmount() - COIN / 100 > LARGE_AMOUNTS[2] && money < LARGE_AMOUNTS[2] + COIN / 50);
+    }
+    BOOST_CHECK_EQUAL(MoneyForSmallCoins(LARGE_AMOUNTS[2] - MoneyForSmallCoins(0) - 1), LARGE_AMOUNTS[2] - 1);
+    const CAmount left_to_small{MoneyForSmallCoins(550 * COIN)};
+    const auto makes = [&](CAmount coin) {
+        return ChooseLargeCoinsTx({{false, false, {coin}}}, /*have=*/{}, 2550 * COIN, /*small_coins=*/0, stake_min, /*max_outputs=*/500).has_value();
+    };
+    BOOST_CHECK(!makes(left_to_small));
+    BOOST_CHECK(!makes(left_to_small - GetMaxCollateralAmount() - 226));
+    BOOST_CHECK(makes(left_to_small + 1));
+    BOOST_CHECK(makes(left_to_small - COIN / 50));
+    int lost{0}, enough{0};
+    std::array<int, 2> made_for_small{}; // of ordinary money at the address of a coin that stakes, and of such a coin
+    for (int n{0}; n < 400; ++n) {
+        const CAmount target{std::array<int, 8>{2000, 2550, 3000, 5000, 10000, 53300, 100000, 250000}[InsecureRandRange(8)] * COIN};
+        std::vector<CoinSource> sources;
+        for (int address = 1 + InsecureRandRange(8); address > 0; --address) {
+            CoinSource stakes{true, true, {}}, others{false, false, {}};
+            for (int coin = 1 + InsecureRandRange(6); coin > 0; --coin) {
+                const CAmount amount = (1 + InsecureRandRange(9999)) * (InsecureRandBool() ? COIN / 10 : 50 * COIN) + InsecureRandRange(COIN);
+                (amount >= stake_min ? stakes : others).coins.push_back(amount);
+            }
+            others.spared = !stakes.coins.empty();
+            for (CoinSource* source : {&stakes, &others}) {
+                std::sort(source->coins.rbegin(), source->coins.rend());
+                if (!source->coins.empty()) sources.push_back(*source);
+            }
+        }
+        const CAmount small_coins{InsecureRandBool() ? 0 : CAmount(InsecureRandRange(2 * target))};
+        const CAmount small_target{GetSmallTarget(target, small_coins)};
+        CAmount for_small{0};
+        LargeCoins have{};
+        if (InsecureRandBool()) have = {int64_t(InsecureRandRange(4)), int64_t(InsecureRandRange(20)), int64_t(InsecureRandRange(20))};
+        const CAmount before{GetLargePart(have)};
+        const int64_t max_outputs = InsecureRandBool() ? 500 : 1 + InsecureRandRange(20);
+        for (int transactions{0};; ++transactions) {
+            BOOST_REQUIRE_LT(transactions, 1000);
+            // A coin of just what the small amounts will lack is left to them.
+            CAmount largest{0};
+            for (const CoinSource& source : sources) largest = std::max(largest, std::accumulate(source.coins.begin(), source.coins.end(), CAmount{0}));
+            LargeCoins all{PlanLargeCoins(target, small_target, largest, have)};
+            for (size_t i{0}; i < all.size(); ++i) all[i] += have[i];
+            const CAmount lacking{GetSmallTarget(target, small_coins, all) - small_coins};
+            const auto left_alone = [&](const CoinSource& source, CAmount sum) {
+                return lacking > 0 && !source.spared && source.coins.size() == 1 && sum <= MoneyForSmallCoins(lacking) && IsEnoughForSmallCoins(sum, lacking);
+            };
+            const auto tx{ChooseLargeCoinsTx(sources, have, target, small_coins, stake_min, max_outputs)};
+            if (!tx) break;
+            CoinSource& source{sources[tx->source]};
+            CAmount in{0}, out{tx->for_small};
+            for (size_t i{0}; i < tx->inputs; ++i) in += source.coins[i];
+            for (size_t i{0}; i < have.size(); ++i) {
+                BOOST_REQUIRE_GE(tx->made[i], 0);
+                out += tx->made[i] * LARGE_AMOUNTS[i];
+                have[i] += tx->made[i];
+            }
+            BOOST_REQUIRE(GetLargePart(tx->made) > 0 && tx->made[0] + tx->made[1] + tx->made[2] + (tx->for_small > 0) <= max_outputs);
+            BOOST_REQUIRE_GE(in - out, LARGE_COINS_REST + COIN / 100); // what stays at the address, and the fee
+            BOOST_REQUIRE_EQUAL(tx->stake_lost > 0, source.staking);
+            // Once, or again when they will lack more: where the money that is left makes only fewer large coins than were planned.
+            BOOST_REQUIRE(tx->for_small == 0 || (tx->for_small > for_small && source.spared));
+            for_small = std::max(for_small, tx->for_small);
+            made_for_small[source.staking] += tx->for_small > 0;
+            if (source.staking) {
+                ++lost;
+                // No other money makes a coin of what is missing.
+                for (const CoinSource& other : sources) {
+                    CAmount sum{0};
+                    for (const CAmount coin : other.coins) sum += coin;
+                    BOOST_REQUIRE(other.staking || sum < LARGE_AMOUNTS[2] + LARGE_COINS_REST + COIN / 100 || tx->made[2] == 0 || left_alone(other, sum));
+                }
+            }
+            // The change goes back to the address.
+            source.coins.erase(source.coins.begin(), source.coins.begin() + tx->inputs);
+            const CAmount change{in - out - COIN / 100};
+            if (source.staking && change < stake_min) {
+                sources.push_back({false, source.spared, {change}});
+            } else {
+                source.coins.push_back(change);
+                std::sort(source.coins.rbegin(), source.coins.rend());
+            }
+            if (tx->for_small > 0) sources.push_back({false, false, {tx->for_small}}); // at an address of its own
+        }
+        BOOST_REQUIRE_LE(GetLargePart(have), std::max(before, target - small_target));
+        // With all of the large coins made, the coin for the small amounts is enough for what they lack, whatever the target is.
+        if (for_small > 0 && target - small_target - GetLargePart(have) < 100 * COIN) {
+            BOOST_REQUIRE_EQUAL(for_small, MoneyForSmallCoins(GetSmallTarget(target, small_coins, have) - small_coins));
+            ++enough;
+        }
+    }
+    BOOST_CHECK(lost > 0 && enough > 0 && made_for_small[0] > 0 && made_for_small[1] > 0);
+}
+
+// A wallet whose attempts make coins of the large amounts, where the smallest stake is the main network's.
+class LargeCoinsTestSetup : public CTransactionBuilderTestSetup
+{
+public:
+    static constexpr CAmount THOUSAND{CoinJoin::LARGE_AMOUNTS[1]}, HUNDRED{CoinJoin::LARGE_AMOUNTS[2]};
+
+    LargeCoinsTestSetup()
+    {
+        CCoinJoinClientOptions::SetEnabled(true);
+        CCoinJoinClientOptions::SetMultiSessionEnabled(false);
+        minRelayTxFee = CFeeRate(DEFAULT_MIN_RELAY_TX_FEE); // another test may have changed it
+        m_stake_min = 10000 * COIN;
+        BOOST_REQUIRE(m_node.mn_metaman->LoadCache(/*load_cache=*/false)); // a new queue's start asserts a loaded cache
+    }
+    ~LargeCoinsTestSetup()
+    {
+        CCoinJoinClientOptions::SetEnabled(m_enabled);
+        CCoinJoinClientOptions::SetAmount(m_amount);
+        CCoinJoinClientOptions::SetMultiSessionEnabled(m_multi_session);
+        minRelayTxFee = m_min_relay_fee;
+        m_stake_min = m_stake_min_before;
+    }
+
+    CScript NewScript() { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); }
+
+    // The transactions that an attempt of a wallet makes, from U on or before; with what the coin toss says, if there is one
+    std::vector<CTransactionRef> AttemptOf(CWallet& w, CCoinJoinClientSession& session, bool open, bool toss)
+    {
+        std::set<uint256> before;
+        {
+            LOCK(w.cs_wallet);
+            for (const auto& [hash, _] : w.mapWallet) before.insert(hash);
+        }
+        DoAttemptForTest(session, *m_node.chainman, *m_node.connman, *m_node.mempool, open, [toss] { return toss; });
+        std::vector<CTransactionRef> made;
+        LOCK(w.cs_wallet);
+        for (const auto& [hash, wtx] : w.mapWallet) {
+            if (!before.count(hash)) made.push_back(wtx.tx);
+        }
+        return made;
+    }
+    std::vector<CTransactionRef> Attempt(bool open, bool mine = true, bool toss = false)
+    {
+        const std::vector<CTransactionRef> made{AttemptOf(*wallet, m_session, open, toss)};
+        if (mine) {
+            for (const CTransactionRef& tx : made) Confirm(tx);
+        }
+        return made;
+    }
+
+    // One coin that stakes, and no collateral: the large coins are made of it, with a collateral and a coin for the small ones, whatever the coin
+    // toss says after that. The small ones are made of that coin, though there is more money at the address of a script, of which their maker
+    // cannot make any. What is left of the staking coin stays.
+    void MakeAllOfAStake(bool toss)
+    {
+        CCoinJoinClientOptions::SetAmount(2000);
+        const CScript staking{NewScript()};
+        const CScript redeem{GetScriptForRawPubKey(NewWalletKey().GetPubKey())}, of_a_script{GetScriptForDestination(ScriptHash(redeem))};
+        BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->GetLegacyScriptPubKeyMan()->AddCScript(redeem)));
+        const CTransactionRef pay{PayOutputs({{staking, 12200 * COIN}, {of_a_script, 2000 * COIN}}, true)};
+        const COutPoint stake{OutputOf(pay, staking, 12200 * COIN)}, script_coin{OutputOf(pay, of_a_script, 2000 * COIN)};
+        LockAllBut({stake, script_coin});
+        std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+        BOOST_REQUIRE_EQUAL(made.size(), 1U);
+        const CAmount for_small{CoinJoin::MoneyForSmallCoins(500 * COIN)};
+        BOOST_REQUIRE(Spends(made[0], {stake}) && Count(made[0], HUNDRED) == 15 && Count(made[0], for_small) == 1 &&
+                      Count(made[0], CoinJoin::GetMaxCollateralAmount()) == 1 && made[0]->vout.size() == 18);
+        COutPoint rest, small_coin;
+        for (uint32_t i{0}; i < made[0]->vout.size(); ++i) {
+            if (made[0]->vout[i].scriptPubKey == staking) rest = COutPoint{made[0]->GetHash(), i};
+            if (made[0]->vout[i].nValue == for_small) small_coin = COutPoint{made[0]->GetHash(), i};
+        }
+        BOOST_REQUIRE(!rest.IsNull() && made[0]->vout[rest.n].nValue >= 10000 * COIN);
+
+        if (toss) BOOST_CHECK(Attempt(/*open=*/true, /*mine=*/true, /*toss=*/true).empty()); // there is no masternode to mix them at
+        made = Attempt(/*open=*/true);
+        BOOST_REQUIRE_EQUAL(made.size(), 1U);
+        BOOST_CHECK(Spends(made[0], {small_coin}) && Count(made[0], CoinJoin::GetMaxCollateralAmount()) == 0 && SmallCoins(made[0]) >= 500 * COIN);
+        BOOST_CHECK(Attempt(/*open=*/true).empty());
+        BOOST_CHECK(!Spent(rest) && !Spent(script_coin));
+    }
+
+    // What the small coins have of the target, as the progress of mixing shows it
+    CAmount SmallPart(bool open) const
+    {
+        auto& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
+        const int height{consensus.nV231ActivationHeight};
+        const std::optional<int> mixing_height{consensus.nDfcnScaleMixingHeightOverride};
+        consensus.nV231ActivationHeight = 1;
+        consensus.nDfcnScaleMixingHeightOverride = open ? 1 : std::numeric_limits<int>::max();
+        const CAmount part{wallet->GetMixingProgress().m_small_target};
+        consensus.nV231ActivationHeight = height;
+        consensus.nDfcnScaleMixingHeightOverride = mixing_height;
+        return part;
+    }
+
+    static int Count(const CTransactionRef& tx, CAmount amount)
+    {
+        return std::count_if(tx->vout.begin(), tx->vout.end(), [&](const CTxOut& out) { return out.nValue == amount; });
+    }
+    static CAmount SmallCoins(const CTransactionRef& tx)
+    {
+        CAmount sum{0};
+        for (const CTxOut& out : tx->vout) sum += CoinJoin::IsDenominatedAmount(out.nValue) ? out.nValue : 0;
+        return sum;
+    }
+    static bool Spends(const CTransactionRef& tx, const std::set<COutPoint>& coins)
+    {
+        std::set<COutPoint> spent;
+        for (const CTxIn& in : tx->vin) spent.insert(in.prevout);
+        return spent == coins;
+    }
+
+protected:
+    const std::unique_ptr<CCoinJoinClientQueueManager> m_queueman{std::make_unique<CCoinJoinClientQueueManager>(
+        *m_node.cj_ctx->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync, /*is_masternode=*/false)};
+
+private:
+    const bool m_enabled{CCoinJoinClientOptions::IsEnabled()};
+    const int m_amount{CCoinJoinClientOptions::GetAmount()};
+    const bool m_multi_session{CCoinJoinClientOptions::IsMultiSessionEnabled()};
+    const CFeeRate m_min_relay_fee{minRelayTxFee};
+    CAmount& m_stake_min{const_cast<Consensus::Params&>(Params().GetConsensus()).stakeValueRange[0]};
+    const CAmount m_stake_min_before{m_stake_min};
+    CCoinJoinClientManager m_clientman{wallet, *m_node.cj_ctx->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                       *m_node.llmq_ctx->isman, m_queueman, /*is_masternode=*/false};
+    CCoinJoinClientSession m_session{wallet, *m_node.cj_ctx->walletman, m_clientman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                     *m_node.llmq_ctx->isman, m_queueman, /*is_masternode=*/false};
+};
+
+// From U the wallet makes the coins of the large amounts itself: of money that does not stake first, then of as few staking coins as
+// are enough, with an ordinary coin for the small amounts, whose maker then takes that one. Money of which no large coin can be made
+// becomes small ones. Before U the maker of the small amounts has the whole goal, and it spends all coins of the address that has
+// the most.
+BOOST_FIXTURE_TEST_CASE(coinjoin_makes_large_coins, LargeCoinsTestSetup)
+{
+    BOOST_CHECK_LT(DEFAULT_COINJOIN_AMOUNT * COIN, CoinJoin::LARGE_COINS_TARGET); // nothing changes with the default goal
+    CCoinJoinClientOptions::SetAmount(10000);
+    const CScript staking{NewScript()}, other{NewScript()}, little{NewScript()}, masternode{NewScript()}, collateral{NewScript()};
+    const CScript redeem{GetScriptForRawPubKey(NewWalletKey().GetPubKey())}, of_a_script{GetScriptForDestination(ScriptHash(redeem))};
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->GetLegacyScriptPubKeyMan()->AddCScript(redeem)));
+    const CAmount masternode_amount{GetMnType(MnType::Regular).collat_amount};
+    const CTransactionRef pay{PayOutputs({{staking, 20000 * COIN}, {staking, 21000 * COIN}, {staking, 22000 * COIN}, {other, 2000 * COIN}, {little, 60 * COIN},
+                                          {of_a_script, 30000 * COIN}, {masternode, masternode_amount}, {collateral, CoinJoin::GetMaxCollateralAmount()}}, true)};
+    const COutPoint stake_20{OutputOf(pay, staking, 20000 * COIN)}, stake_21{OutputOf(pay, staking, 21000 * COIN)}, stake_22{OutputOf(pay, staking, 22000 * COIN)},
+        ordinary{OutputOf(pay, other, 2000 * COIN)}, little_coin{OutputOf(pay, little, 60 * COIN)}, masternode_coin{OutputOf(pay, masternode, masternode_amount)},
+        script_coin{OutputOf(pay, of_a_script, 30000 * COIN)}, collateral_coin{OutputOf(pay, collateral, CoinJoin::GetMaxCollateralAmount())};
+    LockAllBut({stake_20, stake_21, stake_22, ordinary, little_coin, masternode_coin, collateral_coin});
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), 10000 * COIN);
+
+    // Eight of 1000.01 and fifteen of 100.001 are planned. The 2000 that do not stake make some of them.
+    std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {ordinary}));
+    BOOST_CHECK(Count(made[0], THOUSAND) == 1 && Count(made[0], HUNDRED) == 9 && made[0]->vout.size() == 11);
+
+    // One of the staking coins makes the others, and the coin for the small amounts. What it holds more stays at its address and stakes.
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {stake_22}));
+    const CAmount for_small{CoinJoin::MoneyForSmallCoins(500 * COIN)};
+    BOOST_CHECK(Count(made[0], THOUSAND) == 7 && Count(made[0], HUNDRED) == 6 && Count(made[0], for_small) == 1 && made[0]->vout.size() == 15);
+    COutPoint small_coin, stake_rest;
+    for (uint32_t i{0}; i < made[0]->vout.size(); ++i) {
+        if (made[0]->vout[i].nValue == for_small) small_coin = COutPoint{made[0]->GetHash(), i};
+        if (made[0]->vout[i].scriptPubKey == staking && made[0]->vout[i].nValue >= 10000 * COIN) stake_rest = COutPoint{made[0]->GetHash(), i};
+    }
+    BOOST_REQUIRE(!small_coin.IsNull() && !stake_rest.IsNull());
+
+    // The maker of the small amounts takes that coin, and no staking one.
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {small_coin}));
+    BOOST_CHECK(SmallCoins(made[0]) >= 500 * COIN && SmallCoins(made[0]) <= 500 * COIN + CoinJoin::GetStandardDenominations().front());
+
+    // Nothing is missing, and the progress has the large coins for 9500 of the target. Before U they do not count.
+    const CAmount small_part{std::max(500 * COIN, SmallCoins(made[0]) - 1)};
+    BOOST_CHECK(Attempt(/*open=*/true).empty());
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), small_part);
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/false), 10000 * COIN);
+    BOOST_CHECK(!Spent(stake_20) && !Spent(stake_21) && !Spent(little_coin) && !Spent(masternode_coin) && !Spent(script_coin));
+
+    // Those count that mixing takes or has mixed: no coin that the wallet only watches, and none that pays to a key itself.
+    const auto count = [&](int64_t of_thousand) { return wallet->CountDfcnScaleCoins() == std::array<int64_t, 3>{0, of_thousand, 15}; };
+    const CWalletTx::Confirmation in_a_block{WITH_LOCK(::cs_main, const CBlockIndex* tip{m_node.chainman->ActiveChain().Tip()};
+                                                       return CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, tip->nHeight, tip->GetBlockHash(), 1))};
+    const auto pays = [&](const COutPoint& from, const CScript& to) {
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(from);
+        mtx.vout.emplace_back(THOUSAND, to);
+        return MakeTransactionRef(mtx);
+    };
+    BOOST_CHECK(count(8));
+    const CScript watched{GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, 7))))};
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->ImportScriptPubKeys("", {watched}, /*have_solving_data=*/false, /*apply_label=*/false, /*timestamp=*/1)));
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(wallet->cs_wallet, return wallet->IsMine(CTxOut(THOUSAND, watched))), ISMINE_WATCH_ONLY);
+    BOOST_REQUIRE(wallet->AddToWallet(pays(COutPoint{InsecureRand256(), 0}, watched), in_a_block));
+    const CScript to_a_key{GetScriptForRawPubKey(NewWalletKey().GetPubKey())};
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(wallet->cs_wallet, return wallet->IsMine(CTxOut(THOUSAND, to_a_key))), ISMINE_SPENDABLE);
+    BOOST_REQUIRE(wallet->AddToWallet(pays(COutPoint{InsecureRand256(), 0}, to_a_key), in_a_block));
+    BOOST_CHECK(count(8));
+    // Nor one that is spent, also by a transaction that was abandoned and got into a block after all
+    const CTransactionRef received{pays(COutPoint{InsecureRand256(), 0}, NewScript())}, spend{pays(COutPoint{received->GetHash(), 0}, watched)};
+    BOOST_REQUIRE(wallet->AddToWallet(received, in_a_block));
+    BOOST_CHECK(count(9));
+    BOOST_REQUIRE(wallet->AddToWallet(spend, {}));
+    BOOST_CHECK(count(8));
+    BOOST_REQUIRE(wallet->AbandonTransaction(spend->GetHash()));
+    BOOST_CHECK(count(9));
+    BOOST_REQUIRE(wallet->AddToWallet(spend, in_a_block));
+    BOOST_CHECK(count(8));
+
+    // A larger goal, and no address with enough for a large coin: small ones are made of what there is, as without large ones.
+    CCoinJoinClientOptions::SetAmount(12000);
+    LockAllBut({little_coin, collateral_coin});
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {little_coin}));
+    BOOST_CHECK_GT(SmallCoins(made[0]), 59 * COIN);
+
+    // None is made of money at the address of a script: the builder counts the fee for the change of a key's.
+    CCoinJoinClientOptions::SetAmount(20000);
+    LockAllBut({stake_21, script_coin, collateral_coin});
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {stake_21}));
+
+    // Before U
+    CCoinJoinClientOptions::SetAmount(10000);
+    LockAllBut({stake_20, stake_rest, collateral_coin});
+    made = Attempt(/*open=*/false);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {stake_20, stake_rest}));
+    BOOST_CHECK(Count(made[0], THOUSAND) == 0 && Count(made[0], HUNDRED) == 0);
+}
+
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_then_small_ones, LargeCoinsTestSetup) { MakeAllOfAStake(/*toss=*/false); }
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_then_an_attempt_to_mix_then_small_ones, LargeCoinsTestSetup) { MakeAllOfAStake(/*toss=*/true); }
+
+// A coin that a transaction spends counts again when a block has another transaction that spends the other input of that one.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_count_after_a_conflict, LargeCoinsTestSetup)
+{
+    const auto count = [&] { return wallet->CountDfcnScaleCoins()[1]; };
+    const int height{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Height())};
+    const uint256 tip{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockHash())};
+    const auto tx = [](const std::vector<COutPoint>& from, const std::vector<std::pair<CAmount, CScript>>& to) {
+        CMutableTransaction mtx;
+        for (const COutPoint& coin : from) mtx.vin.emplace_back(coin);
+        for (const auto& [amount, script] : to) mtx.vout.emplace_back(amount, script);
+        return MakeTransactionRef(mtx);
+    };
+    const CScript foreign{GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, 7))))};
+    // Its only output of the wallet: none is left in the wallet's set of unspent coins once that is spent.
+    const CTransactionRef parent{tx({COutPoint{InsecureRand256(), 0}}, {{THOUSAND, NewScript()}})};
+    const CTransactionRef other{tx({COutPoint{InsecureRand256(), 0}}, {{COIN, NewScript()}})};
+    for (const CTransactionRef& received : {parent, other}) {
+        BOOST_REQUIRE(wallet->AddToWallet(received, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, height, tip, 1)));
+    }
+    BOOST_CHECK_EQUAL(count(), 1);
+    BOOST_REQUIRE(wallet->AddToWallet(tx({COutPoint{parent->GetHash(), 0}, COutPoint{other->GetHash(), 0}}, {{THOUSAND, foreign}}), {}));
+    BOOST_CHECK_EQUAL(count(), 0);
+    CBlock block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockHeader())}; // one that the node knows
+    block.vtx.push_back(tx({COutPoint{other->GetHash(), 0}}, {{COIN / 2, foreign}}));
+    wallet->blockConnected(block, height);
+    BOOST_CHECK_EQUAL(count(), 1);
+}
+
+// A payment that is in no block counts while it is in the mempool. The wallet's own transaction counts without that, too: what it spends is in it.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_count_while_they_can_come, LargeCoinsTestSetup)
+{
+    const auto count = [&] { return wallet->CountDfcnScaleCoins()[1]; };
+    const auto drop = [&](const CTransactionRef& tx) {
+        WITH_LOCK(m_node.mempool->cs, m_node.mempool->removeRecursive(*tx, MemPoolRemovalReason::EXPIRY));
+        wallet->transactionRemovedFromMempool(tx, MemPoolRemovalReason::EXPIRY, /*mempool_sequence=*/0);
+    };
+    // From somebody else, whose address this wallet does not know, or only watches
+    for (const bool watched : {false, true}) {
+        CKey key;
+        key.MakeNewKey(true);
+        const CScript from{GetScriptForDestination(PKHash(key.GetPubKey()))};
+        if (watched) {
+            LOCK(wallet->cs_wallet);
+            BOOST_REQUIRE(wallet->ImportScriptPubKeys("", {from}, /*have_solving_data=*/false, /*apply_label=*/false, /*timestamp=*/1));
+        }
+        const CTransactionRef funds{PayOutputs({{from, THOUSAND + COIN}}, true)};
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(OutputOf(funds, from, THOUSAND + COIN));
+        mtx.vout.emplace_back(THOUSAND, NewScript());
+        FillableSigningProvider keys;
+        keys.AddKey(key);
+        BOOST_REQUIRE(SignSignature(keys, *funds, mtx, 0, SIGHASH_ALL));
+        const CTransactionRef coming{MakeTransactionRef(mtx)};
+        BOOST_REQUIRE(WITH_LOCK(cs_main, return m_node.chainman->ProcessTransaction(coming).m_result_type) == MempoolAcceptResult::ResultType::VALID);
+        wallet->transactionAddedToMempool(coming, /*nAcceptTime=*/GetTime(), /*mempool_sequence=*/0);
+        BOOST_CHECK_EQUAL(count(), 1);
+        drop(coming);
+        BOOST_CHECK_EQUAL(count(), 0);
+    }
+    const CTransactionRef own{PayOutputs({{NewScript(), THOUSAND}}, /*confirm=*/false)};
+    BOOST_CHECK_EQUAL(count(), 1);
+    drop(own);
+    BOOST_CHECK_EQUAL(count(), 1);
+}
+
+// The change of a transaction that makes large coins has no amount of a masternode's collateral, which does not stake: one coin less is made then.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_leave_no_masternode_amount, LargeCoinsTestSetup)
+{
+    const CAmount masternode_amount{GetMnType(MnType::Regular).collat_amount};
+    const CScript collateral{NewScript()};
+    const COutPoint collateral_coin{OutputOf(PayOutputs({{collateral, CoinJoin::GetMaxCollateralAmount()}}, true), collateral, CoinJoin::GetMaxCollateralAmount())};
+    // Fifteen coins each time. The first time shows what the transaction takes, the second one has just so much more than the masternode's amount.
+    CAmount taken{3100 * COIN}; // on this network 3000 more would be the other amount of a masternode
+    size_t outputs{0};
+    for (const int target : {2000, 3500}) {
+        CCoinJoinClientOptions::SetAmount(target);
+        WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
+        const CScript staking{NewScript()};
+        const CAmount money{masternode_amount + taken};
+        const COutPoint coin{OutputOf(PayOutputs({{staking, money}}, true), staking, money)};
+        LockAllBut({coin, collateral_coin});
+        const std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+        BOOST_REQUIRE_EQUAL(made.size(), 1U);
+        BOOST_CHECK(Spends(made[0], {coin}));
+        const auto change{std::find_if(made[0]->vout.begin(), made[0]->vout.end(), [&](const CTxOut& out) { return out.scriptPubKey == staking; })};
+        BOOST_REQUIRE(change != made[0]->vout.end());
+        if (target == 2000) {
+            BOOST_CHECK_EQUAL(Count(made[0], HUNDRED), 15);
+            taken = money - change->nValue;
+            outputs = made[0]->vout.size();
+        } else {
+            BOOST_CHECK_GT(change->nValue, masternode_amount);
+            BOOST_CHECK_EQUAL(made[0]->vout.size(), outputs - 1);
+        }
+    }
+}
+
+// A wallet of descriptors can know a key in one form only. What pays to the hash of a key are the coins to mix, and the change of a coin that pays
+// to the key itself. No large coins are made where the wallet would not know the ones or the other, or where its new addresses are a script's.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_stay_known_to_the_wallet, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(2000);
+    const CBlockIndex* const block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
+    const auto large_coins = [&](const std::string& new_keys, const std::string& of_the_coin) {
+        const auto w{std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "descriptors", CreateMockWalletDatabase())};
+        w->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+        const auto import = [&](const std::string& text) {
+            FlatSigningProvider provider;
+            std::string error;
+            std::unique_ptr<Descriptor> desc{Parse(text, provider, error)};
+            BOOST_REQUIRE_MESSAGE(desc, error);
+            const bool range{desc->IsRange()};
+            WalletDescriptor w_desc(std::move(desc), /*creation_time=*/0, /*range_start=*/0, /*range_end=*/range ? 100 : 0, /*next_index=*/0);
+            LOCK(w->cs_wallet);
+            ScriptPubKeyMan* const manager{w->AddWalletDescriptor(w_desc, provider, "", /*internal=*/false)};
+            BOOST_REQUIRE(manager);
+            if (range) w->AddActiveScriptPubKeyMan(manager->GetID(), /*internal=*/false); // new keys come from there
+        };
+        CExtKey master;
+        const std::vector<unsigned char> seed(32, 1);
+        master.SetSeed(MakeByteSpan(seed));
+        import(new_keys + "(" + EncodeExtKey(master) + "/*)" + (new_keys == "sh(pkh" ? ")" : ""));
+        CKey key;
+        key.MakeNewKey(/*fCompressed=*/true);
+        import(of_the_coin + "(" + EncodeSecret(key) + ")");
+        const CScript script{of_the_coin == "pk" ? GetScriptForRawPubKey(key.GetPubKey()) : GetScriptForDestination(PKHash(key.GetPubKey()))};
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+        mtx.vout.emplace_back(3000 * COIN, script);
+        mtx.vout.emplace_back(CoinJoin::GetMaxCollateralAmount(), script);
+        {
+            LOCK2(w->cs_wallet, ::cs_main);
+            w->SetLastBlockProcessed(m_node.chainman->ActiveChain().Height(), m_node.chainman->ActiveChain().Tip()->GetBlockHash());
+        }
+        BOOST_REQUIRE(w->AddToWallet(MakeTransactionRef(mtx), CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(w->cs_wallet, return w->IsMine(mtx.vout[0])), ISMINE_SPENDABLE);
+
+        CCoinJoinClientManager manager{w, *m_node.cj_ctx->walletman, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                       *m_node.llmq_ctx->isman, m_queueman, /*is_masternode=*/false};
+        CCoinJoinClientSession session{w, *m_node.cj_ctx->walletman, manager, *m_node.dmnman, *m_node.mn_metaman, *m_node.mn_sync,
+                                       *m_node.llmq_ctx->isman, m_queueman, /*is_masternode=*/false};
+        int coins{0};
+        for (const CTransactionRef& tx : AttemptOf(*w, session, /*open=*/true, /*toss=*/false)) coins += Count(tx, HUNDRED);
+        return coins;
+    };
+    BOOST_CHECK_EQUAL(large_coins("pkh", "pkh"), 15);
+    BOOST_CHECK_EQUAL(large_coins("pkh", "pk"), 0); // the change
+    BOOST_CHECK_EQUAL(large_coins("pk", "pkh"), 0); // the coins
+    BOOST_CHECK_EQUAL(large_coins("sh(pkh", "pkh"), 0); // it would know them, but mixing does not take them
+}
+
+// Ordinary money at the address of a coin that stakes: the maker of the small amounts would spend both. So the staking coin that makes
+// the large coins makes one for the small amounts, too, and the ordinary money stays. The wallet's own money is taken before it is
+// confirmed, as by that maker.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_spare_the_other_coins_of_an_address, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(10000);
+    const CScript both{NewScript()}, collateral{NewScript()};
+    const COutPoint collateral_coin{OutputOf(PayOutputs({{collateral, CoinJoin::GetMaxCollateralAmount()}}, true), collateral, CoinJoin::GetMaxCollateralAmount())};
+    std::vector<std::pair<CScript, CAmount>> outputs{{both, 600 * COIN}, {both, 22000 * COIN}};
+    for (int i{0}; i < 15; ++i) outputs.emplace_back(NewScript(), HUNDRED); // only coins of 1000.01 are missing, which the 600 cannot make
+    const CTransactionRef pay{PayOutputs(outputs, /*confirm=*/false)};
+    const COutPoint ordinary{OutputOf(pay, both, 600 * COIN)}, stake{OutputOf(pay, both, 22000 * COIN)};
+    LockAllBut({ordinary, stake, collateral_coin});
+
+    std::vector<CTransactionRef> made{Attempt(/*open=*/true, /*mine=*/false)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {stake}));
+    const CAmount for_small{CoinJoin::MoneyForSmallCoins(500 * COIN)};
+    BOOST_CHECK(Count(made[0], THOUSAND) == 8 && Count(made[0], for_small) == 1 && made[0]->vout.size() == 10);
+    Confirm(pay);
+    Confirm(made[0]);
+
+    const CTransactionRef large{made[0]};
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(made[0]->vin.size() == 1 && made[0]->vin[0].prevout.hash == large->GetHash() && large->vout[made[0]->vin[0].prevout.n].nValue == for_small);
+    BOOST_CHECK(!Spent(ordinary));
+}
+
+// The same where the ordinary money of that address makes all the large coins: it makes the coin for the small amounts, too, and the
+// coin that stakes is spent by neither maker.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_of_ordinary_money_beside_a_stake, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(10000);
+    const CScript both{NewScript()}, collateral{NewScript()};
+    const CTransactionRef pay{PayOutputs({{both, 9000 * COIN}, {both, 2000 * COIN}, {both, 22000 * COIN}, {collateral, CoinJoin::GetMaxCollateralAmount()}}, true)};
+    const COutPoint first{OutputOf(pay, both, 9000 * COIN)}, second{OutputOf(pay, both, 2000 * COIN)}, stake{OutputOf(pay, both, 22000 * COIN)};
+    LockAllBut({first, second, stake, OutputOf(pay, collateral, CoinJoin::GetMaxCollateralAmount())});
+
+    std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {first, second}));
+    const CAmount for_small{CoinJoin::MoneyForSmallCoins(500 * COIN)};
+    BOOST_CHECK(Count(made[0], THOUSAND) == 8 && Count(made[0], HUNDRED) == 15 && Count(made[0], for_small) == 1 && made[0]->vout.size() == 25);
+
+    const CTransactionRef large{made[0]};
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(made[0]->vin.size() == 1 && made[0]->vin[0].prevout.hash == large->GetHash() && large->vout[made[0]->vin[0].prevout.n].nValue == for_small);
+    BOOST_CHECK(!Spent(stake));
+}
+
+// A target that the coins of 100.001 do not divide leaves the small amounts more than 500. The coin for them is large enough for that,
+// too, so the coin that stakes is split once.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_of_a_target_with_a_rest, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(2550);
+    const CScript staking{NewScript()}, collateral{NewScript()};
+    const CTransactionRef pay{PayOutputs({{staking, 22000 * COIN}, {collateral, CoinJoin::GetMaxCollateralAmount()}}, true)};
+    const COutPoint stake{OutputOf(pay, staking, 22000 * COIN)};
+    LockAllBut({stake, OutputOf(pay, collateral, CoinJoin::GetMaxCollateralAmount())});
+
+    std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {stake}));
+    const CAmount for_small{CoinJoin::MoneyForSmallCoins(550 * COIN)};
+    BOOST_CHECK(Count(made[0], HUNDRED) == 20 && Count(made[0], for_small) == 1 && made[0]->vout.size() == 22);
+
+    const CTransactionRef large{made[0]};
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(made[0]->vin.size() == 1 && made[0]->vin[0].prevout.hash == large->GetHash() && large->vout[made[0]->vin[0].prevout.n].nValue == for_small);
+    BOOST_CHECK(SmallCoins(made[0]) >= 550 * COIN);
+    BOOST_CHECK(Attempt(/*open=*/true).empty());
 }
 
 // The CoinJoin salt is written and read under cs_wallet (QT-CJ4, review r6, R13). The wallet's balances, which the GUI

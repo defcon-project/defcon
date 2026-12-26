@@ -169,6 +169,7 @@ EXPECTED_CIRCULAR_DEPENDENCIES = (
     "governance/governance -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> masternode/payments -> governance/governance",
     "banman -> common/bloom -> evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> node/context -> banman",
     "coinjoin/common -> core_io -> evo/cbtx -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> wallet/wallet -> wallet/coinselection -> coinjoin/common",
+    "coinjoin/common -> core_io -> evo/cbtx -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> wallet/wallet -> coinjoin/largecoins -> coinjoin/common",
     "consensus/tx_verify -> evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> consensus/tx_verify",
     "core_io -> evo/cbtx -> node/blockstorage -> pos/kernel -> rpc/blockchain -> masternode/payments -> governance/classes -> core_io",
     "evo/assetlocktx -> llmq/signing -> net_processing -> node/blockstorage -> pos/kernel -> rpc/blockchain -> pos/stake -> node/miner -> evo/specialtxman -> evo/assetlocktx",
