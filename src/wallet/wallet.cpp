@@ -4218,6 +4218,14 @@ bool CWallet::GetBudgetSystemCollateralTX(CTransactionRef& tx, uint256 hash, CAm
     return true;
 }
 
+//! Why coins that are enough do not pay an amount when only mixed ones may be spent. What they hold more is the fee, as there is no change,
+//! unless the network alone asks for more than the limit.
+static bilingual_str MixedCoinsDoNotFit(CAmount network_fee, CAmount max_fee)
+{
+    if (network_fee > max_fee) return TransactionErrorString(TransactionError::MAX_FEE_EXCEEDED);
+    return strprintf(_("Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount."), FormatMoney(max_fee), CURRENCY_UNIT);
+}
+
 bool CWallet::CreateTransactionInternal(
         const std::vector<CRecipient>& vecSend,
         CTransactionRef& tx,
@@ -4275,6 +4283,7 @@ bool CWallet::CreateTransactionInternal(
     }
 
     int nBytes{0};
+    CAmount network_fee{0}; // the most that the network asked for in any pass
     {
         std::vector<CInputCoin> vecCoins;
         LOCK(cs_wallet);
@@ -4410,6 +4419,8 @@ bool CWallet::CreateTransactionInternal(
                     if (!SelectCoins(vAvailableCoins, nValueToSelect, setCoinsTmp, nValueIn, coin_control, coin_selection_params, bnb_used)) {
                         if (coin_control.nCoinType == CoinType::ONLY_NONDENOMINATED) {
                             error = _("Unable to locate enough non-denominated funds for this transaction.");
+                        } else if (coin_control.nCoinType == CoinType::ONLY_FULLY_MIXED && nAmountAvailable >= nValueToSelect) {
+                            error = MixedCoinsDoNotFit(network_fee, m_default_max_tx_fee);
                         } else if (coin_control.nCoinType == CoinType::ONLY_FULLY_MIXED) {
                             error = _("Unable to locate enough mixed funds for this transaction.");
                             error = error + Untranslated(" ") + strprintf(_("%s uses exact denominated amounts to send funds, you might simply need to mix some more coins."), gCoinJoinName);
@@ -4463,6 +4474,7 @@ bool CWallet::CreateTransactionInternal(
                 if (!calculateFee(nFeeRet)) {
                     return false;
                 }
+                network_fee = std::max(network_fee, nFeeRet);
                 nFeeFromInputs = 0;
 
                 CTxOut newTxOut;
@@ -4646,7 +4658,8 @@ bool CWallet::CreateTransactionInternal(
     }
 
     if (nFeeRet > m_default_max_tx_fee) {
-        error = TransactionErrorString(TransactionError::MAX_FEE_EXCEEDED);
+        // Coins that the user picked are all spent: nothing was looked for among them.
+        error = coin_control.nCoinType == CoinType::ONLY_FULLY_MIXED && !coin_control.HasSelected() ? MixedCoinsDoNotFit(network_fee, m_default_max_tx_fee) : TransactionErrorString(TransactionError::MAX_FEE_EXCEEDED);
         return false;
     }
 
