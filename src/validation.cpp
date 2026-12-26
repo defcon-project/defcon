@@ -1664,6 +1664,7 @@ void CChainState::InvalidBlockFound(CBlockIndex *pindex, const BlockValidationSt
     if (state.GetResult() != BlockValidationResult::BLOCK_MUTATED) {
         pindex->nStatus |= BLOCK_FAILED_VALID;
         m_chainman.m_failed_blocks.insert(pindex);
+        if (state.GetRejectReason() == "bad-chainlock") m_chainman.m_chainlock_losers.insert(pindex);
         m_blockman.m_dirty_blockindex.insert(pindex);
         setBlockIndexCandidates.erase(pindex);
         InvalidChainFound(pindex);
@@ -3901,6 +3902,7 @@ void CChainState::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainl
                 m_chainman.m_best_invalid = nullptr;
             }
             m_chainman.m_failed_blocks.erase(&block_index);
+            m_chainman.m_chainlock_losers.erase(&block_index);
         }
     }
 
@@ -3922,6 +3924,7 @@ void CChainState::ResetBlockFailureFlags(CBlockIndex *pindex, bool ignore_chainl
                 m_chainman.m_best_invalid = nullptr;
             }
             m_chainman.m_failed_blocks.erase(pindex);
+            m_chainman.m_chainlock_losers.erase(pindex);
             // Mark all nearest BLOCK_FAILED_CHILD descendants (if any) as BLOCK_FAILED_VALID
             auto itp = m_blockman.m_prev_block_index.equal_range(pindex->GetBlockHash());
             for (auto jt = itp.first; jt != itp.second; ++jt) {
@@ -4356,6 +4359,13 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
 bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValidationState& state, const CChainParams& chainparams, CBlockIndex** ppindex, bool header_only)
 {
     AssertLockHeld(cs_main);
+    // Whether a known block that failed did so only because a ChainLock is on another one. The failure that is nearest decides, its own or one
+    // below it: a block with a fault of its own is invalid, also on top of one that lost.
+    const auto lost_to_chainlock = [&](const CBlockIndex* failed) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+        if (m_chainlock_losers.empty()) return false;
+        while (failed != nullptr && !(failed->nStatus & BLOCK_FAILED_VALID)) failed = failed->pprev;
+        return m_chainlock_losers.count(failed) != 0;
+    };
     // Check for duplicate
     uint256 hash = block.GetHash();
 
@@ -4369,7 +4379,7 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
                 *ppindex = pindex;
             if (pindex->nStatus & BLOCK_FAILED_MASK) {
                 LogPrint(BCLog::VALIDATION, "%s: block %s is marked invalid\n", __func__, hash.ToString());
-                return state.Invalid(BlockValidationResult::BLOCK_CACHED_INVALID, "duplicate");
+                return state.Invalid(lost_to_chainlock(pindex) ? BlockValidationResult::BLOCK_CACHED_CHAINLOCK : BlockValidationResult::BLOCK_CACHED_INVALID, "duplicate");
             }
             if (pindex->nStatus & BLOCK_CONFLICT_CHAINLOCK) {
                 LogPrintf("ERROR: %s: block %s is marked conflicting\n", __func__, hash.ToString());
@@ -4401,7 +4411,7 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
 
         if (pindexPrev->nStatus & BLOCK_FAILED_MASK) {
             LogPrint(BCLog::VALIDATION, "%s: %s prev block invalid\n", __func__, hash.ToString());
-            return state.Invalid(BlockValidationResult::BLOCK_INVALID_PREV, "bad-prevblk");
+            return state.Invalid(lost_to_chainlock(pindexPrev) ? BlockValidationResult::BLOCK_CHAINLOCK : BlockValidationResult::BLOCK_INVALID_PREV, "bad-prevblk");
         }
 
         if (pindexPrev->nStatus & BLOCK_CONFLICT_CHAINLOCK) {
@@ -4449,7 +4459,7 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
                         invalid_walk = invalid_walk->pprev;
                     }
                     LogPrint(BCLog::VALIDATION, "%s: %s prev block invalid\n", __func__, hash.ToString());
-                    return state.Invalid(BlockValidationResult::BLOCK_INVALID_PREV, "bad-prevblk");
+                    return state.Invalid(lost_to_chainlock(pindexPrev) ? BlockValidationResult::BLOCK_CHAINLOCK : BlockValidationResult::BLOCK_INVALID_PREV, "bad-prevblk");
                 }
             }
         }

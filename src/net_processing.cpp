@@ -2479,6 +2479,7 @@ bool PeerManagerImpl::MaybePunishNodeForBlock(NodeId nodeid, const BlockValidati
         }
         break;
     case BlockValidationResult::BLOCK_CACHED_INVALID:
+    case BlockValidationResult::BLOCK_CACHED_CHAINLOCK:
         {
             LOCK(cs_main);
             CNodeState *node_state = State(nodeid);
@@ -2489,7 +2490,8 @@ bool PeerManagerImpl::MaybePunishNodeForBlock(NodeId nodeid, const BlockValidati
             // Discourage outbound (but not inbound) peers if on an invalid chain.
             // Exempt HB compact block peers. Manual connections are always protected from discouragement.
             if (!via_compact_block && !node_state->m_is_inbound) {
-                Misbehaving(nodeid, 100, reason);
+                // One that lost to a ChainLock is no such chain yet for a peer that has not seen the lock.
+                Misbehaving(nodeid, state.GetResult() == BlockValidationResult::BLOCK_CACHED_CHAINLOCK ? 10 : 100, reason);
                 return true;
             }
             break;

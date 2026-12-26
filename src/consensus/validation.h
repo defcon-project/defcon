@@ -58,6 +58,7 @@ enum class BlockValidationResult {
     BLOCK_TIME_FUTURE,       //!< block timestamp was more than MAX_FUTURE_BLOCK_TIME in the future (or our clock is bad)
     BLOCK_CHECKPOINT,        //!< the block failed to meet one of our checkpoints
     BLOCK_CHAINLOCK,         //!< the block conflicts with the ChainLock
+    BLOCK_CACHED_CHAINLOCK,  //!< this block was cached as being invalid, only because a ChainLock is on another one
 };
 
 
