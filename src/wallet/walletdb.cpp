@@ -189,6 +189,11 @@ bool WalletBatch::WriteCryptedKey(const CPubKey& vchPubKey,
     return true;
 }
 
+bool WalletBatch::EraseKey(const CPubKey& vchPubKey)
+{
+    return EraseIC(std::make_pair(DBKeys::KEY, vchPubKey));
+}
+
 bool WalletBatch::WriteMasterKey(unsigned int nID, const CMasterKey& kMasterKey)
 {
     return WriteIC(std::make_pair(DBKeys::MASTER_KEY, nID), kMasterKey, true);
@@ -303,6 +308,11 @@ bool WalletBatch::WriteCryptedDescriptorKey(const uint256& desc_id, const CPubKe
     }
     EraseIC(std::make_pair(DBKeys::WALLETDESCRIPTORKEY, std::make_pair(desc_id, pubkey)));
     return true;
+}
+
+bool WalletBatch::EraseDescriptorKey(const uint256& desc_id, const CPubKey& pubkey)
+{
+    return EraseIC(std::make_pair(DBKeys::WALLETDESCRIPTORKEY, std::make_pair(desc_id, pubkey)));
 }
 
 bool WalletBatch::WriteDescriptor(const uint256& desc_id, const WalletDescriptor& descriptor)
@@ -1124,6 +1134,11 @@ bool WalletBatch::WriteHDChain(const CHDChain& chain)
         return true;
     }
     return WriteIC(DBKeys::HDCHAIN, chain);
+}
+
+bool WalletBatch::EraseHDChain()
+{
+    return EraseIC(DBKeys::HDCHAIN);
 }
 
 bool WalletBatch::WriteHDPubKey(const CHDPubKey& hdPubKey, const CKeyMetadata& keyMeta)

@@ -1281,6 +1281,11 @@ public:
     //! read back, if there is one. `error` is empty after any other failure, as with a wrong passphrase.
     bool ChangeWalletPassphrase(const SecureString& strOldWalletPassphrase, const SecureString& strNewWalletPassphrase, bilingual_str* error = nullptr);
     bool EncryptWallet(const SecureString& strWalletPassphrase);
+    //! The part of EncryptWallet that encrypts the keys, in memory and in the transaction of the batch. False if a key's record
+    //! could not be written, or a plaintext one not erased. The wallet in memory then has a master key that is not on disk, and
+    //! maybe some keys encrypted with it, so it must not be used any more. Its file keeps it unencrypted if the transaction is
+    //! aborted.
+    bool EncryptRecords(const CKeyingMaterial& master_key, const CMasterKey& record, WalletBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     void GetKeyBirthTimes(std::map<CKeyID, int64_t> &mapKeyBirth) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     unsigned int ComputeTimeSmart(const CWalletTx& wtx) const;

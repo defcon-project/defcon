@@ -196,6 +196,11 @@ public:
     bool WriteKeyMetadata(const CKeyMetadata& meta, const CPubKey& pubkey, const bool overwrite);
     bool WriteKey(const CPubKey& vchPubKey, const CPrivKey& vchPrivKey, const CKeyMetadata &keyMeta);
     bool WriteCryptedKey(const CPubKey& vchPubKey, const std::vector<unsigned char>& vchCryptedSecret, const CKeyMetadata &keyMeta);
+    //! The plaintext records of a key, of a descriptor's key and of the HD chain: true if there is none any more. The writes of the
+    //! encrypted ones erase them too, but do not say whether they could.
+    bool EraseKey(const CPubKey& vchPubKey);
+    bool EraseDescriptorKey(const uint256& desc_id, const CPubKey& pubkey);
+    bool EraseHDChain();
     bool WriteMasterKey(unsigned int nID, const CMasterKey& kMasterKey);
     bool ReadMasterKey(unsigned int nID, CMasterKey& kMasterKey);
 

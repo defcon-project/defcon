@@ -721,6 +721,30 @@ void CWallet::AddToSpends(const uint256& wtxid, WalletBatch* batch)
         AddToSpends(txin.prevout, wtxid, batch);
 }
 
+bool CWallet::EncryptRecords(const CKeyingMaterial& master_key, const CMasterKey& record, WalletBatch& batch)
+{
+    AssertLockHeld(cs_wallet);
+    try {
+        mapMasterKeys[++nMasterKeyMaxID] = record;
+        // Without this record no passphrase opens the encrypted keys after the next start
+        if (!batch.WriteMasterKey(nMasterKeyMaxID, record)) return false;
+
+        for (const auto& spk_man_pair : m_spk_managers) {
+            if (!spk_man_pair.second->Encrypt(master_key, &batch)) return false;
+        }
+
+        if (!EncryptBLSKeyRecords(master_key, batch)) return false;
+
+        // Encryption was introduced in version 0.4.0
+        SetMinVersion(FEATURE_WALLETCRYPT, &batch);
+    } catch (...) {
+        // A key manager throws if the record of its HD chain is not written
+        PrintExceptionContinue(std::current_exception(), __func__);
+        return false;
+    }
+    return true;
+}
+
 bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
 {
     if (IsCrypted())
@@ -757,42 +781,25 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
 
     {
         LOCK(cs_wallet);
-        mapMasterKeys[++nMasterKeyMaxID] = kMasterKey;
+        // Before anything is changed: a chain that cannot be encrypted would come out when other keys are encrypted already
+        if (const auto spk_man = GetLegacyScriptPubKeyMan(); spk_man && !spk_man->CanEncryptHDChain(_vMasterKey)) {
+            WalletLogPrintf("Error: the HD chain of the wallet cannot be encrypted, the wallet stays unencrypted\n");
+            return false;
+        }
         WalletBatch* encrypted_batch = new WalletBatch(GetDatabase());
         if (!encrypted_batch->TxnBegin()) {
             delete encrypted_batch;
             encrypted_batch = nullptr;
             return false;
         }
-        try {
-            encrypted_batch->WriteMasterKey(nMasterKeyMaxID, kMasterKey);
-
-            for (const auto& spk_man_pair : m_spk_managers) {
-                auto spk_man = spk_man_pair.second.get();
-
-                if (!spk_man->Encrypt(_vMasterKey, encrypted_batch)) {
-                    encrypted_batch->TxnAbort();
-                    delete encrypted_batch;
-                    encrypted_batch = nullptr;
-                    // We now probably have half of our keys encrypted in memory, and half not...
-                    // die and let the user reload the unencrypted wallet.
-                    assert(false);
-                }
-            }
-
-            if (!EncryptBLSKeyRecords(_vMasterKey, *encrypted_batch)) {
-                encrypted_batch->TxnAbort();
-                delete encrypted_batch;
-                encrypted_batch = nullptr;
-                assert(false);
-            }
-
-            // Encryption was introduced in version 0.4.0
-            SetMinVersion(FEATURE_WALLETCRYPT, encrypted_batch);
-        } catch (...) {
-            // The batch is not closed then, and no other batch ends its transaction
+        if (!EncryptRecords(_vMasterKey, kMasterKey, *encrypted_batch)) {
             encrypted_batch->TxnAbort();
-            throw;
+            delete encrypted_batch;
+            encrypted_batch = nullptr;
+            // We now probably have half of our keys encrypted in memory, and half not...
+            // die and let the user reload the unencrypted wallet.
+            WalletLogPrintf("Error: the wallet could not be encrypted, its file keeps the unencrypted wallet. The program ends, it cannot go on with the keys in memory.\n");
+            assert(false);
         }
 
         if (!encrypted_batch->TxnCommit()) {
@@ -7183,7 +7190,7 @@ bool CWallet::EncryptBLSKeyRecords(const CKeyingMaterial& master_key, WalletBatc
         if (!encrypted) {
             return false;
         }
-        if (!batch.WriteCryptedBLSKey(entry.id, pubkey, crypted_secret)) {
+        if (!batch.WriteCryptedBLSKey(entry.id, pubkey, crypted_secret) || !batch.EraseBLSKey(entry.id)) {
             return false;
         }
         cryptedBLSKeyRecords[entry.id] = std::make_pair(pubkey, crypted_secret);
