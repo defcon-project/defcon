@@ -12,6 +12,7 @@
 #include <wallet/wallet.h>
 #include <util/translation.h>
 
+#include <algorithm>
 #include <numeric>
 
 inline unsigned int GetSizeOfCompactSizeDiff(uint64_t nSizePrev, uint64_t nSizeNew)
@@ -20,15 +21,26 @@ inline unsigned int GetSizeOfCompactSizeDiff(uint64_t nSizePrev, uint64_t nSizeN
     return ::GetSizeOfCompactSize(nSizeNew) - ::GetSizeOfCompactSize(nSizePrev);
 }
 
+//! Keeps the keys of all the holders. The last one is flushed to the disk, and what the others changed goes with it: with a flush for each
+//! of the hundreds of keys of one transaction the wallet stood still for seconds.
+template <typename Holder>
+static void KeepKeys(const std::vector<std::unique_ptr<Holder>>& holders)
+{
+    const auto last{std::find_if(holders.rbegin(), holders.rend(), [](const auto& holder) { return holder->HasKey(); })};
+    for (const auto& holder : holders) {
+        holder->KeepKey(/*flush=*/last != holders.rend() && holder == *last);
+    }
+}
+
 CKeyHolder::CKeyHolder(CWallet* pwallet) :
     reserveDestination(pwallet)
 {
     reserveDestination.GetReservedDestination(dest, false);
 }
 
-void CKeyHolder::KeepKey()
+void CKeyHolder::KeepKey(bool flush)
 {
-    reserveDestination.KeepDestination();
+    reserveDestination.KeepDestination(flush);
 }
 
 void CKeyHolder::ReturnKey()
@@ -63,9 +75,7 @@ void CKeyHolderStorage::KeepAll()
     }
 
     if (!tmp.empty()) {
-        for (const auto& key : tmp) {
-            key->KeepKey();
-        }
+        KeepKeys(tmp);
         LogPrint(BCLog::COINJOIN, "CKeyHolderStorage::%s -- %lld keys kept\n", __func__, tmp.size());
     }
 }
@@ -163,12 +173,10 @@ void CTransactionBuilder::Clear()
         vecOutputs.clear();
     }
 
-    for (auto& key : vecOutputsTmp) {
-        if (fKeepKeys) {
-            key->KeepKey();
-        } else {
-            key->ReturnKey();
-        }
+    if (fKeepKeys) {
+        KeepKeys(vecOutputsTmp);
+    } else {
+        for (auto& key : vecOutputsTmp) key->ReturnKey();
     }
     // Always return this key just to make sure..
     dummyReserveDestination.ReturnDestination();
