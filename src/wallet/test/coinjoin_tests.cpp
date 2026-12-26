@@ -2486,20 +2486,42 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
         for (int r = 1; r <= 4; ++r) second = mix_once(second, new_key(true));
         BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->IsFullyMixed(second.prevout)));
         BOOST_REQUIRE_EQUAL(wallet->m_default_max_tx_fee, COIN / 10);
-        const CAmount target{2 * amount - 10100000};
+        CAmount target{2 * amount - 10100000};
+        CCoinControl coin_control;
+        coin_control.UseCoinJoin(true);
+        coin_control.m_feerate = CFeeRate(1000);
+        bilingual_str error;
         const auto pay = [&](CTransactionRef& tx, CAmount& fee) {
+            tx.reset(); // one that is refused for its fee is left there, and CreateTransaction takes none that is set
             std::vector<CRecipient> recipients{{p2pkh(new_key(false)), target, false}};
             int change_pos{-1};
-            bilingual_str error;
-            CCoinControl coin_control;
-            coin_control.UseCoinJoin(true);
-            coin_control.m_feerate = CFeeRate(1000);
             FeeCalculation fee_calc;
             return wallet->CreateTransaction(recipients, tx, fee, change_pos, error, coin_control, fee_calc);
         };
         CTransactionRef tx;
         CAmount fee{0};
         BOOST_CHECK_MESSAGE(!pay(tx, fee), "a mixed-only payment above the fee ceiling is refused");
+        // The message says why: the mixed coins are enough, but none fit. Before the change it said that there are too few and advised to mix more.
+        const std::string do_not_fit{"Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most 0.10 DFCN. Please try another amount."};
+        BOOST_CHECK_EQUAL(error.original, do_not_fit);
+        // A coin that the user picked is spent without a search, and the message names the limit, as before.
+        const std::string over_limit{"Fee exceeds maximum configured by user (e.g. -maxtxfee, maxfeerate)"};
+        coin_control.Select(chain.prevout);
+        target = amount - COIN;
+        BOOST_CHECK(!pay(tx, fee));
+        BOOST_CHECK_EQUAL(error.original, over_limit);
+        coin_control.UnSelectAll();
+        // Where the network alone asks for more than the limit, here 0.11 for one coin that holds 0.05 more, the limit is the reason.
+        coin_control.m_feerate = CFeeRate(60000000);
+        target = amount - COIN / 20;
+        BOOST_CHECK(!pay(tx, fee));
+        BOOST_CHECK_EQUAL(error.original, over_limit);
+        coin_control.m_feerate = CFeeRate(1000);
+        // With too few it says so, as before.
+        target = 1000 * amount;
+        BOOST_CHECK(!pay(tx, fee));
+        BOOST_CHECK_EQUAL(error.original, "Unable to locate enough mixed funds for this transaction. CoinJoin uses exact denominated amounts to send funds, you might simply need to mix some more coins.");
+        target = 2 * amount - 10100000;
         wallet->m_default_max_tx_fee = COIN;
         const bool paid{pay(tx, fee)};
         wallet->m_default_max_tx_fee = COIN / 10;
