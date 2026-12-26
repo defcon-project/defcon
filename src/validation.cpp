@@ -711,8 +711,8 @@ private:
             return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "mempool min fee not met", strprintf("%d < %d", package_fee, mempoolRejectFee));
         }
 
-        // The same fee as ::minRelayTxFee.GetFee(package_size), whose product does not fit for a very high
-        // minimum relay feerate. A fee that itself does not fit is more than any transaction pays.
+        // The same fee as ::minRelayTxFee.GetFee(package_size), which has a limit for a very high minimum relay
+        // feerate. A fee that does not fit is more than any transaction pays.
         const std::optional<CAmount> min_relay_fee{GetFeeNoOverflow(::minRelayTxFee.GetFeePerK(), static_cast<int64_t>(package_size))};
         if (!min_relay_fee) {
             return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "min relay fee not met", strprintf("%d < %d/kB for %d bytes", package_fee, ::minRelayTxFee.GetFeePerK(), package_size));

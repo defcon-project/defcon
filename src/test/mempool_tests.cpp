@@ -679,7 +679,7 @@ BOOST_AUTO_TEST_CASE(LockFeeValueTest)
     }
     // ... without overflowing where the products would not fit
     const CAmount max{std::numeric_limits<CAmount>::max()};
-    // MAX_MONEY per kB for 185 bytes: the product that CFeeRate::GetFee would form does not fit
+    // MAX_MONEY per kB for 185 bytes: the product of the two does not fit
     BOOST_CHECK(PaysFeePerK(MAX_MONEY / 1000 * 185, 185, MAX_MONEY));
     BOOST_CHECK(!PaysFeePerK(MAX_MONEY / 1000 * 185 - 1, 185, MAX_MONEY));
     BOOST_CHECK(!PaysFeePerK(max, 2000000, MAX_MONEY));
@@ -698,7 +698,7 @@ BOOST_AUTO_TEST_CASE(LockFeeValueTest)
 
 BOOST_AUTO_TEST_CASE(FeeNoOverflowTest)
 {
-    // The same fee as CFeeRate::GetFee() where that can form its product...
+    // The same fee as CFeeRate::GetFee() up to the limit of that...
     for (const CAmount rate : {CAmount{0}, CAmount{1}, CAmount{999}, CAmount{1000}, CAmount{1001}, CAmount{64000}, MAX_MONEY / 1000000}) {
         for (const int64_t size : {int64_t{0}, int64_t{1}, int64_t{83}, int64_t{226}, int64_t{999}, int64_t{1000}, int64_t{100000}}) {
             BOOST_TEST_CONTEXT("rate " << rate << " size " << size)
@@ -709,7 +709,7 @@ BOOST_AUTO_TEST_CASE(FeeNoOverflowTest)
             }
         }
     }
-    // ... and the fee itself where the product does not fit: MAX_MONEY per kB for 185 bytes
+    // ... also where the product of the two does not fit: MAX_MONEY per kB for 185 bytes
     const auto high{GetFeeNoOverflow(MAX_MONEY, 185)};
     BOOST_REQUIRE(high);
     BOOST_CHECK_EQUAL(*high, MAX_MONEY / 1000 * 185);

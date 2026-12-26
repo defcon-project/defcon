@@ -7,6 +7,8 @@
 #include <policy/feerate.h>
 #include <tinyformat.h>
 
+#include <algorithm>
+
 CFeeRate::CFeeRate(const CAmount& nFeePaid, uint32_t num_bytes)
 {
     const int64_t nSize{num_bytes};
@@ -22,7 +24,14 @@ CAmount CFeeRate::GetFee(uint32_t num_bytes) const
 {
     const int64_t nSize{num_bytes};
 
-    CAmount nFee = nSatoshisPerK * nSize / 1000;
+    // The product of a high rate does not fit. With a rate of 1000 * q + p, where q and p have its sign, the fee is q * size + p * size / 1000. If q is
+    // beyond the limit here, the first part alone is beyond MAX_FEE.
+    CAmount nFee{0};
+    if (nSize != 0) {
+        const CAmount limit{MAX_FEE / nSize + 1};
+        const CAmount q{std::clamp(nSatoshisPerK / 1000, -limit, limit)};
+        nFee = std::clamp(q * nSize + nSatoshisPerK % 1000 * nSize / 1000, -MAX_FEE, MAX_FEE);
+    }
 
     if (nFee == 0 && nSize != 0) {
         if (nSatoshisPerK > 0) nFee = CAmount(1);
