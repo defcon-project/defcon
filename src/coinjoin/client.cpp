@@ -337,8 +337,7 @@ void CCoinJoinClientSession::SetNull()
 //
 void CCoinJoinClientSession::UnlockCoins()
 {
-    if (!CCoinJoinClientOptions::IsEnabled()) return;
-
+    // Also when CoinJoin was turned off in the meantime: no other session would release them.
     while (true) {
         TRY_LOCK(m_wallet->cs_wallet, lockWallet);
         if (!lockWallet) {
@@ -1049,10 +1048,29 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
                 if (fDryRun) return true;
                 return PrepareAttempt(chainman, mempool, bal.m_denominated_untrusted_pending, /*fOrdinaryCollateralOnly=*/true);
             }
-            WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Nothing to do\n");
-            // nothing to do, just keep it in idle mode
-            if (!fDryRun) m_clientman.SetAttemptEnd(Activity::TARGET_REACHED);
-            return false;
+            // The coins that were made for the target are mixed to the last one, although the mixed ones make up the target already: the small
+            // ones left behind would be too few for others to find partners for theirs. Nothing is made for these, no small coin and no collateral.
+            // The mixing ends here where there are more of them than the target and one of the largest, as after the user has set the target lower,
+            // and where no new queue could be started with what is there now: a coin that is locked, or that a mix cannot take now, gives none.
+            // It ends here, too, where another wallet is loaded, which may still need the queues and masternodes that they share, and with
+            // descriptors, whose new addresses need not be such as a mix takes.
+            std::set<CAmount> amounts;
+            if (!m_clientman.IsAlone() || !m_wallet->IsLegacy() || !m_wallet->HasCollateralInputs() ||
+                small_coins > small_target + CoinJoin::GetStandardDenominations().front() ||
+                !m_wallet->SelectDenominatedAmounts(/*nValueMax=*/MAX_MONEY, amounts)) {
+                WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Nothing to do\n");
+                // nothing to do, just keep it in idle mode
+                if (!fDryRun) m_clientman.SetAttemptEnd(Activity::TARGET_REACHED);
+                return false;
+            }
+            nBalanceNeedsAnonymized = MAX_MONEY; // all of them, those too that become coins to mix while the queues are looked at
+            if (fDryRun) return true;
+            // Not beside a session at work: a coin is not locked before its entry is sent, so both would queue for the same one, each with a collateral.
+            if (m_clientman.IsSessionAtWork()) {
+                WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- another session is at work, waiting\n");
+                return false;
+            }
+            return PrepareAttempt(chainman, mempool, bal.m_denominated_untrusted_pending, /*fOrdinaryCollateralOnly=*/true, /*past_target=*/true);
         }
 
         CAmount nValueMin = CoinJoin::GetSmallestDenomination();
@@ -1140,13 +1158,15 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
 }
 
 std::optional<bool> CCoinJoinClientSession::PrepareAttempt(ChainstateManager& chainman, const CTxMemPool& mempool,
-                                                          CAmount nBalanceDenominatedUnconf, bool fOrdinaryCollateralOnly)
+                                                          CAmount nBalanceDenominatedUnconf, bool fOrdinaryCollateralOnly,
+                                                          bool past_target)
 {
     AssertLockHeld(m_wallet->cs_wallet);
     AssertLockHeld(cs_coinjoin);
 
     //check if we have the collateral sized inputs
     if (!m_wallet->HasCollateralInputs()) {
+        if (past_target) return false; // not even if one was there a moment ago, before the chain's tip changed
         // The DFCN-scale attempt's maker spends ordinary funds only, from groups without an old denomination (CJ4-B2b3).
         return !m_wallet->HasCollateralInputs(false) &&
                (fOrdinaryCollateralOnly ? MakeCollateralAmountsOrdinary() : MakeCollateralAmounts());
@@ -1172,8 +1192,9 @@ std::optional<bool> CCoinJoinClientSession::PrepareAttempt(ChainstateManager& ch
 
     //check our collateral and create new if needed
     std::string strReason;
+    const auto takes = [&](const CTransaction& tx) { return !past_target || CoinJoin::IsCollateralValid(chainman, m_isman, mempool, tx); };
     if (CTransaction(txMyCollateral).IsNull()) {
-        if (!CreateCollateralTransaction(txMyCollateral, strReason)) {
+        if (!CreateCollateralTransaction(txMyCollateral, strReason, takes)) {
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- create collateral error:%s\n", strReason);
             return false;
         }
@@ -1184,7 +1205,7 @@ std::optional<bool> CCoinJoinClientSession::PrepareAttempt(ChainstateManager& ch
         })};
         if (taken || !CoinJoin::IsCollateralValid(chainman, m_isman, mempool, CTransaction(txMyCollateral))) {
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- invalid collateral, recreating...\n");
-            if (!CreateCollateralTransaction(txMyCollateral, strReason)) {
+            if (!CreateCollateralTransaction(txMyCollateral, strReason, takes)) {
                 WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- create collateral error: %s\n", strReason);
                 return false;
             }
@@ -1275,6 +1296,11 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
             return false;
         }
 
+        // Only an idle session makes an attempt, so this is about the other ones, those that began in this round, too. One that has ended with an
+        // error holds nothing any more.
+        m_session_at_work = std::any_of(deqSessions.begin(), deqSessions.end(), [](const auto& s) {
+            return s.GetState() != POOL_STATE_IDLE && s.GetState() != POOL_STATE_ERROR;
+        });
         fResult &= session.DoAutomaticDenominating(chainman, connman, mempool, fDryRun);
     }
 
@@ -1995,7 +2021,8 @@ bool CCoinJoinClientSession::MakeCollateralAmounts(const CompactTallyItem& tally
     return true;
 }
 
-bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& txCollateral, std::string& strReason)
+bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& txCollateral, std::string& strReason,
+                                                         const std::function<bool(const CTransaction&)>& takes)
 {
     AssertLockHeld(m_wallet->cs_wallet);
 
@@ -2015,6 +2042,8 @@ bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& tx
 
     CMutableTransaction tx;
     tx.vin.emplace_back(output.tx->GetHash(), output.i);
+    // The change's key is kept once the transaction is signed: the coin may be one of an address that is only watched.
+    ReserveDestination reserveDest(m_wallet.get());
 
     // pay collateral charge in fees
     // NOTE: no need for protobump patch here,
@@ -2023,14 +2052,12 @@ bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& tx
         // make our change address
         CScript scriptChange;
         CTxDestination dest;
-        ReserveDestination reserveDest(m_wallet.get());
         // a wallet can have no address of its own for the change (one with imported external descriptors only)
         if (!reserveDest.GetReservedDestination(dest, true)) {
             strReason = "No address for the change of the collateral transaction!";
             return false;
         }
         scriptChange = GetScriptForDestination(dest);
-        reserveDest.KeepDestination();
         // return change
         tx.vout.emplace_back(txout.nValue - CoinJoin::GetCollateralAmount(), scriptChange);
     } else { // txout.nValue < CoinJoin::GetCollateralAmount() * 2
@@ -2042,7 +2069,12 @@ bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& tx
         strReason = "Unable to sign collateral transaction!";
         return false;
     }
+    if (!takes(CTransaction(tx))) {
+        strReason = "The collateral transaction is not valid!";
+        return false;
+    }
 
+    reserveDest.KeepDestination();
     txCollateral = tx;
     return true;
 }
@@ -2497,6 +2529,7 @@ void CoinJoinWalletManager::Add(const std::shared_ptr<CWallet>& wallet)
                                          std::make_unique<CCoinJoinClientManager>(wallet, *this, m_dmnman, m_mn_metaman,
                                                                                   m_mn_sync, m_isman, m_queueman,
                                                                                   m_is_masternode));
+        TellWhetherAlone();
     }
     if (!CCoinJoinClientOptions::IsEnabled()) return;
     DoForClient(wallet->GetName(), [](CCoinJoinClientManager& manager) {
@@ -2516,6 +2549,12 @@ void CoinJoinWalletManager::Remove(const std::string& name)
 {
     LOCK(cs_wallet_manager_map);
     m_wallet_manager_map.erase(name);
+    TellWhetherAlone();
+}
+
+void CoinJoinWalletManager::TellWhetherAlone()
+{
+    for (auto& [_, clientman] : m_wallet_manager_map) clientman->SetAlone(m_wallet_manager_map.size() == 1);
 }
 
 void CoinJoinWalletManager::Flush(const std::string& name)
