@@ -32,6 +32,7 @@ from test_framework.wallet_util import get_generate_key
 COINJOIN_ROUNDS_DEFAULT = 4
 COINJOIN_ROUNDS_MAX = 16
 COINJOIN_ROUNDS_MIN = 2
+COINJOIN_TARGET_DEFAULT = 1000
 COINJOIN_TARGET_MAX = 500_000_000  # src/coinjoin/options.h: MAX_MONEY / COIN
 COINJOIN_TARGET_MIN = 2
 
@@ -141,9 +142,14 @@ class CoinJoinTest(BitcoinTestFramework):
         for value in [COINJOIN_TARGET_MIN, 50, 1200000, COINJOIN_TARGET_MAX]:
             node.setcoinjoinamount(value)
             assert_equal(node.getcoinjoininfo()['max_amount'], value)
+            assert_equal(node.getcoinjoininfo()['automatic_amount'], False)
         # Test values below minimum and above maximum
         for value in [COINJOIN_TARGET_MIN - 1, COINJOIN_TARGET_MAX + 1]:
             assert_raises_rpc_error(-8, "Invalid amount of DFCN as mixing goal amount", node.setcoinjoinamount, value)
+        # With 0 the wallet chooses the target by its balance: this one has none
+        node.setcoinjoinamount(0)
+        assert_equal(node.getcoinjoininfo()['max_amount'], COINJOIN_TARGET_DEFAULT)
+        assert_equal(node.getcoinjoininfo()['automatic_amount'], True)
 
     def test_setcoinjoinrounds(self, node):
         self.log.info('"setcoinjoinrounds" should update mixing rounds')

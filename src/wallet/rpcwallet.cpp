@@ -2993,7 +2993,7 @@ static RPCHelpMan setcoinjoinamount()
         "\nSet the goal amount in " + CURRENCY_UNIT + " for CoinJoin.\n"
         "To reach it, the wallet splits ordinary funds into coins of the small amounts (10.0001, 1.00001, 0.100001, 0.0100001 and\n"
         "0.00100001). From a goal of " + ToString(CoinJoin::LARGE_COINS_TARGET / COIN) + " on, it also makes coins of 100.001, 1000.01 and 10000.1 for it where\n"
-        "the network has opened these amounts, as the main network has, and only about 500 in small ones: for a goal of 53300 from\n"
+        "the network has opened these amounts, as the main network has, and at most about 600 in small ones: for a goal of 53300 from\n"
         "one coin, with the default settings, 51 of 1000.01, 18 of 100.001 and about 245 small ones. Small coins that it has already\n"
         "count first. Each large coin is made of the funds of one address. What no address has enough for is made in small coins,\n"
         "too, and what is more than 1000 coins of each large amount. Funds that do not stake are preferred.\n"
@@ -3001,8 +3001,10 @@ static RPCHelpMan setcoinjoinamount()
         "little ordinary money, such as 0.01 " + CURRENCY_UNIT + ", at an address without small coins to make it from.\n",
         {
             {"amount", RPCArg::Type::NUM, RPCArg::Optional::NO,
-                "The default amount is " + ToString(DEFAULT_COINJOIN_AMOUNT) +
-                " Cannot be more than " + ToString(MAX_COINJOIN_AMOUNT) + " nor less than " + ToString(MIN_COINJOIN_AMOUNT)},
+                "The default amount is " + ToString(DEFAULT_COINJOIN_AMOUNT) + ", and in the GUI the saved one."
+                " Cannot be more than " + ToString(MAX_COINJOIN_AMOUNT) + " nor less than " + ToString(MIN_COINJOIN_AMOUNT) + ", but for " + ToString(AUTOMATIC_COINJOIN_AMOUNT) + ":\n"
+                "each wallet then chooses 1000, 10000 or 100000 by its balance, the largest that is at most a tenth of it, and 1000 for a\n"
+                "smaller balance. Coins that are locked by the user or as the collateral of a masternode do not count."},
         },
         RPCResults{},
         RPCExamples{
@@ -3016,7 +3018,7 @@ static RPCHelpMan setcoinjoinamount()
 
     int nAmount = request.params[0].get_int();
 
-    if (nAmount > MAX_COINJOIN_AMOUNT || nAmount < MIN_COINJOIN_AMOUNT)
+    if (nAmount != AUTOMATIC_COINJOIN_AMOUNT && (nAmount > MAX_COINJOIN_AMOUNT || nAmount < MIN_COINJOIN_AMOUNT))
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid amount of " + CURRENCY_UNIT + " as mixing goal amount");
 
     CCoinJoinClientOptions::SetAmount(nAmount);

@@ -4,6 +4,7 @@
 
 #include <coinjoin/options.h>
 
+#include <util/string.h>
 #include <util/system.h>
 #include <univalue.h>
 
@@ -40,13 +41,22 @@ void CCoinJoinClientOptions::SetSessions(int sessions)
 void CCoinJoinClientOptions::SetRounds(int nRounds)
 {
     CCoinJoinClientOptions& options = CCoinJoinClientOptions::Get();
+    std::lock_guard<std::mutex> lock(options.m_target_mutex);
     options.nCoinJoinRounds = nRounds;
 }
 
 void CCoinJoinClientOptions::SetAmount(CAmount amount)
 {
     CCoinJoinClientOptions& options = CCoinJoinClientOptions::Get();
+    std::lock_guard<std::mutex> lock(options.m_target_mutex);
     options.nCoinJoinAmount = amount;
+}
+
+std::pair<int, int> CCoinJoinClientOptions::GetAmountAndRounds()
+{
+    CCoinJoinClientOptions& options = CCoinJoinClientOptions::Get();
+    std::lock_guard<std::mutex> lock(options.m_target_mutex);
+    return {options.nCoinJoinAmount, options.nCoinJoinRounds};
 }
 
 void CCoinJoinClientOptions::SetDenomsGoal(int denoms_goal)
@@ -68,7 +78,14 @@ void CCoinJoinClientOptions::Init()
     instance.fCoinJoinMultiSession = gArgs.GetBoolArg("-coinjoinmultisession", DEFAULT_COINJOIN_MULTISESSION);
     instance.nCoinJoinSessions = std::min(std::max((int)gArgs.GetArg("-coinjoinsessions", DEFAULT_COINJOIN_SESSIONS), MIN_COINJOIN_SESSIONS), MAX_COINJOIN_SESSIONS);
     instance.nCoinJoinRounds = std::min(std::max((int)gArgs.GetArg("-coinjoinrounds", DEFAULT_COINJOIN_ROUNDS), MIN_COINJOIN_ROUNDS), MAX_COINJOIN_ROUNDS);
-    instance.nCoinJoinAmount = std::min(std::max((int)gArgs.GetArg("-coinjoinamount", DEFAULT_COINJOIN_AMOUNT), MIN_COINJOIN_AMOUNT), MAX_COINJOIN_AMOUNT);
+    // Only 0 itself is the automatic target, as text or, in settings.json, also as a number: a value that is no number, which is read as 0, is the
+    // smallest one as before.
+    const util::SettingsValue amount{gArgs.GetSetting("-coinjoinamount")};
+    if ((amount.isStr() || amount.isNum()) && amount.getValStr() == ToString(AUTOMATIC_COINJOIN_AMOUNT)) {
+        instance.nCoinJoinAmount = AUTOMATIC_COINJOIN_AMOUNT;
+    } else {
+        instance.nCoinJoinAmount = std::min(std::max((int)gArgs.GetArg("-coinjoinamount", DEFAULT_COINJOIN_AMOUNT), MIN_COINJOIN_AMOUNT), MAX_COINJOIN_AMOUNT);
+    }
     instance.nCoinJoinDenomsGoal = std::min(std::max((int)gArgs.GetArg("-coinjoindenomsgoal", DEFAULT_COINJOIN_DENOMS_GOAL), MIN_COINJOIN_DENOMS_GOAL), MAX_COINJOIN_DENOMS_GOAL);
     instance.nCoinJoinDenomsHardCap = std::min(std::max((int)gArgs.GetArg("-coinjoindenomshardcap", DEFAULT_COINJOIN_DENOMS_HARDCAP), MIN_COINJOIN_DENOMS_HARDCAP), MAX_COINJOIN_DENOMS_HARDCAP);
     CCoinJoinClientOptions::_instance = &instance;
@@ -82,7 +99,9 @@ void CCoinJoinClientOptions::GetJsonInfo(UniValue& obj)
     obj.pushKV("multisession", options.fCoinJoinMultiSession);
     obj.pushKV("max_sessions", options.nCoinJoinSessions);
     obj.pushKV("max_rounds", options.nCoinJoinRounds);
-    obj.pushKV("max_amount", options.nCoinJoinAmount);
+    const int amount{options.nCoinJoinAmount};
+    obj.pushKV("max_amount", amount);
+    obj.pushKV("automatic_amount", amount == AUTOMATIC_COINJOIN_AMOUNT);
     obj.pushKV("denoms_goal", options.nCoinJoinDenomsGoal);
     obj.pushKV("denoms_hardcap", options.nCoinJoinDenomsHardCap);
 }

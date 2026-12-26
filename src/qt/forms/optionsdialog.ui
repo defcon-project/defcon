@@ -539,10 +539,13 @@
          <item row="2" column="1">
           <widget class="QSpinBox" name="coinJoinAmount">
            <property name="toolTip">
-            <string>At most 100,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</string>
+            <string>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 100,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</string>
+           </property>
+           <property name="specialValueText">
+            <string>Automatic</string>
            </property>
            <property name="minimum">
-            <number>2</number>
+            <number>0</number>
            </property>
            <property name="maximum">
             <number>100000</number>

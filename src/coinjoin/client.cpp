@@ -1034,11 +1034,19 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
 
         // From U, coins of the large amounts make up most of a target that is large enough. They are made first; the five small
         // amounts have the rest of it, and all that follows about those goes by that rest, read once.
-        const CAmount target{CCoinJoinClientOptions::GetAmount() * COIN};
+        const CWallet::MixingTarget mixing_target{m_wallet->GetMixingTarget()};
+        const CAmount target{mixing_target.target};
         const bool large_coins{fDfcnOpen && target >= CoinJoin::LARGE_COINS_TARGET};
         const CAmount small_coins{bal.m_denominated_trusted + bal.m_denominated_untrusted_pending};
         CAmount small_target{large_coins ? CoinJoin::GetSmallTarget(target, small_coins) : target};
-        if (large_coins && !fDryRun && CreateLargeCoins(target, small_target, small_coins)) return true;
+        if (large_coins && !fDryRun && CreateLargeCoins(mixing_target, small_target, small_coins)) return true;
+        // An automatic target can have been larger when large coins were made: the small amounts have only what these leave of it.
+        CAmount large_part{0};
+        if (fDfcnOpen && mixing_target.automatic) {
+            const CoinJoin::LargeCoins have{m_wallet->CountDfcnScaleCoins(mixing_target)};
+            large_part = CoinJoin::GetLargePart(have);
+            small_target = CoinJoin::GetAutomaticSmallTarget(target, small_coins, have);
+        }
 
         // check if there is anything left to do
         CAmount nBalanceAnonymized = bal.m_anonymized;
@@ -1132,7 +1140,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
         // there are funds to denominate and denominated balance does not exceed
         // max amount to mix yet.
         if (nBalanceAnonimizableNonDenom >= nValueMin + CoinJoin::GetCollateralAmount() && nBalanceToDenominate > 0) {
-            CreateDenominated(nBalanceToDenominate, /*fSpareStakes=*/large_coins);
+            CreateDenominated(nBalanceToDenominate, /*fSpareStakes=*/large_coins || large_part > 0);
         }
 
         return PrepareAttempt(chainman, mempool, nBalanceDenominatedUnconf, /*fOrdinaryCollateralOnly=*/false);
@@ -2057,13 +2065,14 @@ static bool CanStake(const CWallet& wallet, const CTxOut& txout) EXCLUSIVE_LOCKS
     return (type == TxoutType::PUBKEYHASH || type == TxoutType::PUBKEY) && !wallet.IsStakingExcluded(txout.scriptPubKey);
 }
 
-bool CCoinJoinClientSession::CreateLargeCoins(CAmount target, CAmount& small_target, CAmount small_coins)
+bool CCoinJoinClientSession::CreateLargeCoins(const CWallet::MixingTarget& mixing_target, CAmount& small_target, CAmount small_coins)
 {
     AssertLockHeld(m_wallet->cs_wallet);
 
     if (!CCoinJoinClientOptions::IsEnabled()) return false; // turned off since the attempt began: the balance has no small coins then
 
-    const CoinJoin::LargeCoins have{m_wallet->CountDfcnScaleCoins()};
+    const CAmount target{mixing_target.target};
+    const CoinJoin::LargeCoins have{m_wallet->CountDfcnScaleCoins(mixing_target)};
     small_target = CoinJoin::GetSmallTarget(target, small_coins, have); // if none are made here
 
     // They are made of ordinary coins, the wallet's own change also before it is confirmed, as the small ones are. But they are made of

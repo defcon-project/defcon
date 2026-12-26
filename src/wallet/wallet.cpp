@@ -4077,11 +4077,12 @@ std::array<CAmount, 3> CWallet::GetDfcnScaleMixingWork() const
     return work;
 }
 
-std::array<int64_t, 3> CWallet::CountDfcnScaleCoins() const
+std::array<int64_t, 3> CWallet::CountDfcnScaleCoins(const MixingTarget& target) const
 {
     LOCK(cs_wallet);
 
     CoinJoin::LargeCoins coins{};
+    DfcnScaleRoundsMemo dfcn_scale_memo;
     // By all transactions: the wallet's set of unspent coins can lack one that a transaction spent which is conflicted by now, and have one that is
     // spent by a transaction which was abandoned and got into a block after all.
     for (const auto& [hash, wtx] : mapWallet) {
@@ -4093,10 +4094,40 @@ std::array<int64_t, 3> CWallet::CountDfcnScaleCoins() const
         for (unsigned int i = 0; i < wtx.tx->vout.size(); ++i) {
             const CTxOut& txout{wtx.tx->vout[i]};
             if (!IsDfcnScaleCandidate(*this, txout) || !(IsMine(txout) & ISMINE_SPENDABLE) || IsSpent(hash, i)) continue;
+            const COutPoint outpoint(hash, i);
+            if (target.automatic && IsLockedCoin(hash, i) && !m_mixing_locks.count(outpoint) && !IsFullyMixed(outpoint, &dfcn_scale_memo, target.rounds)) continue;
             ++coins[std::find(CoinJoin::LARGE_AMOUNTS.begin(), CoinJoin::LARGE_AMOUNTS.end(), txout.nValue) - CoinJoin::LARGE_AMOUNTS.begin()];
         }
     }
     return coins;
+}
+
+CAmount CWallet::GetAutomaticMixingTarget() const
+{
+    LOCK(cs_wallet);
+    const Balance balance{GetBalance()};
+    CAmount money{balance.m_mine_trusted + balance.m_mine_immature};
+    const auto counted_txs{GetSpendableTXs()};
+    std::set<uint256> trusted_parents;
+    for (const COutPoint& outpoint : setLockedCoins) {
+        const CWalletTx* wtx{GetWalletTx(outpoint.hash)};
+        if (wtx == nullptr || outpoint.n >= wtx->tx->vout.size() || m_mixing_locks.count(outpoint) || IsSpent(outpoint.hash, outpoint.n)) continue;
+        const CTxOut& txout{wtx->tx->vout[outpoint.n]};
+        // Only what the balance above has counted is taken off again.
+        if (!(IsMine(txout) & ISMINE_SPENDABLE) || !counted_txs.count(wtx)) continue;
+        const bool counted{wtx->IsImmatureGenerated() ?
+                               wtx->IsInMainChain() :
+                               IsTrusted(*wtx, trusted_parents) && !(IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE) && IsSpentKey(outpoint.hash, outpoint.n))};
+        if (counted) money -= txout.nValue;
+    }
+    return CoinJoin::GetAutomaticTarget(money);
+}
+
+CWallet::MixingTarget CWallet::GetMixingTarget() const
+{
+    const auto [amount, rounds] = CCoinJoinClientOptions::GetAmountAndRounds();
+    if (amount == AUTOMATIC_COINJOIN_AMOUNT) return {GetAutomaticMixingTarget(), true, rounds};
+    return {amount * COIN, false, rounds};
 }
 
 // Note: calculated including unconfirmed,
@@ -4104,10 +4135,19 @@ std::array<int64_t, 3> CWallet::CountDfcnScaleCoins() const
 CWallet::MixingProgress CWallet::GetMixingProgress() const
 {
     MixingProgress ret;
-    ret.m_target = ret.m_small_target = CCoinJoinClientOptions::GetAmount() * COIN;
-    if (!CCoinJoinClientOptions::IsEnabled()) return ret;
+    if (!CCoinJoinClientOptions::IsEnabled()) {
+        // As it is set, 0 for an automatic target: the page that asks does not wait for the wallet while CoinJoin is off.
+        const int amount{CCoinJoinClientOptions::GetAmount()};
+        ret.m_target = ret.m_small_target = amount * COIN;
+        ret.m_automatic_target = amount == AUTOMATIC_COINJOIN_AMOUNT;
+        return ret;
+    }
+    LOCK(cs_wallet);
+    const MixingTarget target{GetMixingTarget()};
+    ret.m_target = ret.m_small_target = target.target;
+    ret.m_automatic_target = target.automatic;
 
-    const int asked{CCoinJoinClientOptions::GetRounds()};
+    const int asked{target.rounds};
     int64_t total_rounds{0}, coins{0};
     const auto add = [&](CAmount& normalized, CAmount value, int rounds) {
         normalized += value * rounds / asked;
@@ -4115,7 +4155,6 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
         ++coins;
     };
 
-    LOCK(cs_wallet);
     for (const auto& outpoint : setWalletUTXO) {
         const auto it = mapWallet.find(outpoint.hash);
         if (it == mapWallet.end() || outpoint.n >= it->second.tx->vout.size()) continue;
@@ -4123,12 +4162,16 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
         if (!CoinJoin::IsDenominatedAmount(value) || it->second.GetDepthInMainChain() < 0) continue;
         add(ret.m_normalized, value, std::min(asked, GetRealOutpointCoinJoinRounds(outpoint)));
     }
-    // As the mixing client: from U the wallet makes DFCN-scale coins for a target that is large enough, and they count toward it.
+    // As the mixing client: from U the wallet makes DFCN-scale coins for a target that is large enough, and they count toward it, and toward every
+    // automatic target.
     const Consensus::Params& consensus{Params().GetConsensus()};
-    if (ret.m_target >= CoinJoin::LARGE_COINS_TARGET &&
+    if ((ret.m_target >= CoinJoin::LARGE_COINS_TARGET || target.automatic) &&
         CoinJoin::DfcnScaleMixingOpenAt(consensus.nV231ActivationHeight, consensus.nDfcnScaleMixingHeightOverride, m_last_block_processed_height)) {
         const Balance bal{GetBalance()};
-        ret.m_small_target = CoinJoin::GetSmallTarget(ret.m_target, bal.m_denominated_trusted + bal.m_denominated_untrusted_pending, CountDfcnScaleCoins());
+        const CAmount small_coins{bal.m_denominated_trusted + bal.m_denominated_untrusted_pending};
+        const CoinJoin::LargeCoins large_coins{CountDfcnScaleCoins(target)};
+        ret.m_small_target = target.automatic ? std::max<CAmount>(0, CoinJoin::GetAutomaticSmallTarget(ret.m_target, small_coins, large_coins)) :
+                                                CoinJoin::GetSmallTarget(ret.m_target, small_coins, large_coins);
     }
 
     DfcnScaleRoundsMemo dfcn_scale_memo; // CJ4: the coins' histories are walked once for the whole sum
@@ -4143,7 +4186,7 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
             // One that is no candidate is ordinary funds to this wallet, mixed or not, and counted with those.
             if (!IsDfcnScaleCandidate(*this, txout) || !(IsMine(txout) & ISMINE_SPENDABLE) || IsSpent(hash, i)) continue;
             const COutPoint outpoint(hash, i);
-            const bool mixed{IsFullyMixed(outpoint, &dfcn_scale_memo)};
+            const bool mixed{IsFullyMixed(outpoint, &dfcn_scale_memo, asked)};
             // A coin that is not mixed yet counts if mixing takes it: a lock is a session's then, not the user's.
             if (!mixed && IsLockedCoin(hash, i) && !m_mixing_locks.count(outpoint)) continue;
             ret.m_dfcn_scale += txout.nValue;
