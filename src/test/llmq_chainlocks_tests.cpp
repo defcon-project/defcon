@@ -747,6 +747,79 @@ void SendHeaders(PeerManager& peerman, CNode& peer, const std::vector<CBlockHead
 }
 } // namespace
 
+// A block that lost to a ChainLock before its data came in is not asked for: it would be refused, and the peer that sends it,
+// which may only not have seen the lock yet, would pay 10 points for it and be asked again. What it stands on still is.
+BOOST_FIXTURE_TEST_CASE(block_that_lost_to_a_chainlock_is_not_asked_for, TestChain100Setup)
+{
+    auto& chainman = *Assert(m_node.chainman);
+    CChainState& chainstate = chainman.ActiveChainstate();
+    // A block on the tip, two on top of it, and one on top of the second of these, all by their headers only. The first of the two
+    // gets a ChainLock.
+    const auto on_top_of = [&](const CBlockHeader& below, uint32_t later) {
+        CBlockHeader header{below};
+        header.hashPrevBlock = below.GetHash();
+        header.nTime = below.nTime + later;
+        while (!CheckProofOfWork(header.GetHash(), header.nBits, Params().GetConsensus())) ++header.nNonce;
+        return header;
+    };
+    const CBlockHeader parent{CreateBlock({}, CScript{} << OP_1, chainstate).GetBlockHeader()};
+    const CBlockHeader winner{on_top_of(parent, 1)};
+    const CBlockHeader loser{on_top_of(parent, 2)};
+    const CBlockHeader on_loser{on_top_of(loser, 1)};
+    BlockValidationState state;
+    BOOST_REQUIRE(chainman.ProcessNewBlockHeaders({parent, winner, loser, on_loser}, state, Params()));
+    const CBlockIndex* winner_index{WITH_LOCK(cs_main, return chainman.m_blockman.LookupBlockIndex(winner.GetHash()))};
+    const CBlockIndex* loser_index{WITH_LOCK(cs_main, return chainman.m_blockman.LookupBlockIndex(loser.GetHash()))};
+    llmq::ChainLocksTestAccess::LockAt(*Assert(m_node.llmq_ctx)->clhandler, winner_index);
+    chainstate.EnforceBlock(state, winner_index);
+    BOOST_REQUIRE(WITH_LOCK(cs_main, return loser_index->nStatus & BLOCK_CONFLICT_CHAINLOCK));
+
+    // A connman and a peer manager of the case's own, for the handshake: the fixture's connman is a plain CConnman.
+    auto connman = std::make_unique<ConnmanTestMsg>(0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman);
+    auto peerman = PeerManager::make(Params(), *connman, *m_node.addrman, m_node.banman.get(), chainman, *m_node.mempool,
+                                     *m_node.mn_metaman, *m_node.mn_sync, *m_node.govman, *m_node.sporkman,
+                                     /*mn_activeman=*/nullptr, m_node.dmnman, m_node.cj_ctx, m_node.llmq_ctx,
+                                     m_node.dslman, /*ignore_incoming_txs=*/false);
+    CConnman::Options options;
+    options.m_msgproc = peerman.get();
+    connman->Init(options);
+
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    NodeId id{0};
+    using Heights = std::vector<int>;
+    // The heights of the blocks that a new peer is asked for once it has announced `block`, by its hash or by its header: at once,
+    // and after the next round of the block download.
+    const auto asked_for = [&](const CBlockHeader& block, bool by_header) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        CNode peer{/*id=*/id++,
+                   /*sock=*/nullptr,
+                   CAddress{},
+                   /*nKeyedNetGroupIn=*/0,
+                   /*nLocalHostNonceIn=*/0,
+                   CAddress{},
+                   /*addrNameIn=*/"",
+                   ConnectionType::INBOUND,
+                   /*inbound_onion=*/false};
+        connman->Handshake(peer, /*successfully_connected=*/true, ServiceFlags(NODE_NETWORK), ServiceFlags(NODE_NETWORK),
+                           PROTOCOL_VERSION, /*relay_txs=*/true);
+        if (by_header) {
+            SendHeaders(*peerman, peer, {block});
+        } else {
+            AnnounceInv(*peerman, peer, CInv{MSG_BLOCK, block.GetHash()});
+        }
+        CNodeStateStats at_once, later;
+        BOOST_REQUIRE(peerman->GetNodeStateStats(peer.GetId(), at_once));
+        BOOST_CHECK(peerman->SendMessages(&peer));
+        BOOST_REQUIRE(peerman->GetNodeStateStats(peer.GetId(), later));
+        peerman->FinalizeNode(peer);
+        return std::make_pair(at_once.vHeightInFlight, later.vHeightInFlight);
+    };
+    const int below{winner_index->nHeight - 1};
+    BOOST_CHECK(asked_for(loser, /*by_header=*/false) == std::make_pair(Heights{}, Heights{below}));
+    BOOST_CHECK(asked_for(on_loser, /*by_header=*/true) == std::make_pair(Heights{below}, Heights{below})); // its header is not refused
+    BOOST_CHECK(asked_for(winner, /*by_header=*/false) == std::make_pair(Heights{}, Heights{below, below + 1}));
+    BOOST_CHECK(asked_for(winner, /*by_header=*/true) == std::make_pair(Heights{below, below + 1}, Heights{below, below + 1}));
+}
+
 // A header that comes without its block and conflicts with a ChainLock is refused without a block index entry:
 // above the last proof-of-work block such a header costs nothing to make, and each entry would stay for good.
 // A block's header is still recorded as conflicting, as before.
