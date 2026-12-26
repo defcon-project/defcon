@@ -10205,7 +10205,7 @@ void AbyssTests::stakingCard()
         // and a thread that is down is not blamed on a setting it may not have.
         if (QString(which.name) == "depth") {
             QVERIFY2(!detail->text().contains("mature") && detail->text().contains("None of the coins"), qPrintable(detail->text()));
-            QVERIFY(detail->toolTip().contains("collateral"));
+            QVERIFY2(detail->toolTip().contains("collateral") && detail->toolTip().contains("a CoinJoin amount"), qPrintable(detail->toolTip()));
         }
         // Staking that is off for the whole node, and a thread that is down: the line says
         // what is the matter and what to do, in the user's words; the option's name and
