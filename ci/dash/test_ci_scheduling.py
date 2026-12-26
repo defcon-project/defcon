@@ -1049,6 +1049,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'rpc_blockchain.py', 'mining_basic.py', 'feature_minchainwork.py',
             'feature_block.py', 'p2p_invalid_block.py', 'feature_csv_activation.py',
             'p2p_coinjoin_inputs.py',
+            'p2p_coinjoin_full_mix.py',
             'p2p_coinjoin_collateral_release.py',
             'feature_import_corrupt_pos_block.py',
             'p2p_blocksonly_peer_messages.py',

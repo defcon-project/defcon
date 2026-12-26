@@ -210,6 +210,7 @@ BASE_SCRIPTS = [
     'rpc_verifyislock.py',
     'rpc_masternode_lists_unconnected.py',
     'p2p_coinjoin_inputs.py',
+    'p2p_coinjoin_full_mix.py',
     'p2p_coinjoin_collateral_release.py',
     'p2p_coinjoin_dfcn_denoms.py',
     'p2p_coinjoin_dfcn_attempt.py',
