@@ -1044,8 +1044,12 @@ bool TransactionView::eventFilter(QObject *obj, QEvent *event)
 // show/hide column Watch-only
 void TransactionView::updateWatchOnlyColumn(bool fHaveWatchOnly)
 {
+    const bool first_watched = fHaveWatchOnly && !m_seen_watched;
+    m_seen_watched = m_seen_watched || fHaveWatchOnly;
     watchOnlyWidget->setVisible(fHaveWatchOnly);
     transactionView->setColumnHidden(TransactionTableModel::Watchonly, !fHaveWatchOnly);
+    // The first watched address since the page was opened: see updateCoinJoinVisibility(). Later the choice is the user's.
+    if (first_watched && typeWidget->currentIndex() == 1) updateCoinJoinVisibility();
 }
 
 void TransactionView::updateCoinJoinVisibility()
@@ -1053,9 +1057,11 @@ void TransactionView::updateCoinJoinVisibility()
     if (model == nullptr) {
         return;
     }
-    bool fEnabled = model->node().coinJoinOptions().isEnabled();
-    // If CoinJoin gets enabled use "All" else "Most common"
-    int idx = fEnabled ? 0 : 1;
+    const bool fEnabled = model->node().coinJoinOptions().isEnabled();
+    // "Most Common": without the wallet's own steps of mixing, of which there are many; the other rows show them. Where addresses are
+    // only watched, a payment between two others can look like such a step, so there nothing is left out with CoinJoin on.
+    const bool watches = model->wallet().privateKeysDisabled() || !transactionView->isColumnHidden(TransactionTableModel::Watchonly);
+    const int idx = fEnabled && watches ? 0 : 1;
     chooseType(idx);
     typeWidget->setCurrentIndex(idx);
     // Hide all CoinJoin related filters
