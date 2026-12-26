@@ -1962,10 +1962,15 @@ static RPCHelpMan backupwallet()
     // the user could have gotten from another RPC command prior to now
     pwallet->BlockUntilSyncedToCurrentChain();
 
-    LOCK(pwallet->cs_wallet);
-
-    std::string strDest = request.params[0].get_str();
-    if (!pwallet->BackupWallet(strDest)) {
+    const std::string strDest{request.params[0].get_str()};
+    std::optional<bool> copied; // none while somebody has the file of a legacy wallet open
+    while (true) {
+        // The wait is without the lock: a rescan has the file open to its end, and takes the lock for each block.
+        WITH_LOCK(pwallet->cs_wallet, copied = pwallet->GetDatabase().TryBackup(strDest));
+        if (copied) break;
+        UninterruptibleSleep(std::chrono::milliseconds{100});
+    }
+    if (!*copied) {
         throw JSONRPCError(RPC_WALLET_ERROR, "Error: Wallet backup failed!");
     }
 
