@@ -983,6 +983,38 @@ BOOST_AUTO_TEST_CASE(a_backup_keeps_its_count_when_backups_are_turned_off_meanwh
     }
 }
 
+// A caller that holds a lock which the user of the database may wait for tries the copy: it is not made while the database is in
+// use, and nothing waits. An automatic backup is not a failed one then, and backups stay on.
+BOOST_AUTO_TEST_CASE(a_backup_is_not_made_while_the_database_is_in_use)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "in_use";
+    const ForcedBackupsDir forced{dir / "backups"};
+    const KeepBackups keep{2};
+    fs::create_directories(dir / "backups");
+    auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir), FILE_NAME)};
+    WriteFourRecords(*database);
+    CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "", std::move(database));
+    const std::string copy{fs::PathToString(dir / "copy")};
+    auto batch{wallet.GetDatabase().MakeBatch()};
+    for (const bool in_use : {true, false}) {
+        if (!in_use) batch.reset();
+        const auto copied{wallet.GetDatabase().TryBackup(copy)};
+        BOOST_CHECK_EQUAL(copied.has_value(), !in_use);
+        BOOST_CHECK(copied.value_or(true));
+        BOOST_CHECK_EQUAL(fs::exists(dir / "copy"), !in_use);
+
+        bilingual_str error;
+        std::vector<bilingual_str> warnings;
+        bool made{in_use}, busy{false};
+        BOOST_CHECK_EQUAL(wallet.AutoBackupWallet("", error, warnings, &made, &busy), !in_use);
+        BOOST_CHECK_EQUAL(made, !in_use);
+        BOOST_CHECK_EQUAL(busy, in_use);
+        BOOST_CHECK(error.empty() && warnings.empty());
+        BOOST_CHECK(nWalletBackups == 2);
+        BOOST_CHECK_EQUAL(NamesIn(dir / "backups").size(), in_use ? 0U : 1U);
+    }
+}
+
 #ifndef WIN32
 // What the file system throws during a backup is a warning, and the wallet is still loaded or created: here for a
 // backups folder that cannot be made, and for a backup whose name is too long. It turns backups off, and with them

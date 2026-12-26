@@ -864,7 +864,10 @@ bool CCoinJoinClientManager::CheckAutomaticBackup()
             std::vector<bilingual_str> warnings;
 
             bool made{false};
-            if (!m_wallet->AutoBackupWallet("", errorString, warnings, &made)) {
+            bool in_use{false};
+            if (!m_wallet->AutoBackupWallet("", errorString, warnings, &made, &in_use)) {
+                // A rescan, for example, uses the database. This attempt ends, and the next one tries again.
+                if (in_use) return false;
                 if (!warnings.empty()) {
                     // There were some issues saving backup but yet more or less safe to continue
                     WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::CheckAutomaticBackup -- WARNING! Something went wrong on automatic backup: %s\n", Join(warnings, Untranslated("\n")).translated);

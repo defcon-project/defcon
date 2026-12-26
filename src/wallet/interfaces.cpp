@@ -165,7 +165,8 @@ public:
     bool backupWallet(const std::string& filename) override { return m_wallet->BackupWallet(filename); }
     bool autoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings) override
     {
-        return m_wallet->AutoBackupWallet(wallet_path, error_string, warnings);
+        bool in_use{false}; // the GUI's thread does not wait for the database
+        return m_wallet->AutoBackupWallet(wallet_path, error_string, warnings, /*made=*/nullptr, &in_use);
     }
     int64_t getKeysLeftSinceAutoBackup() override { return m_wallet->nKeysLeftSinceAutoBackup; }
     std::string getWalletName() override { return m_wallet->GetName(); }
