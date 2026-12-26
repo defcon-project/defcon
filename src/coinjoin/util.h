@@ -111,6 +111,11 @@ public:
     bool CouldAddOutputs(const std::vector<CAmount>& vecOutputAmounts) const EXCLUSIVE_LOCKS_REQUIRED(!cs_outputs);
     /// Add an output with the amount nAmount. Returns a pointer to the output if it could be added and nullptr if not due to insufficient amount left.
     CTransactionBuilderOutput* AddOutput(CAmount nAmountOutput = 0) EXCLUSIVE_LOCKS_REQUIRED(!cs_outputs);
+    /// Take the last outputs away until at most nCount are left. Their keys go back to the key pool.
+    void KeepOutputs(size_t nCount) EXCLUSIVE_LOCKS_REQUIRED(!cs_outputs);
+    /// Get the amount of the change if the outputs stay as they are, dust or not
+    CAmount GetChange() const EXCLUSIVE_LOCKS_REQUIRED(!cs_outputs)
+        { return GetAmountInitial() - GetAmountUsed() - GetFee(GetBytesTotal() + nBytesOutput + GetSizeOfCompactSizeDiff(1)); }
     /// Get amount we had available when we started
     CAmount GetAmountInitial() const { return tallyItem.nAmount; }
     /// Get the amount currently left to add more outputs. Does respect fees.

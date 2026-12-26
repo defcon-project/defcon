@@ -1,0 +1,143 @@
+// Copyright (c) 2026 The DeFCoN Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include <coinjoin/largecoins.h>
+
+#include <algorithm>
+#include <numeric>
+#include <tuple>
+
+namespace CoinJoin {
+namespace {
+
+constexpr CAmount SMALL_PART{500 * COIN};       // of a target that has large coins
+constexpr int64_t COINS_OF_LESSER_AMOUNTS{15};  // of each amount below the largest that is made
+constexpr int64_t MAX_COINS{1000};              // of each amount
+constexpr size_t MAX_INPUTS{400};               // as the other makers' transactions
+constexpr CAmount FEE{COIN / 100};              // kept free for the fee
+
+//! The round amount that a coin stands for: 10000 for 10000.1
+constexpr CAmount Round(size_t i) { return GetLargePart(LARGE_AMOUNTS[i]); }
+static_assert(Round(0) == 10000 * COIN && Round(1) == 1000 * COIN && Round(2) == 100 * COIN);
+
+CAmount Sum(const LargeCoins& coins)
+{
+    CAmount sum{0};
+    for (size_t i{0}; i < coins.size(); ++i) sum += coins[i] * LARGE_AMOUNTS[i];
+    return sum;
+}
+
+} // namespace
+
+CAmount GetSmallTarget(CAmount target, CAmount small_coins)
+{
+    // All small coins that are there are mixed. The old attempt ends when more than its target is mixed, hence one duff less.
+    return std::min(target, std::max(SMALL_PART, small_coins - 1));
+}
+
+CAmount MoneyForSmallCoins(CAmount missing)
+{
+    const CAmount money{missing + GetStandardDenominations().front() + GetMaxCollateralAmount() + LARGE_COINS_REST};
+    // A coin of 100.001, for example, would be one to mix.
+    constexpr CAmount TAKEN{GetMaxCollateralAmount() + FEE};
+    for (const CAmount amount : LARGE_AMOUNTS) {
+        if (money >= amount && money <= amount + TAKEN) return amount + TAKEN + 1;
+    }
+    return money;
+}
+
+CAmount GetLargePart(const LargeCoins& coins) { return GetLargePart(Sum(coins)); }
+
+CAmount GetSmallTarget(CAmount target, CAmount small_coins, const LargeCoins& large_coins)
+{
+    return std::max(GetSmallTarget(target, small_coins), target - GetLargePart(large_coins));
+}
+
+LargeCoins PlanLargeCoins(CAmount target, CAmount small_target, CAmount largest, const LargeCoins& have)
+{
+    // The largest amount is a tenth of the target at most, and one that the wallet's money makes.
+    size_t top{0};
+    while (top + 1 < have.size() && (10 * Round(top) > target || LARGE_AMOUNTS[top] + FEE + LARGE_COINS_REST > largest)) ++top;
+    LargeCoins missing{};
+    CAmount room{std::max<CAmount>(0, target - small_target - GetLargePart(have))};
+    const auto add = [&](size_t i, int64_t limit) {
+        const int64_t coins{std::clamp<int64_t>(limit - have[i] - missing[i], 0, room / Round(i))};
+        missing[i] += coins;
+        room -= coins * Round(i);
+    };
+    for (size_t i{top + 1}; i < have.size(); ++i) add(i, COINS_OF_LESSER_AMOUNTS);
+    for (size_t i{top}; i < have.size(); ++i) add(i, MAX_COINS); // what is left
+    return missing;
+}
+
+std::optional<LargeCoinsTx> ChooseLargeCoinsTx(const std::vector<CoinSource>& sources, const LargeCoins& have, CAmount target, CAmount small_coins,
+                                               CAmount stake_min, int64_t max_outputs)
+{
+    CAmount largest{0};
+    for (const CoinSource& source : sources) {
+        CAmount sum{0};
+        for (size_t i{0}; i < std::min(source.coins.size(), MAX_INPUTS); ++i) sum += source.coins[i];
+        largest = std::max(largest, sum);
+    }
+
+    const LargeCoins todo{PlanLargeCoins(target, GetSmallTarget(target, small_coins), largest, have)};
+    if (GetLargePart(todo) == 0) return std::nullopt;
+
+    // The money for what the small amounts lack then. Their maker takes it at an address without a coin that stakes, if one has enough.
+    LargeCoins all{have};
+    for (size_t i{0}; i < all.size(); ++i) all[i] += todo[i];
+    const CAmount lacking{GetSmallTarget(target, small_coins, all) - small_coins};
+    CAmount for_small{lacking > 0 && lacking < SMALL_PART + Round(todo.size() - 1) ? MoneyForSmallCoins(lacking) : 0}; // more is lacking only past MAX_COINS
+    for (const CoinSource& source : sources) {
+        if (!source.spared && IsEnoughForSmallCoins(std::accumulate(source.coins.begin(), source.coins.end(), CAmount{0}), lacking)) for_small = 0;
+    }
+
+    // Ordinary money first. Of staking money, for the largest amount that can be made, what leaves the least of it that is neither made
+    // into coins nor stakes any more. Then what makes the most, with the fewest coins.
+    using Cost = std::tuple<bool, size_t, CAmount, CAmount, CAmount, size_t>;
+    std::optional<LargeCoinsTx> best;
+    std::optional<Cost> best_cost;
+    for (size_t s{0}; s < sources.size(); ++s) {
+        const CoinSource& source{sources[s]};
+        // A coin of just what the small amounts lack was made for them by an earlier one of these transactions: it is left to them, also after
+        // a collateral was made of it.
+        if (!source.spared && lacking > 0 && source.coins.size() == 1 && source.coins.front() <= MoneyForSmallCoins(lacking) &&
+            IsEnoughForSmallCoins(source.coins.front(), lacking)) continue;
+        const CAmount small{source.spared ? for_small : 0};
+        // Of staking money also so that the change stakes: with more coins, or with less made of them
+        for (const CAmount keep : {CAmount{0}, stake_min}) {
+            if (keep > 0 && !source.staking) break;
+            const CAmount need{Sum(todo) + small + FEE + LARGE_COINS_REST + keep};
+            LargeCoinsTx tx;
+            tx.source = s;
+            CAmount total{0};
+            while (total < need && tx.inputs < std::min(source.coins.size(), MAX_INPUTS)) total += source.coins[tx.inputs++];
+            CAmount left{total - FEE - LARGE_COINS_REST - keep};
+            int64_t outputs{max_outputs};
+            size_t first_made{todo.size()};
+            for (size_t i{0}; i < todo.size(); ++i) {
+                tx.made[i] = std::min({todo[i], outputs, std::max<CAmount>(left, 0) / LARGE_AMOUNTS[i]});
+                if (tx.made[i] > 0) first_made = std::min(first_made, i);
+                left -= tx.made[i] * LARGE_AMOUNTS[i];
+                outputs -= tx.made[i];
+            }
+            if (first_made == todo.size()) continue;
+            if (small > 0 && small <= left && outputs > 0) tx.for_small = small;
+            // No more coins than these take
+            const CAmount used{Sum(tx.made) + tx.for_small + FEE};
+            while (tx.inputs > 1 && total - source.coins[tx.inputs - 1] >= used + LARGE_COINS_REST + keep) total -= source.coins[--tx.inputs];
+            const CAmount change{total - used}; // less than the last coin and what is kept, so not more than what can stake
+            const bool idle{source.staking && change < stake_min};
+            if (source.staking) tx.stake_lost = total - (idle ? 0 : change);
+            const Cost cost{source.staking, first_made, idle ? change : 0, -GetLargePart(tx.made), -tx.for_small, tx.inputs};
+            if (!best_cost || cost < *best_cost) {
+                best = tx;
+                best_cost = cost;
+            }
+        }
+    }
+    return best;
+}
+
+} // namespace CoinJoin

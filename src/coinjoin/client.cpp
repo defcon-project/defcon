@@ -5,10 +5,12 @@
 #include <coinjoin/client.h>
 
 #include <chainparams.h>
+#include <coinjoin/largecoins.h>
 #include <coinjoin/options.h>
 #include <consensus/validation.h>
 #include <core_io.h>
 #include <evo/deterministicmns.h>
+#include <evo/dmn_types.h>
 #include <masternode/meta.h>
 #include <masternode/sync.h>
 #include <net.h>
@@ -973,9 +975,17 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
             return true;
         };
 
+        // From U, coins of the large amounts make up most of a target that is large enough. They are made first; the five small
+        // amounts have the rest of it, and all that follows about those goes by that rest, read once.
+        const CAmount target{CCoinJoinClientOptions::GetAmount() * COIN};
+        const bool large_coins{fDfcnOpen && target >= CoinJoin::LARGE_COINS_TARGET};
+        const CAmount small_coins{bal.m_denominated_trusted + bal.m_denominated_untrusted_pending};
+        CAmount small_target{large_coins ? CoinJoin::GetSmallTarget(target, small_coins) : target};
+        if (large_coins && !fDryRun && CreateLargeCoins(target, small_target, small_coins)) return true;
+
         // check if there is anything left to do
         CAmount nBalanceAnonymized = bal.m_anonymized;
-        nBalanceNeedsAnonymized = CCoinJoinClientOptions::GetAmount() * COIN - nBalanceAnonymized;
+        nBalanceNeedsAnonymized = small_target - nBalanceAnonymized;
 
         if (nBalanceNeedsAnonymized < 0) {
             if (dfcn_scale_attempt(/*old_would_stop=*/true)) {
@@ -1015,7 +1025,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
         CAmount nBalanceDenominatedConf = bal.m_denominated_trusted;
         CAmount nBalanceDenominatedUnconf = bal.m_denominated_untrusted_pending;
         CAmount nBalanceDenominated = nBalanceDenominatedConf + nBalanceDenominatedUnconf;
-        CAmount nBalanceToDenominate = CCoinJoinClientOptions::GetAmount() * COIN - nBalanceDenominated;
+        CAmount nBalanceToDenominate = small_target - nBalanceDenominated;
 
         // adjust nBalanceNeedsAnonymized to consume final denom
         if (nBalanceDenominated - nBalanceAnonymized > nBalanceNeedsAnonymized) {
@@ -1063,7 +1073,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
         // there are funds to denominate and denominated balance does not exceed
         // max amount to mix yet.
         if (nBalanceAnonimizableNonDenom >= nValueMin + CoinJoin::GetCollateralAmount() && nBalanceToDenominate > 0) {
-            CreateDenominated(nBalanceToDenominate);
+            CreateDenominated(nBalanceToDenominate, /*fSpareStakes=*/large_coins);
         }
 
         return PrepareAttempt(chainman, mempool, nBalanceDenominatedUnconf, /*fOrdinaryCollateralOnly=*/false);
@@ -1964,8 +1974,106 @@ bool CCoinJoinClientSession::CreateCollateralTransaction(CMutableTransaction& tx
     return true;
 }
 
+//! Whether the coin can stake, by its amount and its address.
+static bool CanStake(const CWallet& wallet, const CTxOut& txout) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    const auto& range{Params().GetConsensus().stakeValueRange};
+    if (txout.nValue < range[0] || txout.nValue > range[1]) return false;
+    std::vector<std::vector<unsigned char>> solutions;
+    const TxoutType type{Solver(txout.scriptPubKey, solutions)};
+    return (type == TxoutType::PUBKEYHASH || type == TxoutType::PUBKEY) && !wallet.IsStakingExcluded(txout.scriptPubKey);
+}
+
+bool CCoinJoinClientSession::CreateLargeCoins(CAmount target, CAmount& small_target, CAmount small_coins)
+{
+    AssertLockHeld(m_wallet->cs_wallet);
+
+    if (!CCoinJoinClientOptions::IsEnabled()) return false; // turned off since the attempt began: the balance has no small coins then
+
+    const CoinJoin::LargeCoins have{m_wallet->CountDfcnScaleCoins()};
+    small_target = CoinJoin::GetSmallTarget(target, small_coins, have); // if none are made here
+
+    // They are made of ordinary coins, the wallet's own change also before it is confirmed, as the small ones are. But they are made of
+    // none with the amount of a masternode's collateral.
+    std::vector<COutput> coins;
+    CCoinControl coin_control;
+    coin_control.nCoinType = CoinType::ONLY_NONDENOMINATED;
+    m_wallet->AvailableCoins(coins, &coin_control);
+    std::map<std::pair<CTxDestination, bool>, std::vector<const COutput*>> by_address; // those that stake apart from the others
+    std::set<CTxDestination> spared; // addresses that the maker of the small ones takes last
+    for (const COutput& out : coins) {
+        const CTxOut& txout{out.tx->tx->vout[out.i]};
+        CTxDestination dest;
+        if (!out.fSpendable || !out.fSolvable || !ExtractDestination(txout.scriptPubKey, dest)) continue;
+        // The change goes to the address, which has to be the wallet's, too, also for a coin that pays to the key itself. And a key's: the
+        // builder counts the fee for the change of one.
+        if (!std::holds_alternative<PKHash>(dest) || !(m_wallet->IsMine(dest) & ISMINE_SPENDABLE)) continue;
+        const bool staking{CanStake(*m_wallet, txout)}, collateral{dmn_types::IsCollateralAmount(txout.nValue)};
+        if (staking || collateral) spared.insert(dest);
+        if (!collateral) by_address[{dest, staking}].push_back(&out);
+    }
+    const auto amount_of = [](const COutput* out) { return out->tx->tx->vout[out->i].nValue; };
+    std::vector<CoinJoin::CoinSource> sources;
+    std::vector<std::pair<CTxDestination, std::vector<const COutput*>>> source_coins;
+    for (auto& [address, outs] : by_address) {
+        std::sort(outs.begin(), outs.end(), [&](const COutput* a, const COutput* b) { return amount_of(a) > amount_of(b); });
+        CoinJoin::CoinSource source{/*staking=*/address.second, /*spared=*/spared.count(address.first) > 0, {}};
+        for (const COutput* out : outs) source.coins.push_back(amount_of(out));
+        sources.push_back(std::move(source));
+        source_coins.emplace_back(address.first, std::move(outs));
+    }
+
+    const auto next{CoinJoin::ChooseLargeCoinsTx(sources, have, target, small_coins, Params().GetConsensus().stakeValueRange[0], COINJOIN_DENOM_OUTPUTS_THRESHOLD)};
+    if (!next) return false;
+
+    CompactTallyItem item;
+    item.txdest = source_coins[next->source].first;
+    for (size_t i{0}; i < next->inputs; ++i) {
+        const COutput& out{*source_coins[next->source].second[i]};
+        item.vecInputCoins.emplace_back(out.tx->tx, out.i);
+        item.nAmount += amount_of(&out);
+    }
+    CTransactionBuilder txBuilder(*m_wallet, item);
+    bool mixable{true}; // whether the wallet can mix the coins: not if its new addresses are those of a pk() or an sh() descriptor
+    const auto add = [&](CAmount amount) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
+        const CTransactionBuilderOutput* const output{txBuilder.AddOutput(amount)};
+        if (output == nullptr) return false;
+        const CScript script{output->GetScript()};
+        mixable &= script.IsPayToPublicKeyHash() && (m_wallet->IsMine(script) & ISMINE_SPENDABLE) != 0;
+        return true;
+    };
+    // As the maker of the small ones, also a collateral if there is none: else it would be made of some other money before these are mixed.
+    const bool collateral{!m_wallet->HasCollateralInputs() && add(CoinJoin::GetMaxCollateralAmount())};
+    for (size_t i{0}; i < next->made.size(); ++i) {
+        for (int64_t n{0}; n < next->made[i] && add(CoinJoin::LARGE_AMOUNTS[i]); ++n) {}
+    }
+    if (next->for_small > 0) add(next->for_small);
+    // The change stays at the address of the coins, as an ordinary one.
+    const auto ordinary = [](CAmount amount) {
+        return amount >= CoinJoin::LARGE_COINS_REST && !CoinJoin::IsKnownDenominationAmount(amount) && !dmn_types::IsCollateralAmount(amount);
+    };
+    const int64_t first{collateral ? 1 : 0};
+    int64_t outputs{txBuilder.CountOutputs()};
+    while (outputs > first && !ordinary(txBuilder.GetChange())) txBuilder.KeepOutputs(--outputs);
+    bilingual_str result;
+    if (outputs == first || !mixable || !txBuilder.Commit(result)) {
+        WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- nothing made: %s\n", __func__, result.original);
+        return false;
+    }
+
+    m_clientman.UpdatedSuccessBlock();
+    outputs -= first;
+    CoinJoin::LargeCoins made{next->made};
+    for (int64_t& coins : made) {
+        coins = std::min(coins, outputs); // those that were kept
+        outputs -= coins;
+    }
+    WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- %d x 10000.1, %d x 1000.01, %d x 100.001, txid: %s\n", __func__, made[0], made[1], made[2], result.original);
+    return true;
+}
+
 // Create denominations by looping through inputs grouped by addresses
-bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate)
+bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate, bool fSpareStakes)
 {
     if (!CCoinJoinClientOptions::IsEnabled()) return false;
 
@@ -1991,6 +2099,17 @@ bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate)
     if (vecTally.empty()) {
         WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::CreateDenominated -- SelectCoinsGroupedByAddresses can't find any inputs!\n");
         return false;
+    }
+
+    if (fSpareStakes) {
+        // The coins of a group are all spent. So the groups that are enough and have none that stakes, or that has the amount of a masternode's
+        // collateral, come before the others.
+        const auto spared = [&](const CInputCoin& coin) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
+            return CanStake(*m_wallet, coin.txout) || dmn_types::IsCollateralAmount(coin.txout.nValue);
+        };
+        std::stable_partition(vecTally.begin(), vecTally.end(), [&](const CompactTallyItem& item) {
+            return CoinJoin::IsEnoughForSmallCoins(item.nAmount, nBalanceToDenominate) && !ranges::any_of(item.vecInputCoins, spared);
+        });
     }
 
     bool fCreateMixingCollaterals = !m_wallet->HasCollateralInputs();
@@ -2179,6 +2298,12 @@ bool CCoinJoinClientSession::CreateDenominated(CAmount nBalanceToDenominate, con
     // No reasons to create mixing collaterals if we can't create denoms to mix
     if ((fCreateMixingCollaterals && txBuilder.CountOutputs() == 1) || txBuilder.CountOutputs() == 0) {
         return false;
+    }
+
+    // What is left at the address is no large coin to mix: that would count for the target, and would not stake.
+    if (txBuilder.CountOutputs() > (fCreateMixingCollaterals ? 2 : 1) &&
+        CoinJoin::IsDfcnScaleDenomination(CoinJoin::AmountToDenomination(txBuilder.GetChange()))) {
+        txBuilder.KeepOutputs(txBuilder.CountOutputs() - 1);
     }
 
     bilingual_str strResult;

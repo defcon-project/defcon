@@ -56,9 +56,10 @@ constexpr std::array<CAmount, 8> vecDenominationsByBit{
         (10000 * COIN) + 10000000,
 };
 
-/** The wallet's list, in descending order: what the mixing target counts and what
- *  the wallet creates and selects for its queues. It stays the five amounts of
- *  v23.0.0; the DFCN-scale amounts are recognised from the wire table, not created.
+/** The wallet's list, in descending order: what the balances of mixing count, and
+ *  what the wallet creates and selects as v23.0.0 did. It stays the five amounts of
+ *  v23.0.0; the DFCN-scale amounts are recognised from the wire table, and coins of
+ *  them are created apart from these (coinjoin/largecoins.h).
  *  Staking excludes all eight wire-table amounts (IsKnownDenominationAmount, CJ4-B). */
 constexpr std::array<CAmount, 5> vecStandardDenominations{
         (10 * COIN) + 10000,

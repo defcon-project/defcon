@@ -50,6 +50,7 @@
 
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/common.h>
+#include <coinjoin/largecoins.h>
 #include <coinjoin/options.h>
 #include <evo/providertx.h>
 
@@ -4076,11 +4077,34 @@ std::array<CAmount, 3> CWallet::GetDfcnScaleMixingWork() const
     return work;
 }
 
+std::array<int64_t, 3> CWallet::CountDfcnScaleCoins() const
+{
+    LOCK(cs_wallet);
+
+    CoinJoin::LargeCoins coins{};
+    // By all transactions: the wallet's set of unspent coins can lack one that a transaction spent which is conflicted by now, and have one that is
+    // spent by a transaction which was abandoned and got into a block after all.
+    for (const auto& [hash, wtx] : mapWallet) {
+        if (!wtx.HasDfcnScaleOutput() || wtx.isAbandoned()) continue;
+        const int depth{wtx.GetDepthInMainChain()};
+        // A payment that dropped out of the mempool may never come, also one from an address that is only watched. An own transaction will be sent
+        // again: the wallet's money is in it.
+        if (depth < 0 || (depth == 0 && !wtx.InMempool() && !wtx.IsFromMe(ISMINE_SPENDABLE))) continue;
+        for (unsigned int i = 0; i < wtx.tx->vout.size(); ++i) {
+            const CTxOut& txout{wtx.tx->vout[i]};
+            if (!IsDfcnScaleCandidate(*this, txout) || !(IsMine(txout) & ISMINE_SPENDABLE) || IsSpent(hash, i)) continue;
+            ++coins[std::find(CoinJoin::LARGE_AMOUNTS.begin(), CoinJoin::LARGE_AMOUNTS.end(), txout.nValue) - CoinJoin::LARGE_AMOUNTS.begin()];
+        }
+    }
+    return coins;
+}
+
 // Note: calculated including unconfirmed,
 // that's ok as long as we use it for informational purposes only
 CWallet::MixingProgress CWallet::GetMixingProgress() const
 {
     MixingProgress ret;
+    ret.m_target = ret.m_small_target = CCoinJoinClientOptions::GetAmount() * COIN;
     if (!CCoinJoinClientOptions::IsEnabled()) return ret;
 
     const int asked{CCoinJoinClientOptions::GetRounds()};
@@ -4098,6 +4122,13 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
         const CAmount value{it->second.tx->vout[outpoint.n].nValue};
         if (!CoinJoin::IsDenominatedAmount(value) || it->second.GetDepthInMainChain() < 0) continue;
         add(ret.m_normalized, value, std::min(asked, GetRealOutpointCoinJoinRounds(outpoint)));
+    }
+    // As the mixing client: from U the wallet makes DFCN-scale coins for a target that is large enough, and they count toward it.
+    const Consensus::Params& consensus{Params().GetConsensus()};
+    if (ret.m_target >= CoinJoin::LARGE_COINS_TARGET &&
+        CoinJoin::DfcnScaleMixingOpenAt(consensus.nV231ActivationHeight, consensus.nDfcnScaleMixingHeightOverride, m_last_block_processed_height)) {
+        const Balance bal{GetBalance()};
+        ret.m_small_target = CoinJoin::GetSmallTarget(ret.m_target, bal.m_denominated_trusted + bal.m_denominated_untrusted_pending, CountDfcnScaleCoins());
     }
 
     DfcnScaleRoundsMemo dfcn_scale_memo; // CJ4: the coins' histories are walked once for the whole sum
@@ -4121,6 +4152,7 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
                 mixed ? asked : std::min(asked, GetRealOutpointCoinJoinRounds(outpoint, 0, &dfcn_scale_memo)));
         }
     }
+    ret.m_large_part = std::min(ret.m_target - ret.m_small_target, CoinJoin::GetLargePart(ret.m_dfcn_scale));
     if (coins > 0) ret.m_average_rounds = static_cast<float>(total_rounds) / coins;
     return ret;
 }

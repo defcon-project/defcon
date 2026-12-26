@@ -3079,7 +3079,7 @@ static RPCHelpMan getbalances()
             const auto full_bal = wallet.GetBalance(0, false);
             balances_mine.pushKV("used", ValueFromAmount(full_bal.m_mine_trusted + full_bal.m_mine_untrusted_pending - bal.m_mine_trusted - bal.m_mine_untrusted_pending));
         }
-        // Mixed coins of all eight amounts (CJ4); the mixing target counts only the five of v23.0.0.
+        // Mixed coins of all eight amounts (CJ4).
         balances_mine.pushKV("coinjoin", ValueFromAmount(bal.m_anonymized + dfcn_scale_anonymized));
         balances.pushKV("mine", balances_mine);
     }

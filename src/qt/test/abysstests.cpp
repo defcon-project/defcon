@@ -14134,6 +14134,79 @@ void AbyssTests::coinJoinProgressWithoutInputs()
     }
 }
 
+void AbyssTests::coinJoinTargetWithLargeCoins()
+{
+    // Where the wallet makes coins of 100.001, 1000.01 and 10000.1, they
+    // count toward the target: fifteen of 100.001 and fifty of 10.0001 are a
+    // target of 2000, and the line says that there is enough for it. Before
+    // the change it compared the target with the small coins alone, which is
+    // right where the network has not opened the large amounts. Coins that the
+    // user has locked are not mixed, and are not enough for it.
+    RestoreAppearance restore;
+    Theme("Abyss");
+    struct PutBack {
+        interfaces::Node& node;
+        const int amount{node.coinJoinOptions().getAmount()};
+        const bool enabled{node.coinJoinOptions().isEnabled()};
+        ~PutBack()
+        {
+            node.coinJoinOptions().setAmount(amount);
+            node.coinJoinOptions().setEnabled(enabled);
+        }
+    } put_back{m_node};
+    m_node.coinJoinOptions().setAmount(2000);
+    m_node.coinJoinOptions().setEnabled(true);
+
+    WalletFixture fixture(m_node);
+    struct PutBackHeights { // after the fixture, which makes the parameters of the network anew
+        Consensus::Params& consensus;
+        const int height{consensus.nV231ActivationHeight};
+        const std::optional<int> mixing_height{consensus.nDfcnScaleMixingHeightOverride};
+        ~PutBackHeights()
+        {
+            consensus.nV231ActivationHeight = height;
+            consensus.nDfcnScaleMixingHeightOverride = mixing_height;
+        }
+    } heights{const_cast<Consensus::Params&>(Params().GetConsensus())};
+    QVERIFY(fixture.chain.m_node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    if (!fixture.client->masternodeSync().isBlockchainSynced()) fixture.chain.m_node.mn_sync->SwitchToNextAsset();
+    QVERIFY(fixture.client->masternodeSync().isBlockchainSynced());
+    const QString own = fixture.model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "");
+    QVERIFY(!own.isEmpty());
+    const CScript script = GetScriptForDestination(DecodeDestination(own.toStdString()));
+    const CBlockIndex* tip = WITH_LOCK(::cs_main, return fixture.chain.m_node.chainman->ActiveChain().Tip());
+    const CBlockIndex* deep = tip->GetAncestor(tip->nHeight - 10);
+    CMutableTransaction pay;
+    pay.vin.emplace_back(COutPoint(uint256S("0100000000000000000000000000000000000000000000000000000000000000"), 0));
+    for (int i = 0; i < 15; ++i) pay.vout.emplace_back((100 * COIN) + 100000, script);
+    for (int i = 0; i < 50; ++i) pay.vout.emplace_back((10 * COIN) + 10000, script);
+    const uint256 paid{pay.GetHash()};
+    {
+        LOCK(fixture.wallet->cs_wallet);
+        fixture.wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+        QVERIFY(fixture.wallet->AddToWallet(MakeTransactionRef(std::move(pay)), CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1)));
+    }
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    auto* line = page.findChild<QLabel*>("labelAmountRounds");
+    QVERIFY(line);
+    heights.consensus.nV231ActivationHeight = 1;
+    for (const bool open : {true, false}) {
+        heights.consensus.nDfcnScaleMixingHeightOverride = open ? 1 : std::numeric_limits<int>::max();
+        page.setBalance(fixture.model->wallet().getBalances()); Settle();
+        const QString help = line->toolTip();
+        QVERIFY2(help.startsWith(open ? "Found enough compatible inputs to mix" : "Not enough compatible inputs to mix"), qPrintable(help));
+    }
+    heights.consensus.nDfcnScaleMixingHeightOverride = 1;
+    {
+        LOCK(fixture.wallet->cs_wallet);
+        for (int i = 0; i < 15; ++i) QVERIFY(fixture.wallet->LockCoin(COutPoint(paid, i)));
+    }
+    page.setBalance(fixture.model->wallet().getBalances()); Settle();
+    QVERIFY2(line->toolTip().startsWith("Not enough compatible inputs to mix"), qPrintable(line->toolTip()));
+}
+
 void AbyssTests::sendBalanceKeyless()
 {
     // The Send page's balance in a wallet without private keys. A legacy one
