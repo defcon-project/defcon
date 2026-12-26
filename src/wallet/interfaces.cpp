@@ -390,6 +390,7 @@ public:
     }
     int getRealOutpointCoinJoinRounds(const COutPoint& outpoint) override { return m_wallet->GetRealOutpointCoinJoinRounds(outpoint); }
     bool isFullyMixed(const COutPoint& outpoint) override { return m_wallet->IsFullyMixed(outpoint); }
+    int countFullyMixed(const std::vector<CTxIn>& inputs) override { return m_wallet->CountFullyMixed(inputs); }
 
     TransactionError fillPSBT(int sighash_type,
         bool sign,

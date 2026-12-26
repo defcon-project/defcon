@@ -464,6 +464,14 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
         question_string.append(tr("using") + " <b>" + tr("%1 funds only").arg(strCoinJoinName) + "</b>");
     } else {
         question_string.append(tr("using") + " <b>" + tr("any available funds") + "</b>");
+        // Mixed coins are among them, which the user may want to keep for payments of their own.
+        const int mixed = model->wallet().countFullyMixed(m_current_transaction->getWtx()->vin);
+        if (mixed > 0) {
+            question_string.append("<br />");
+            question_string.append("<span style='" + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_WARNING) + "'>");
+            question_string.append(tr("This payment spends %n coin(s) that this wallet counts as fully mixed.", "", mixed));
+            question_string.append("</span>");
+        }
     }
 
     int messageEntries = formatted.size();

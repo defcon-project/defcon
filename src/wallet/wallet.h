@@ -1226,7 +1226,10 @@ public:
     void ClearCoinJoinRoundsCache();
 
     bool IsDenominated(const COutPoint& outpoint) const;
-    bool IsFullyMixed(const COutPoint& outpoint, DfcnScaleRoundsMemo* dfcn_scale_memo = nullptr) const;
+    //! Fully mixed by the given number of rounds, or by the one that is set now
+    bool IsFullyMixed(const COutPoint& outpoint, DfcnScaleRoundsMemo* dfcn_scale_memo = nullptr, std::optional<int> rounds = std::nullopt) const;
+    //! How many of the inputs are fully mixed, all of them by one number of rounds and one salt
+    int CountFullyMixed(const std::vector<CTxIn>& inputs) const;
 
     bool IsSpent(const uint256& hash, unsigned int n) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 

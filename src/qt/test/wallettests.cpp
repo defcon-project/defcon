@@ -5,6 +5,8 @@
 #include <qt/test/wallettests.h>
 #include <qt/test/util.h>
 
+#include <coinjoin/common.h>
+#include <coinjoin/options.h>
 #include <interfaces/chain.h>
 #include <interfaces/handler.h>
 #include <interfaces/node.h>
@@ -209,6 +211,53 @@ void TestGUI(interfaces::Node& node)
         QCOMPARE(message, QString("Some coins were unselected because they were spent."));
         const bool only_the_spent_one_unselected{coins.IsSelected(unknown) && !coins.IsSelected(spent) && coins.IsSelected(unspent)};
         QVERIFY(only_the_spent_one_unselected);
+    }
+
+    // The question of a payment that spends a fully mixed coin says so. That of another payment does not.
+    {
+        const CAmount amount{CoinJoin::GetStandardDenominations().front()};
+        const CScript script{GetScriptForDestination(PKHash(test.coinbaseKey.GetPubKey()))};
+        COutPoint mixed{InsecureRand256(), 0}; // not the wallet's; then one round more with each transaction, as the wallet counts them
+        {
+            LOCK(wallet->cs_wallet);
+            const CWalletTx& coinbase{wallet->mapWallet.at(wallet->mapWallet.at(txid1).tx->vin.at(0).prevout.hash)};
+            const CWalletTx::Confirmation confirmed{coinbase.m_confirm};
+            for (int round{0}; round <= CCoinJoinClientOptions::GetRounds() + CCoinJoinClientOptions::GetRandomRounds(); ++round) {
+                CMutableTransaction mtx;
+                mtx.vin.emplace_back(mixed);
+                mtx.vout.emplace_back(amount, script);
+                const CTransactionRef tx{MakeTransactionRef(mtx)};
+                QVERIFY(wallet->AddToWallet(tx, confirmed));
+                mixed = COutPoint{tx->GetHash(), 0};
+            }
+            QVERIFY(wallet->IsFullyMixed(mixed));
+            for (const auto& [_, coins] : wallet->ListCoins()) {
+                for (const COutput& coin : coins) {
+                    if (coin.tx->GetHash() != mixed.hash) wallet->LockCoin(COutPoint{coin.tx->GetHash(), uint32_t(coin.i)});
+                }
+            }
+        }
+        const auto question = [&sendCoinsDialog] {
+            SendCoinsEntry* entry = qobject_cast<SendCoinsEntry*>(sendCoinsDialog.findChild<QVBoxLayout*>("entries")->itemAt(0)->widget());
+            entry->findChild<QValidatedLineEdit*>("payTo")->setText(QString::fromStdString(EncodeDestination(PKHash())));
+            entry->findChild<BitcoinAmountField*>("payAmount")->setValue(5 * COIN);
+            QString text;
+            ConfirmSend(&text, /*cancel=*/true);
+            const bool invoked = QMetaObject::invokeMethod(&sendCoinsDialog, "sendButtonClicked", Q_ARG(bool, false));
+            assert(invoked);
+            return text;
+        };
+        const QString notice{"This payment spends 1 coin(s) that this wallet counts as fully mixed."};
+        const QString of_the_mixed_coin{question()};
+        QVERIFY2(of_the_mixed_coin.contains(notice), qPrintable(of_the_mixed_coin));
+        {
+            LOCK(wallet->cs_wallet);
+            wallet->UnlockAllCoins();
+            wallet->LockCoin(mixed);
+        }
+        const QString of_other_coins{question()};
+        QVERIFY2(of_other_coins.contains("Are you sure you want to send?") && !of_other_coins.contains("fully mixed"), qPrintable(of_other_coins));
+        WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
     }
 
     // Check current balance on OverviewPage
