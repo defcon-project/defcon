@@ -79,6 +79,8 @@
 #include <validation.h>
 #include <util/check.h>
 #include <wallet/coincontrol.h>
+#include <coinjoin/client.h>
+#include <coinjoin/context.h>
 #include <wallet/wallet.h>
 
 #ifndef WIN32
@@ -14110,6 +14112,143 @@ void AbyssTests::receiveUsedAddresses()
     later.setModel(fixture.model.get());
     later.resize(1280, 850); later.show(); Settle();
     QCOMPARE(later.findChild<QLabel*>("abyssReceiveAddress")->text(), fourth);
+}
+
+void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, int session_id, const CDeterministicMNCPtr& masternode)
+{
+    LOCK(clientman.cs_deqsessions);
+    clientman.deqSessions.at(0).SetState(state);
+    clientman.deqSessions.at(0).nSessionID = session_id;
+    clientman.deqSessions.at(0).mixingMasternode = masternode;
+}
+
+void AbyssTests::coinJoinStateLine()
+{
+    // Abyss's card says in one line what mixing does now, without the advanced
+    // interface too: why nothing is mixed, or since when. Before, it only said
+    // Enabled. The classic themes have no such line.
+    const int backups = nWalletBackups;
+    const auto restore_settings = interfaces::MakeHandler([backups] {
+        nWalletBackups = backups;
+        SetMockTime(0);
+    });
+    nWalletBackups = 10;
+    RestoreAppearance restore;
+    Theme("Abyss");
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    NodeContext& node = fixture.chain.m_node;
+    QVERIFY(node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    if (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+    fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    page.resize(1280, 850);
+    page.show(); Settle();
+    auto* line = page.findChild<QLabel*>("coinJoinState");
+    auto* status = page.findChild<QLabel*>("labelCoinJoinEnabled");
+    QVERIFY(line && status && line->wordWrap()); // a long line does not widen the page
+    const auto manager = [&node](const std::function<void(CCoinJoinClientManager&)>& func) {
+        node.cj_ctx->walletman->DoForClient("", [&func](CCoinJoinClientManager& manager) { func(manager); });
+    };
+    const auto says = [&](const QString& text) {
+        manager([](auto& mixing) { mixing.UpdateActivity(); }); // the scheduler's, each second
+        QMetaObject::invokeMethod(&page, "updateCoinJoinState"); Settle();
+        QVERIFY2(line->text() == text && line->isHidden() == text.isEmpty(), qPrintable(line->text() + " / " + text));
+    };
+    const auto start = [&] { manager([](auto& mixing) { mixing.StartMixing(); }); };
+    CBlockIndex tip;
+    tip.nHeight = 100;
+    manager([&tip](auto& mixing) { mixing.UpdatedBlockTip(&tip); });
+    int64_t now{GetTime()};
+    SetMockTime(now);
+
+    says("");
+    QCOMPARE(status->text(), QString("Disabled"));
+    start();
+    QMetaObject::invokeMethod(&page, "updateCoinJoinState"); Settle();
+    QVERIFY2(line->isHidden(), qPrintable(line->text())); // the client has not said anything yet
+    says("Mixing in progress…");
+    page.coinJoinStatus(true); Settle();
+    QCOMPARE(status->text(), QString("Enabled"));
+    // The wallet has no money. What the session does at a masternode comes first.
+    manager([&node](auto& mixing) { mixing.DoAutomaticDenominating(*node.chainman, *node.connman, *node.mempool); });
+    says("Not enough funds to mix.");
+    manager([](auto& mixing) { SetSessionStateForTest(mixing, POOL_STATE_QUEUE, 7, nullptr); });
+    says("Waiting for other participants");
+    QVERIFY(line->toolTip().contains("several participants"));
+    SetMockTime(now += 5 * 60 - 1);
+    says("Waiting for other participants");
+    SetMockTime(now += 1);
+    says("No mix for " + GUIUtil::formatNiceTimeOffset(5 * 60));
+    QVERIFY(line->toolTip().contains("several participants"));
+    manager([](auto& mixing) { SetSessionStateForTest(mixing, POOL_STATE_SIGNING, 7, nullptr); });
+    says("Mixing in progress…");
+    manager([](auto& mixing) { SetSessionStateForTest(mixing, POOL_STATE_IDLE, 0, nullptr); });
+    says("Not enough funds to mix.");
+    manager([](auto& mixing) { mixing.SetAttemptEnd(interfaces::CoinJoin::Activity::TARGET_REACHED); });
+    says("Nothing to mix now");
+
+    node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+    says("Waiting for sync");
+    node.mn_sync->SwitchToNextAsset();
+    says("Nothing to mix now");
+
+    // A classic theme takes the line away at once, also when nothing else is updated.
+    node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+    Theme("Dark"); Settle();
+    QVERIFY(line->isHidden() && line->text().isEmpty());
+    Theme("Abyss"); Settle();
+    QCOMPARE(line->text(), QString("Waiting for sync"));
+    QCOMPARE(status->text(), QString("Enabled"));
+    node.mn_sync->SwitchToNextAsset();
+
+    const SecureString passphrase{"coinjoin-test-passphrase"};
+    QVERIFY(fixture.wallet->EncryptWallet(passphrase) && fixture.wallet->Unlock(passphrase));
+    fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+    start();
+    says("Mixing in progress…");
+    QVERIFY(fixture.wallet->Lock());
+    says("Paused: wallet locked");
+    QVERIFY(fixture.wallet->Unlock(passphrase));
+    says("Mixing in progress…");
+    // Whether the wallet has the backup by now that its last attempt missed, the page does not know: it says nothing of it.
+    manager([](auto& mixing) { mixing.SetAttemptEnd(interfaces::CoinJoin::Activity::NO_BACKUP); });
+    says("");
+    SetMockTime(now += 5 * 60);
+    says("No mix for " + GUIUtil::formatNiceTimeOffset(5 * 60));
+
+    // The line follows by itself, also on a page that was opened while no wallet could get a backup, whose other timer never starts. That of the
+    // first page would stop mixing then.
+    for (auto* timer : page.findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) timer->disconnect();
+    nWalletBackups = 0;
+    OverviewPage second;
+    second.setClientModel(fixture.client.get());
+    second.setWalletModel(fixture.model.get());
+    start();
+    manager([](auto& mixing) {
+        mixing.SetAttemptEnd(interfaces::CoinJoin::Activity::TARGET_REACHED);
+        mixing.UpdateActivity();
+    });
+    auto* its_line = second.findChild<QLabel*>("coinJoinState");
+    QTRY_COMPARE_WITH_TIMEOUT(its_line->text(), QString("Nothing to mix now"), 3000);
+    manager([](auto& mixing) { mixing.StopMixing(); });
+    QTRY_VERIFY_WITH_TIMEOUT(its_line->text().isEmpty() && its_line->isHidden(), 3000);
+    // A backup that failed is said also when mixing is off for it.
+    nWalletBackups = -1;
+    says("ERROR! Failed to create automatic backup");
+    QCOMPARE(line->toolTip(), QString("see debug.log for details."));
+    // Another wallet was locked when its backup was made: that is no backup that this one needs.
+    nWalletBackups = -2;
+    says("Automatic wallet backups are off");
+    start();
+    manager([](auto& mixing) { mixing.SetAttemptEnd(interfaces::CoinJoin::Activity::NO_BACKUP); });
+    says("Automatic wallet backups are off");
+    nWalletBackups = -1;
+    says("ERROR! Failed to create automatic backup");
+    // They are on again, and the client has not tried again yet: nothing is asked of the user.
+    nWalletBackups = 10;
+    says("");
 }
 
 void AbyssTests::coinJoinProgressWithoutInputs()

@@ -18,6 +18,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <psbt.h>
 #include <string>
 #include <tuple>
@@ -51,6 +52,7 @@ struct WalletTxOut;
 struct WalletTxStatus;
 namespace CoinJoin {
 class Loader;
+enum class Activity;
 }
 
 using WalletOrderForm = std::vector<std::pair<std::string, std::string>>;
@@ -95,6 +97,9 @@ public:
 
     //! Automatically backup up wallet. False without an error or a warning if something, as a rescan, uses its database now.
     virtual bool autoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings) = 0;
+
+    //! What mixing does, and since when the wallet has finished no mix. Nothing while mixing is off. Does not lock.
+    virtual std::optional<std::pair<CoinJoin::Activity, int64_t>> getMixingActivity() = 0;
 
     //! Get the number of keys since the last auto backup
     virtual int64_t getKeysLeftSinceAutoBackup() = 0;

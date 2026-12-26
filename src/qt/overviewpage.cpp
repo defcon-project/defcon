@@ -24,7 +24,12 @@
 #include <interfaces/coinjoin.h>
 #include <interfaces/node.h>
 #include <pos/minter.h>
+#include <util/time.h>
+#include <util/translation.h>
 #include <wallet/wallet.h>
+
+#include <tuple>
+#include <utility>
 
 #include <QFrame>
 #include <QFontMetricsF>
@@ -443,6 +448,16 @@ OverviewPage::OverviewPage(QWidget* parent) :
     m_total_size_policy = ui->labelTotal->sizePolicy();
     m_total_minimum_height = ui->labelTotal->minimumHeight();
     m_coinjoin_form_spacing = ui->coinJoinFormLayout->horizontalSpacing();
+
+    m_cj_state = new QLabel(ui->frameCoinJoin);
+    m_cj_state->setObjectName("coinJoinState");
+    m_cj_state->setWordWrap(true);
+    m_cj_state->hide();
+    ui->VerticalLayout_PS1->insertWidget(ui->VerticalLayout_PS1->indexOf(ui->coinJoinFormLayout) + 1, m_cj_state);
+    // The page's own timer stops when CoinJoin is not available
+    auto* const state_timer{new QTimer(this)};
+    connect(state_timer, &QTimer::timeout, this, &OverviewPage::updateCoinJoinState);
+    state_timer->start(1000);
     for (QLabel* label : ui->frame->findChildren<QLabel*>()) label->installEventFilter(this);
     installEventFilter(this);
     ui->frameCoinJoin->installEventFilter(this);
@@ -621,6 +636,7 @@ void OverviewPage::updateThemePresentation()
         updateStakingCard();
         updateNextLevel();
         updateCoinJoinCard();
+        updateCoinJoinState();
         updateColumnStretch();
     }
     ui->topLayout->setContentsMargins(11, 11, 11, 11);
@@ -1956,6 +1972,53 @@ void OverviewPage::updateAdvancedCJUI(bool fShowAdvancedCJUI)
 
     this->fShowAdvancedCJUI = fShowAdvancedCJUI;
     coinJoinStatus(true);
+}
+
+std::pair<QString, QString> OverviewPage::coinJoinState() const
+{
+    using interfaces::CoinJoin::Activity;
+    const auto mixing{walletModel->wallet().getMixingActivity()};
+    // No wallet gets a backup now, and this page stops the mixing of its own: one has failed, which lasts until the next start, or a wallet was
+    // locked when its backup was made. The number is read once.
+    const int backups{nWalletBackups};
+    const std::pair<QString, QString> backups_off{backups == -1 ? std::make_pair(tr("ERROR! Failed to create automatic backup"), tr("see debug.log for details."))
+                                                                : std::make_pair(tr("Automatic wallet backups are off"), tr("A wallet was locked when its backup was made."))};
+    if (!mixing) return backups < 0 ? backups_off : std::pair<QString, QString>{};
+    const auto [activity, no_mix_since] = *mixing;
+    if (!clientModel->masternodeSync().isBlockchainSynced()) return {tr("Waiting for sync"), ""};
+    // in the client's own words
+    const QString in_progress{QString::fromStdString(_("Mixing in progress…").translated)};
+    const QString help{tr("A mix needs several participants at the same time, so it can take a while.")};
+    const int64_t without_mix{GetTime() - no_mix_since};
+    switch (activity) {
+    case Activity::LOCKED: return {tr("Paused: wallet locked"), ""};
+    case Activity::NONE: return {};
+    case Activity::NO_BACKUP:
+        if (backups < 0) return backups_off;
+        if (without_mix < 5 * 60) return {}; // the wallet can have its backup by now
+        break;
+    case Activity::MIXING: return {in_progress, ""};
+    case Activity::TARGET_REACHED: return {tr("Nothing to mix now"), ""};
+    case Activity::NO_FUNDS: return {QString::fromStdString(_("Not enough funds to mix.").translated), ""};
+    case Activity::WAITING:
+    case Activity::SEARCHING: break;
+    } // no default case, so the compiler can warn about missing cases
+    // A few minutes without one are no news.
+    if (without_mix >= 5 * 60) return {tr("No mix for %1").arg(GUIUtil::formatNiceTimeOffset(without_mix)), help};
+    return {activity == Activity::WAITING ? tr("Waiting for other participants") : in_progress, help};
+}
+
+void OverviewPage::updateCoinJoinState()
+{
+    if (m_cj_state == nullptr) return;
+    QString state, help;
+    if (GUIUtil::isModernTheme() && walletModel != nullptr && clientModel != nullptr && !clientModel->node().shutdownRequested() &&
+        !clientModel->node().isMasternode() && clientModel->coinJoinOptions().isEnabled()) {
+        std::tie(state, help) = coinJoinState();
+    }
+    if (m_cj_state->text() != state) m_cj_state->setText(state);
+    m_cj_state->setToolTip(help);
+    if (m_cj_state->isHidden() != state.isEmpty()) m_cj_state->setVisible(!state.isEmpty());
 }
 
 void OverviewPage::coinJoinStatus(bool fForce)

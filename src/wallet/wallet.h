@@ -1107,6 +1107,11 @@ public:
     void StopMixing() { m_mixing = false; }
     bool IsMixing() const { return m_mixing; }
 
+    //! What mixing does, and since when the wallet has finished no mix: its last one, or the start of mixing. The CoinJoin client
+    //! writes them, the activity once a second. They are read without a lock, so that the page never waits for the wallet or the client.
+    std::atomic<interfaces::CoinJoin::Activity> m_mixing_activity{interfaces::CoinJoin::Activity::NONE};
+    std::atomic<int64_t> m_no_mix_since{0};
+
     // Map from governance object hash to governance object, they are added by gobject_prepare.
     std::map<uint256, Governance::Object> m_gobjects;
 

@@ -14,6 +14,17 @@ class CWallet;
 
 namespace interfaces {
 namespace CoinJoin {
+//! What mixing does while it is on
+enum class Activity {
+    NONE,           //!< the client has said nothing since the start; it never does where its maintenance does not run, as with -blocksonly
+    LOCKED,         //!< the wallet is locked, and nothing new is started
+    SEARCHING,      //!< none of the others: it makes coins, or looks for a queue
+    WAITING,        //!< a masternode has the wallet in a queue that waits for others
+    MIXING,         //!< a masternode has a mix with the wallet's coins under way
+    TARGET_REACHED, //!< the last attempt found nothing to mix: the target is reached, or the user has locked what is missing
+    NO_FUNDS,       //!< the last attempt found too little to mix
+    NO_BACKUP,      //!< the last attempt ended for want of a backup: the wallet needed one first, or no wallet gets one now
+};
 //! Interface for the wallet constrained src/coinjoin part of a dash node (dashd process).
 class Client
 {

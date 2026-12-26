@@ -155,6 +155,11 @@ private:
     bool m_cj_widgets_last_visible{false};
     bool m_cj_widgets_last_show_advanced{false};
     int64_t m_cj_last_progress_time{0};
+    //! What mixing does now, in a line of its own on Abyss's card, and its help. Empty while it is off
+    QLabel* m_cj_state{nullptr};
+    std::pair<QString, QString> coinJoinState() const;
+    //! Waits for no lock of the wallet or of its CoinJoin client, so it runs each second whatever they do
+    Q_INVOKABLE void updateCoinJoinState();
     int cachedNumISLocks;
 
     TxViewDelegate *txdelegate;

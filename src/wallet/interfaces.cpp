@@ -168,6 +168,11 @@ public:
         bool in_use{false}; // the GUI's thread does not wait for the database
         return m_wallet->AutoBackupWallet(wallet_path, error_string, warnings, /*made=*/nullptr, &in_use);
     }
+    std::optional<std::pair<interfaces::CoinJoin::Activity, int64_t>> getMixingActivity() override
+    {
+        if (!m_wallet->IsMixing()) return std::nullopt;
+        return std::make_pair(m_wallet->m_mixing_activity.load(), m_wallet->m_no_mix_since.load());
+    }
     int64_t getKeysLeftSinceAutoBackup() override { return m_wallet->nKeysLeftSinceAutoBackup; }
     std::string getWalletName() override { return m_wallet->GetName(); }
     bool getNewDestination(const std::string label, CTxDestination& dest) override

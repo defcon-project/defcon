@@ -405,6 +405,7 @@ static RPCHelpMan getcoinjoininfo()
                             {RPCResult::Type::NUM, "denoms_hardcap", "Maximum limit of how many inputs of each denominated amount but the largest, 10.0001, to create"},
                             {RPCResult::Type::NUM, "queue_size", "How many queues there are currently on the network"},
                             {RPCResult::Type::BOOL, "running", "Whether mixing is currently running"},
+                            {RPCResult::Type::NUM_TIME, "no_mix_since", /* optional */ true, "Only while mixing is running: when the wallet last finished a mix, or when mixing was started if it has finished none since, in " + UNIX_EPOCH_TIME},
                             {RPCResult::Type::ARR, "sessions", "",
                             {
                                 {RPCResult::Type::OBJ, "", "",
@@ -463,6 +464,13 @@ static RPCHelpMan getcoinjoininfo()
         obj.pushKV("keys_left", wallet->nKeysLeftSinceAutoBackup.load());
         if (wallet->nKeysLeftSinceAutoBackup < COINJOIN_KEYS_THRESHOLD_WARNING) {
             warning_msg = "WARNING: keypool is almost depleted!";
+        }
+        if (nWalletBackups == -1) {
+            if (!warning_msg.empty()) warning_msg += " ";
+            warning_msg += "An automatic wallet backup failed, see debug.log for details. Legacy wallets start no new mix until the node is restarted.";
+        } else if (nWalletBackups == -2) {
+            if (!warning_msg.empty()) warning_msg += " ";
+            warning_msg += "Automatic wallet backups are off, because a wallet was locked when its backup was made. Legacy wallets start no new mix while they are off.";
         }
     }
     obj.pushKV("warnings", warning_msg);

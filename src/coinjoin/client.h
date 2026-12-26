@@ -7,6 +7,7 @@
 
 #include <coinjoin/util.h>
 #include <coinjoin/coinjoin.h>
+#include <interfaces/coinjoin.h>
 
 #include <protocol.h>
 #include <util/ranges.h>
@@ -191,6 +192,8 @@ private:
     CPendingDsaRequest pendingDsaRequest;
     std::atomic<CAmount> m_session_budget{0}; // the budget the session joined or started its queue with
 
+    std::atomic<bool> m_queue_ready{false}; // the masternode has said that its queue is complete
+
     // Test seams (wallet/test/coinjoin_tests.cpp): the ready step's selection and the whole ready step with a given
     // session budget, one dry PrepareDenominate over a range of round counts, the collateral maker and the creator.
     friend bool MakeCollateralAmountsForTest(CCoinJoinClientSession& session);
@@ -208,6 +211,7 @@ private:
     friend bool MakeCollateralAmountsOrdinaryForTest(CCoinJoinClientSession& session);
     friend bool StartNewDfcnScaleQueueForTest(CCoinJoinClientSession& session, const std::array<CAmount, 3>& work,
                                               CConnman& connman);
+    friend void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, int session_id, const CDeterministicMNCPtr& masternode);
     friend uint256 CollateralTxHashForTest(const CCoinJoinClientSession& session);
     friend COutPoint CollateralCoinForTest(const CCoinJoinClientSession& session);
     // The end of a mix with the given input, signed or not, and another locked coin, the collateral's.
@@ -310,6 +314,10 @@ public:
 
     bool CheckTimeout();
 
+    /// Whether a masternode has accepted the session, and its queue still waits for others
+    bool WaitsForOthers() const { return nState == POOL_STATE_QUEUE && nSessionID != 0 && !m_queue_ready; }
+    void SetQueueReady() { m_queue_ready = true; }
+
     void GetJsonInfo(UniValue& obj) const;
 };
 
@@ -377,6 +385,10 @@ private:
     int m_tick{0};
     int m_do_auto_next_run{COINJOIN_AUTO_TIMEOUT_MIN};
 
+    std::atomic<interfaces::CoinJoin::Activity> m_attempt_end{interfaces::CoinJoin::Activity::SEARCHING};
+    std::atomic<bool> m_seen_locked{false}; // whether the wallet was locked when UpdateActivity last could look
+    friend void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, int session_id, const CDeterministicMNCPtr& masternode);
+
     bool WaitForAnotherBlock() const;
 
     //! An input of a mix that succeeded, still locked: the wallet has not seen the transaction that spends it.
@@ -428,6 +440,13 @@ public:
     void StopMixing();
     bool IsMixing() const;
     void ResetPool() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+
+    //! What the last attempt of a session found: SEARCHING if it had something to do.
+    void SetAttemptEnd(interfaces::CoinJoin::Activity end) { m_attempt_end = end; }
+    //! Tell the wallet what its mixing does now. What a session does at a masternode comes before what the last attempt found.
+    void UpdateActivity() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+    //! The masternode says that its queue is complete, so none of the sessions there waits for others any more.
+    void QueueReady(const uint256& protx_hash) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 
     bilingual_str GetStatuses() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
     std::string GetSessionDenoms() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
