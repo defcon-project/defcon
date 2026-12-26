@@ -125,6 +125,7 @@
 60   feature_llmq_dkg_invalid_share.py      # a DKG contribution share that decrypts to an invalid secret key: the receivers complain instead of stopping, the sender justifies, every member stays valid
 58   p2p_tx_download.py                     # transaction announcements: a getdata to each announcing peer in turn, the in-flight limits, expiry
 57   feature_pos_verifychain.py             # R-03: verifychain at level 4 on a proof-of-stake chain, and the indexed restart it gates
+55   p2p_coinjoin_full_mix.py               # two wallets with ordinary money only make coins of it and mix them until one of them is done; a payment then takes a mixed coin, and an ordinary one of the same amount none
 51   feature_pos_double_sign.py             # a stake signed twice is counted once and changes nothing else
 50   feature_llmq_is_named_quorum_window.py # an InstantSend lock signed by the quorum that has just left the signing-active set, right after a new commitment
 45   rpc_psbt.py                            # PSBTs: create, update, sign, combine, finalize, analyze, and the malformed and out-of-range ones refused
