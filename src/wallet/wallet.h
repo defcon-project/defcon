@@ -1219,7 +1219,6 @@ public:
     // passes its DfcnScaleRoundsMemo, so the DFCN-scale coins' histories are walked once for all of them (CJ4)
     int GetRealOutpointCoinJoinRounds(const COutPoint& outpoint, int nRounds = 0, DfcnScaleRoundsMemo* dfcn_scale_memo = nullptr) const;
     // respect current settings
-    int GetCappedOutpointCoinJoinRounds(const COutPoint& outpoint) const;
     // drop the internal cache to let Get...Rounds recalculate CJ balance from scratch and notify UI
     void ClearCoinJoinRoundsCache();
 
@@ -1357,8 +1356,18 @@ public:
                        CAmount* dfcn_scale_anonymized = nullptr, CAmount* dfcn_scale_denominated = nullptr) const;
 
     CAmount GetAnonymizableBalance(bool fSkipDenominated = false, bool fSkipUnconfirmed = true) const;
-    float GetAverageAnonymizedRounds() const;
-    CAmount GetNormalizedAnonymizedBalance() const;
+    /** What the progress of mixing shows, zero while CoinJoin is disabled. The coins of the DFCN-scale amounts are mixed
+     *  whatever the target is, so they are kept apart from those of the five small amounts, which the target counts. Of
+     *  them only those count that are fully mixed or that mixing takes: not one that the user locked before, nor one that
+     *  this wallet cannot mix, which GetAnonymizableBalance counts as ordinary funds. */
+    struct MixingProgress {
+        CAmount m_normalized{0};            //! small coins, each counted by its share of the rounds the user asks for
+        CAmount m_dfcn_scale{0};            //! DFCN-scale coins
+        CAmount m_dfcn_scale_normalized{0}; //! the same by their rounds
+        CAmount m_dfcn_scale_mixed{0};      //! the fully mixed ones of them
+        float m_average_rounds{0};          //! of all these coins, small ones too
+    };
+    MixingProgress GetMixingProgress() const;
 
     bool GetBudgetSystemCollateralTX(CTransactionRef& tx, uint256 hash, CAmount amount, const COutPoint& outpoint=COutPoint()/*defaults null*/);
     CAmount GetAvailableBalance(const CCoinControl* coinControl = nullptr) const;

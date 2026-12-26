@@ -45,6 +45,7 @@ namespace interfaces {
 class Handler;
 struct WalletAddress;
 struct WalletBalances;
+struct WalletMixingProgress;
 struct WalletTx;
 struct WalletTxOut;
 struct WalletTxStatus;
@@ -229,11 +230,8 @@ public:
     //! Get denominated balance.
     virtual CAmount getDenominatedBalance(bool unconfirmed) = 0;
 
-    //! Get normalized anonymized balance.
-    virtual CAmount getNormalizedAnonymizedBalance() = 0;
-
-    //! Get average anonymized rounds.
-    virtual CAmount getAverageAnonymizedRounds() = 0;
+    //! Get what the progress of mixing shows.
+    virtual WalletMixingProgress getMixingProgress() = 0;
 
     //! Get available balance.
     virtual CAmount getAvailableBalance(const CCoinControl& coin_control) = 0;
@@ -402,6 +400,18 @@ struct WalletBalances
                unconfirmed_watch_only_balance != prev.unconfirmed_watch_only_balance ||
                immature_watch_only_balance != prev.immature_watch_only_balance;
     }
+};
+
+//! What the progress of mixing shows (CWallet::MixingProgress), beside the balances of the five small amounts. The
+//! DFCN-scale coins are those that this wallet can mix, fully mixed or not, whatever the target is, but none that the user
+//! locked before it was fully mixed.
+struct WalletMixingProgress
+{
+    CAmount normalized_balance = 0; //!< small coins, each counted by its share of the rounds the user asks for
+    CAmount dfcn_scale_balance = 0;
+    CAmount dfcn_scale_normalized_balance = 0;
+    CAmount dfcn_scale_anonymized_balance = 0;
+    float average_rounds = 0; //!< of the small and the DFCN-scale coins
 };
 
 // Wallet transaction information.

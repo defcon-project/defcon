@@ -1811,13 +1811,6 @@ int CWallet::GetRealOutpointCoinJoinRounds(const COutPoint& outpoint, int nRound
 }
 
 // respect current settings
-int CWallet::GetCappedOutpointCoinJoinRounds(const COutPoint& outpoint) const
-{
-    LOCK(cs_wallet);
-    int realCoinJoinRounds = GetRealOutpointCoinJoinRounds(outpoint);
-    return realCoinJoinRounds > CCoinJoinClientOptions::GetRounds() ? CCoinJoinClientOptions::GetRounds() : realCoinJoinRounds;
-}
-
 void CWallet::ClearCoinJoinRoundsCache()
 {
     LOCK(cs_wallet);
@@ -2986,52 +2979,6 @@ CAmount CWallet::GetAnonymizableBalance(bool fSkipDenominated, bool fSkipUnconfi
 
 // Note: calculated including unconfirmed,
 // that's ok as long as we use it for informational purposes only
-float CWallet::GetAverageAnonymizedRounds() const
-{
-    if (!CCoinJoinClientOptions::IsEnabled()) return 0;
-
-    int nTotal = 0;
-    int nCount = 0;
-
-    LOCK(cs_wallet);
-    for (const auto& outpoint : setWalletUTXO) {
-        // The five amounts of v23.0.0, as the mixing target counts them (CJ4-B note § 1.4).
-        const auto it = mapWallet.find(outpoint.hash);
-        if (it == mapWallet.end() || outpoint.n >= it->second.tx->vout.size() ||
-            !CoinJoin::IsDenominatedAmount(it->second.tx->vout[outpoint.n].nValue)) continue;
-
-        nTotal += GetCappedOutpointCoinJoinRounds(outpoint);
-        nCount++;
-    }
-
-    if(nCount == 0) return 0;
-
-    return (float)nTotal/nCount;
-}
-
-// Note: calculated including unconfirmed,
-// that's ok as long as we use it for informational purposes only
-CAmount CWallet::GetNormalizedAnonymizedBalance() const
-{
-    if (!CCoinJoinClientOptions::IsEnabled()) return 0;
-
-    CAmount nTotal = 0;
-
-    LOCK(cs_wallet);
-    for (const auto& outpoint : setWalletUTXO) {
-        const auto it = mapWallet.find(outpoint.hash);
-        if (it == mapWallet.end()) continue;
-
-        CAmount nValue = it->second.tx->vout[outpoint.n].nValue;
-        if (!CoinJoin::IsDenominatedAmount(nValue)) continue;
-        if (it->second.GetDepthInMainChain() < 0) continue;
-
-        int nRounds = GetCappedOutpointCoinJoinRounds(outpoint);
-        nTotal += nValue * nRounds / CCoinJoinClientOptions::GetRounds();
-    }
-
-    return nTotal;
-}
 
 CAmount CWallet::GetAvailableBalance(const CCoinControl* coinControl) const
 {
@@ -4117,6 +4064,55 @@ std::array<CAmount, 3> CWallet::GetDfcnScaleMixingWork() const
         }
     }
     return work;
+}
+
+// Note: calculated including unconfirmed,
+// that's ok as long as we use it for informational purposes only
+CWallet::MixingProgress CWallet::GetMixingProgress() const
+{
+    MixingProgress ret;
+    if (!CCoinJoinClientOptions::IsEnabled()) return ret;
+
+    const int asked{CCoinJoinClientOptions::GetRounds()};
+    int64_t total_rounds{0}, coins{0};
+    const auto add = [&](CAmount& normalized, CAmount value, int rounds) {
+        normalized += value * rounds / asked;
+        total_rounds += rounds;
+        ++coins;
+    };
+
+    LOCK(cs_wallet);
+    for (const auto& outpoint : setWalletUTXO) {
+        const auto it = mapWallet.find(outpoint.hash);
+        if (it == mapWallet.end() || outpoint.n >= it->second.tx->vout.size()) continue;
+        const CAmount value{it->second.tx->vout[outpoint.n].nValue};
+        if (!CoinJoin::IsDenominatedAmount(value) || it->second.GetDepthInMainChain() < 0) continue;
+        add(ret.m_normalized, value, std::min(asked, GetRealOutpointCoinJoinRounds(outpoint)));
+    }
+
+    DfcnScaleRoundsMemo dfcn_scale_memo; // CJ4: the coins' histories are walked once for the whole sum
+    for (const CWalletTx* wtx : GetSpendableTXs()) {
+        if (!wtx->HasDfcnScaleOutput() || wtx->GetBlocksToMaturity() > 0) continue;
+        // As AvailableCoins: not of a conflicted transaction, nor of one that is abandoned or not in the mempool.
+        const int depth{wtx->GetDepthInMainChain()};
+        if (depth < 0 || (depth == 0 && !wtx->InMempool())) continue;
+        const uint256 hash{wtx->GetHash()};
+        for (unsigned int i = 0; i < wtx->tx->vout.size(); ++i) {
+            const CTxOut& txout{wtx->tx->vout[i]};
+            // One that is no candidate is ordinary funds to this wallet, mixed or not, and counted with those.
+            if (!IsDfcnScaleCandidate(*this, txout) || !(IsMine(txout) & ISMINE_SPENDABLE) || IsSpent(hash, i)) continue;
+            const COutPoint outpoint(hash, i);
+            const bool mixed{IsFullyMixed(outpoint, &dfcn_scale_memo)};
+            // A coin that is not mixed yet counts if mixing takes it: a lock is a session's then, not the user's.
+            if (!mixed && IsLockedCoin(hash, i) && !m_mixing_locks.count(outpoint)) continue;
+            ret.m_dfcn_scale += txout.nValue;
+            if (mixed) ret.m_dfcn_scale_mixed += txout.nValue;
+            add(ret.m_dfcn_scale_normalized, txout.nValue,
+                mixed ? asked : std::min(asked, GetRealOutpointCoinJoinRounds(outpoint, 0, &dfcn_scale_memo)));
+        }
+    }
+    if (coins > 0) ret.m_average_rounds = static_cast<float>(total_rounds) / coins;
+    return ret;
 }
 
 int CWallet::CountInputsWithAmount(CAmount nInputAmount) const
