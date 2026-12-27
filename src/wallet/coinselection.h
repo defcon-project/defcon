@@ -11,6 +11,7 @@
 #include <random.h>
 
 #include <map>
+#include <utility>
 
 //! target minimum change amount
 static constexpr CAmount MIN_CHANGE{COIN / 100};
@@ -132,5 +133,8 @@ using DenominationCount = std::map<CAmount, int64_t>;
 
 //! The coins that make the least sum that is not less than an amount: of all choices for that sum the one with the fewest. Empty if there are too few.
 DenominationCount LeastDenominations(const DenominationCount& coins, CAmount amount);
+
+//! What coins of denominations make beside an amount: the largest sum that is not more, and the least one that is not less. 0 where there is none.
+std::pair<CAmount, CAmount> NearestDenominationSums(const DenominationCount& coins, CAmount amount);
 
 #endif // BITCOIN_WALLET_COINSELECTION_H

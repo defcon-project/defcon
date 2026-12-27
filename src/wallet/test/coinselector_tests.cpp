@@ -632,6 +632,36 @@ BOOST_AUTO_TEST_CASE(least_sum_of_mixed_coins)
     }
 }
 
+// The sums that coins of denominations make nearest to an amount, compared with all sums that up to three coins of five amounts make.
+BOOST_AUTO_TEST_CASE(nearest_sums_of_mixed_coins)
+{
+    std::array<CAmount, 8> sorted{CoinJoin::vecDenominationsByBit};
+    std::sort(sorted.begin(), sorted.end());
+    BOOST_CHECK(NearestDenominationSums({}, COIN) == std::make_pair(CAmount{0}, CAmount{0}));
+    for (const CAmount amount : {MAX_MONEY + 1, std::numeric_limits<CAmount>::max(), CAmount{-1}}) BOOST_CHECK(NearestDenominationSums({{COIN, 1}}, amount) == std::make_pair(CAmount{0}, CAmount{0}));
+    for (int n{0}; n < 300; ++n) {
+        const size_t first = InsecureRandRange(4);
+        DenominationCount coins;
+        std::set<CAmount> sums{0};
+        CAmount total{0};
+        for (size_t i{0}; i < 5; ++i) {
+            const int64_t count = InsecureRandRange(4);
+            if (count > 0) coins[sorted[first + i]] = count;
+            total += count * sorted[first + i];
+            std::set<CAmount> more;
+            for (const CAmount sum : sums) {
+                for (int64_t coin{0}; coin <= count; ++coin) more.insert(sum + coin * sorted[first + i]);
+            }
+            sums = std::move(more);
+        }
+        const CAmount amount{1 + CAmount(InsecureRandRange(total + sorted[first]))};
+        const auto above{sums.lower_bound(amount)};
+        const auto nearest{NearestDenominationSums(coins, amount)};
+        BOOST_REQUIRE_EQUAL(nearest.first, *std::prev(sums.upper_bound(amount)));
+        BOOST_REQUIRE_EQUAL(nearest.second, above == sums.end() ? 0 : *above);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(ApproximateBestSubset)
 {
     std::unique_ptr<CWallet> wallet = std::make_unique<CWallet>(m_node.chain.get(), /* coinjoin_loader = */ nullptr, "", CreateMockWalletDatabase());

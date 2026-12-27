@@ -1043,6 +1043,9 @@ private:
     /** A payment from fully mixed coins only, for which the choice at random found none that do. What they hold more than the amount is the fee, as
      *  there is no change. So this one goes through the sums that they make, from the least up, and takes the first that pays. */
     bool CreateMixedTransaction(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, CCoinControl coin_control, FeeCalculation& fee_calc_out, bool sign, int nExtraPayloadSize);
+    /** For a payment that fully mixed coins could not make: amounts that they can, as a sentence, or none. One below, and one above that the next
+     *  larger sum of coins pays, each a round one. Each was tried with these coins and this fee rate, by the search that a payment of it ends with. */
+    bilingual_str SuggestMixedAmounts(const CRecipient& recipient, const CCoinControl& coin_control, int nExtraPayloadSize);
 
     /**
      * Catch wallet up to current chain, scanning new blocks, updating the best

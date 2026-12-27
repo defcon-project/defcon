@@ -274,6 +274,17 @@ DenominationCount LeastDenominations(const DenominationCount& coins, CAmount amo
     return {};
 }
 
+std::pair<CAmount, CAmount> NearestDenominationSums(const DenominationCount& coins, CAmount amount)
+{
+    if (!MoneyRange(amount)) return {0, 0};
+    // The coins make the most that fits when they are taken from the largest down.
+    CAmount rest{amount};
+    for (auto it = coins.rbegin(); it != coins.rend(); ++it) rest -= std::min<int64_t>(rest / it->first, it->second) * it->first;
+    CAmount above{0};
+    for (const auto& [value, number] : LeastDenominations(coins, amount)) above += number * value;
+    return {amount - rest, above};
+}
+
 bool KnapsackSolver(const CAmount& nTargetValue, std::vector<OutputGroup>& groups, std::set<CInputCoin>& setCoinsRet, CAmount& nValueRet, bool fFulyMixedOnly, CAmount maxTxFee)
 {
     setCoinsRet.clear();
