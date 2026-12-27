@@ -215,6 +215,20 @@ void TestGUI(interfaces::Node& node)
         QCOMPARE(message, QString("Some coins were unselected because they were spent."));
         const bool only_the_spent_one_unselected{coins.IsSelected(unknown) && !coins.IsSelected(spent) && coins.IsSelected(unspent)};
         QVERIFY(only_the_spent_one_unselected);
+
+        // What is typed for all recipients can be more than fits, with the fee or alone. The preview still says that the coin is too little.
+        coins.m_feerate = CFeeRate{MAX_MONEY};
+        auto* insufficient = sendCoinsDialog.findChild<QLabel*>("labelCoinControlInsuffFunds");
+        const QList<CAmount> amounts{CoinControlDialog::payAmounts};
+        std::vector<bool> hidden;
+        for (const int recipients : {1, 184, 185, 400}) {
+            CoinControlDialog::payAmounts.clear();
+            for (int n{0}; n < recipients; ++n) CoinControlDialog::payAmounts.append(MAX_MONEY);
+            CoinControlDialog::updateLabels(coins, &walletModel, &sendCoinsDialog);
+            hidden.push_back(insufficient->isHidden());
+        }
+        CoinControlDialog::payAmounts = amounts;
+        QCOMPARE(hidden, std::vector<bool>(4, false));
     }
 
     // The question of a payment that spends a fully mixed coin says so. That of another payment does not.

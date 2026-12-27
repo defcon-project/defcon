@@ -4,8 +4,10 @@
 
 #include <consensus/amount.h>
 #include <policy/feerate.h>
+#include <random.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -123,6 +125,31 @@ BOOST_AUTO_TEST_CASE(GetFeeTest)
     BOOST_CHECK(CFeeRate(CAmount(27), 789) == CFeeRate(34));
     // Maximum size in bytes, should not crash
     CFeeRate(MAX_MONEY, std::numeric_limits<uint32_t>::max()).GetFeePerK();
+}
+
+// The options take a rate of up to MAX_MONEY per kB, and its product with a size did not fit from 185 bytes on. Where it does, the fee is what it was.
+BOOST_AUTO_TEST_CASE(GetFeeOfAHighRate)
+{
+    constexpr int64_t max{std::numeric_limits<int64_t>::max()};
+    FastRandomContext random{/*fDeterministic=*/true};
+    for (int n{0}; n < 100000; ++n) {
+        const uint32_t size{static_cast<uint32_t>(random.randbits(1 + random.randrange(32)))};
+        const CAmount rate{static_cast<CAmount>(random.randbits(1 + random.randrange(63))) * (random.randbool() ? 1 : -1)};
+        if (size == 0 || std::abs(rate) > max / size) continue;
+        const CAmount fee{rate * size / 1000};
+        BOOST_REQUIRE_EQUAL(CFeeRate(rate).GetFee(size), fee == 0 ? (rate > 0) - (rate < 0) : fee);
+    }
+    // The largest products that fit, and the next ones: exact for every standard size, and at the limit beyond
+    for (const int sign : {1, -1}) {
+        const CFeeRate highest{sign * MAX_MONEY};
+        for (const uint32_t size : {184U, 185U, 207U, 999U, 1000U, 1001U, 100000U}) BOOST_CHECK_EQUAL(highest.GetFee(size), sign * (MAX_MONEY / 1000 * size));
+        for (const uint32_t size : {100001U, 184486U, std::numeric_limits<uint32_t>::max()}) BOOST_CHECK_EQUAL(highest.GetFee(size), sign * CFeeRate::MAX_FEE);
+        BOOST_CHECK_EQUAL(CFeeRate(sign * max).GetFee(std::numeric_limits<uint32_t>::max()), sign * CFeeRate::MAX_FEE);
+        BOOST_CHECK_EQUAL(CFeeRate(sign * max).GetFee(1), sign * (max / 1000));
+        BOOST_CHECK_EQUAL(CFeeRate(sign * (MAX_MONEY + 1)).GetFee(999), sign * (MAX_MONEY / 1000 * 999)); // a rest that is rounded toward zero
+    }
+    static_assert(CFeeRate::MAX_FEE == 100 * MAX_MONEY && CFeeRate::MAX_FEE <= max - 50 * MAX_MONEY);
+    BOOST_CHECK_EQUAL(CFeeRate(49994970007777152).GetFee(999), 49944975037769374);
 }
 
 BOOST_AUTO_TEST_CASE(BinaryOperatorTest)
