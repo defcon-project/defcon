@@ -109,6 +109,8 @@ private Q_SLOTS:
     void coinJoinDfcnScaleShown();
     void coinJoinStateLine();
     void coinJoinCardStays();
+    void coinJoinCardLayout();
+    void coinJoinCardFits();
     void coinJoinProgressWithoutInputs();
     void coinJoinTargetWithLargeCoins();
     void coinJoinAsksForStakes();

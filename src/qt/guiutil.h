@@ -508,6 +508,9 @@ namespace GUIUtil
         theme changes. */
     void setFont(const std::vector<QWidget*>& vecWidgets, FontWeight weight, int nPointSize = -1, bool fItalic = false, bool preserve_point_size = false);
 
+    /** Forget what setFont was told about this widget: it is a widget without a font of its own again. Its font stays until it is set. */
+    void unsetFont(const QWidget* widget);
+
     /** Update the font of all widgets where a custom font has been set with
         GUIUtil::setFont */
     void updateFonts();

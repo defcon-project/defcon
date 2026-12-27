@@ -28,7 +28,6 @@
 #include <util/translation.h>
 #include <wallet/wallet.h>
 
-#include <tuple>
 #include <utility>
 
 #include <QFrame>
@@ -446,6 +445,22 @@ OverviewPage::OverviewPage(QWidget* parent) :
         updateCoinJoinCard();
     });
 
+    const auto make_link = [this](const char* name, const QString& text) {
+        auto* link = new QPushButton(text, ui->frameCoinJoin);
+        link->setObjectName(name);
+        link->setCursor(Qt::PointingHandCursor);
+        link->hide();
+        return link;
+    };
+    m_coinjoin_help = make_link("coinJoinHelp", HelpMessageDialog::tr("%1 information").arg(QString::fromStdString(gCoinJoinName)));
+    m_coinjoin_help->setMinimumWidth(1); // it goes where it does not fit (placeCoinJoinHelp), and must not hold the card open
+    ui->horizontalLayout_5->addWidget(m_coinjoin_help);
+    connect(m_coinjoin_help, &QPushButton::clicked, this, [this] { HelpMessageDialog(window(), HelpMessageDialog::pshelp).exec(); }); // the window's: a wallet closed meanwhile takes the page
+    m_coinjoin_send = make_link("coinJoinSend", tr("Send mixed coins"));
+    ui->horizontalLayout_3->insertWidget(ui->horizontalLayout_3->indexOf(ui->toggleCoinJoin) + 1, m_coinjoin_send);
+    connect(m_coinjoin_send, &QPushButton::clicked, this, &OverviewPage::sendMixedClicked);
+    m_coinjoin_progress_width = ui->coinJoinProgress->maximumWidth();
+
     m_total_size_policy = ui->labelTotal->sizePolicy();
     m_total_minimum_height = ui->labelTotal->minimumHeight();
     m_coinjoin_form_spacing = ui->coinJoinFormLayout->horizontalSpacing();
@@ -588,6 +603,12 @@ bool OverviewPage::eventFilter(QObject* watched, QEvent* event)
     // The bar's own layout has placed its entries by now (a layout sees its
     // widget's events before the filters do); the badge takes the room left.
     if (watched == networkCard && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)) placeSkyBadge();
+    // So has the CoinJoin card's: the mixed balance's letters and the help's link go by the room that they have now. A change of the
+    // label's font, as by GUIUtil::updateFonts, comes here, too.
+    if (watched == ui->frameCoinJoin && m_modern_presentation && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)) {
+        fitMixedFont();
+        placeCoinJoinHelp();
+    }
     // Which card of the left column is the last one shown decides which one stretches.
     if ((watched == ui->frameCoinJoin || watched == m_staking_card) &&
         (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent)) {
@@ -644,7 +665,6 @@ void OverviewPage::updateThemePresentation()
         updateNextLevel();
         showCoinJoinRows();
         updateCoinJoinCard();
-        updateCoinJoinState();
         // Which rows of the card Abyss shows is of its own. A classic theme has them as coinJoinStatus() would have left them, which goes on
         // from there, or as the form has them before that. And at once: they make the column wider.
         if (!modern && m_modern_presentation && m_coinjoin_known) {
@@ -671,11 +691,14 @@ void OverviewPage::updateThemePresentation()
     // A classic theme never stacks the columns.
     updateColumns();
     applyColumnLayout();
-    // Neither the empty fourth grid column nor its spacer may take the amount's room.
-    QSpacerItem* spacer = ui->horizontalSpacer_2;
-    const auto& original = m_inherited_spacers.emplace(spacer, std::make_pair(spacer->sizeHint(), spacer->sizePolicy())).first->second;
-    spacer->changeSize(modern ? 0 : original.first.width(), original.first.height(),
-                       modern ? QSizePolicy::Fixed : original.second.horizontalPolicy(), original.second.verticalPolicy());
+    // Neither the empty fourth grid column nor its spacer may take the amount's room. The CoinJoin card's button starts at the left, as
+    // the staking card's does.
+    for (QSpacerItem* spacer : {ui->horizontalSpacer_2, ui->horizontalSpacer_5}) {
+        const auto& original = m_inherited_spacers.emplace(spacer, std::make_pair(spacer->sizeHint(), spacer->sizePolicy())).first->second;
+        spacer->changeSize(modern ? 0 : original.first.width(), original.first.height(),
+                           modern ? QSizePolicy::Fixed : original.second.horizontalPolicy(), original.second.verticalPolicy());
+    }
+    ui->horizontalLayout_3->invalidate();
     for (int col = 0; col < ui->gridLayout->columnCount(); ++col) {
         const int stretch = m_inherited_grid_stretch.emplace(col, ui->gridLayout->columnStretch(col)).first->second;
         ui->gridLayout->setColumnStretch(col, modern ? (col == 1 || col == 2 ? 1 : 0) : stretch);
@@ -695,6 +718,7 @@ void OverviewPage::updateThemePresentation()
         auto policy = m_total_size_policy;
         if (modern) policy.setHorizontalPolicy(QSizePolicy::Ignored);
         ui->labelTotal->setSizePolicy(policy);
+        arrangeCoinJoinCard(modern);
         // The list's own minimum as the new theme has it, once per switch: an
         // empty list's message raises it to what it needs, and an ordinary
         // style pass must not take that back.
@@ -1385,6 +1409,7 @@ int OverviewPage::sideBySideNeed(int width)
     // side-by-side width, and the font is fitted to it.
     ui->topLayout->setGeometry(QRect(0, 0, width, std::max(need(), height())).marginsRemoved(contentsMargins()));
     fitTotalFont();
+    fitMixedFont();
     invalidate();
     // The balances card's minimum height is what its layout set when it last
     // ran; the total's fitted height reaches it only when that layout runs
@@ -1403,6 +1428,7 @@ int OverviewPage::sideBySideNeed(int width)
     invalidate();
     ui->topLayout->setGeometry(contentsRect());
     fitTotalFont();
+    fitMixedFont();
     invalidate();
     m_applying_balance_widths = applying;
     return side_by_side;
@@ -1414,11 +1440,56 @@ QSize OverviewPage::sideBySideWhole()
     return QSize(m_two_column_width, sideBySideNeed(m_two_column_width));
 }
 
+void OverviewPage::arrangeCoinJoinCard(bool modern)
+{
+    const std::array<std::pair<QLabel*, QWidget*>, 5> rows{{{ui->labelCoinJoinEnabledText, ui->labelCoinJoinEnabled},
+                                                            {ui->labelCompletitionText, ui->coinJoinProgress},
+                                                            {ui->labelAnonymizedText, ui->labelAnonymized},
+                                                            {ui->labelAmountAndRoundsText, ui->labelAmountRounds},
+                                                            {ui->labelSubmittedDenomText, ui->labelSubmittedDenom}}};
+    for (const size_t i : modern ? std::array<size_t, 5>{2, 1, 3, 0, 4} : std::array<size_t, 5>{0, 1, 2, 3, 4}) {
+        const auto taken{ui->coinJoinFormLayout->takeRow(rows[i].first)};
+        delete taken.labelItem;
+        delete taken.fieldItem;
+        ui->coinJoinFormLayout->addRow(rows[i].first, rows[i].second);
+    }
+    if (modern) {
+        GUIUtil::setFont({ui->labelAnonymized}, GUIUtil::FontWeight::Bold, 16, /*fItalic=*/false, /*preserve_point_size=*/true);
+    } else {
+        // a label like the others of the card again
+        GUIUtil::unsetFont(ui->labelAnonymized);
+        ui->labelAnonymized->setFont(ui->labelAmountRounds->font());
+    }
+    ui->coinJoinProgress->setMaximumWidth(modern ? QWIDGETSIZE_MAX : m_coinjoin_progress_width);
+    // The button keeps its own width beside the link, and the card ends under it.
+    ui->horizontalLayout_3->setStretch(ui->horizontalLayout_3->count() - 1, modern ? 1 : 0);
+    ui->verticalSpacer_3->changeSize(20, modern ? 0 : 40, QSizePolicy::Minimum, QSizePolicy::Expanding);
+    ui->VerticalLayout_PS->invalidate();
+    placeCoinJoinHelp(); // a classic theme has no such link, also before the page knows its wallet
+    updateCoinJoinState();
+}
+
+void OverviewPage::placeCoinJoinHelp()
+{
+    const bool links = GUIUtil::isModernTheme() && ui->frameCoinJoin->isEnabled();
+    const int room = ui->horizontalLayout_5->geometry().width();
+    if (links && room <= 0) return; // the card has yet to lay itself out, and this comes again after that (eventFilter)
+    int needed = m_coinjoin_help->sizeHint().width() + ui->horizontalSpacer_4->sizeHint().width();
+    for (const QLabel* label : {ui->labelCoinJoinHeader, ui->labelCoinJoinSyncStatus}) {
+        if (!label->isHidden()) needed += std::max(label->minimumWidth(), label->sizeHint().width()) + ui->horizontalLayout_5->spacing();
+    }
+    const bool shows = links && needed <= room;
+    if (m_coinjoin_help->isHidden() == shows) m_coinjoin_help->setVisible(shows); // the Help menu has it, too
+}
+
 void OverviewPage::updateCoinJoinCard()
 {
     if (m_coinjoin_row == nullptr || !m_coinjoin_known) return;
     if (!m_coinjoin_mixing) m_progress_known = m_denoms_known = false;
     const bool modern = GUIUtil::isModernTheme();
+    const bool links = modern && ui->frameCoinJoin->isEnabled();
+    placeCoinJoinHelp();
+    m_coinjoin_send->setVisible(links && !m_privacy && m_balances.balance != -1 && m_balances.anonymized_balance + m_balances.dfcn_scale_anonymized_balance > 0);
     if (!modern) {
         // As before: the card whenever CoinJoin is on; disabled, it stays as
         // the classic status last left it (not as Abyss did) and says so itself.
@@ -1527,6 +1598,11 @@ void OverviewPage::applyBalanceWidths()
             for (QLabel* label : ui->frame->findChildren<QLabel*>()) restore(label);
             restore(ui->frame);
             restore(this);
+            // The floor of Abyss's larger letters goes (fitMixedFont), and the theme's own one, if it has one, comes back.
+            const QFont mixed_font = ui->labelAnonymized->font();
+            ui->labelAnonymized->setMinimumHeight(0);
+            ui->labelAnonymized->style()->polish(ui->labelAnonymized);
+            ui->labelAnonymized->setFont(mixed_font); // polish can put the style's saved one back
             // Polishing ancestors can propagate their saved style font to
             // children. Restore presentation fonts only after all polish calls,
             // then refresh QLabel's cached rich-text font even if QWidget's
@@ -1632,19 +1708,27 @@ void OverviewPage::applyBalanceWidths()
     }
     ui->topLayout->activate();
     fitTotalFont();
+    fitMixedFont();
+    placeCoinJoinHelp();
     m_applying_balance_widths = false;
 }
 
-void OverviewPage::fitTotalFont()
+//! The width that a label has for its text
+static int TextRoom(const QLabel* label)
 {
-    QLabel* label = ui->labelTotal;
-    QFont font = GUIUtil::getFont(GUIUtil::FontWeight::Bold, false, 26);
+    return label->contentsRect().width() - 2 * label->margin() - std::max(0, label->indent()) - 2;
+}
+
+//! The bold font of this size for a label's text, or the largest smaller one with which all of it can be read; not under the size of `like`.
+static QFont FittedFont(const QLabel* label, int size, const QFont& like)
+{
+    QFont font = GUIUtil::getFont(GUIUtil::FontWeight::Bold, false, size);
     // Pixel-sized fonts report pointSizeF() == -1. Convert the floor through
     // the existing shared helper and keep it positive: Qt ignores nonpositive
     // point sizes, which would otherwise leave the loop stuck at the same size.
-    const qreal minimum = std::max(1.0, GUIUtil::internal::EffectivePointSize(ui->labelBalance->font(), label->logicalDpiY()).value_or(1.0));
-    if (font.pointSizeF() <= 0) font.setPointSizeF(std::max(minimum, qreal(GUIUtil::getScaledFontSize(26))));
-    const int available = label->contentsRect().width() - 2 * label->margin() - std::max(0, label->indent()) - 2;
+    const qreal minimum = std::max(1.0, GUIUtil::internal::EffectivePointSize(like, label->logicalDpiY()).value_or(1.0));
+    if (font.pointSizeF() <= 0) font.setPointSizeF(std::max(minimum, qreal(GUIUtil::getScaledFontSize(size))));
+    const int available = TextRoom(label);
     // Quarter-point steps keep the whole formatted amount visible, including
     // its unit. The minimum width is measured at the floor, not at the hero size.
     while (font.pointSizeF() > minimum && QFontMetricsF(font).horizontalAdvance(label->text()) > available) {
@@ -1652,6 +1736,26 @@ void OverviewPage::fitTotalFont()
         font.setPointSizeF(std::max(minimum, previous - 0.25));
         if (font.pointSizeF() >= previous) break;
     }
+    return font;
+}
+
+void OverviewPage::fitMixedFont()
+{
+    // Where not even the smallest bold letters fit, it is like the card's other amounts, as before.
+    QLabel* label = ui->labelAnonymized;
+    const QFont plain = ui->labelAmountRounds->font();
+    QFont font = FittedFont(label, 16, plain);
+    if (QFontMetricsF(font).horizontalAdvance(label->text()) > TextRoom(label)) font = plain;
+    if (label->font() != font) label->setFont(font);
+    // The stylesheet's floor of the other labels is lower than these letters.
+    const int height = std::max(ui->labelAmountRounds->minimumHeight(), label->fontMetrics().height());
+    if (label->minimumHeight() != height) label->setMinimumHeight(height);
+}
+
+void OverviewPage::fitTotalFont()
+{
+    QLabel* label = ui->labelTotal;
+    const QFont font = FittedFont(label, 26, ui->labelBalance->font());
     if (label->font() != font) label->setFont(font);
     // CSS's small-label floor otherwise overrides the larger Abyss font's
     // natural height in the grid. Keep the complete rendered amount visible;
@@ -1887,6 +1991,7 @@ void OverviewPage::showOutOfSyncWarning(bool fShow)
 {
     ui->labelWalletStatus->setVisible(fShow);
     ui->labelCoinJoinSyncStatus->setVisible(fShow);
+    placeCoinJoinHelp();
     ui->labelTransactionsStatus->setVisible(fShow);
     m_out_of_sync = fShow;
     updateEmptyState();
@@ -2069,51 +2174,67 @@ void OverviewPage::updateAdvancedCJUI(bool fShowAdvancedCJUI)
     coinJoinStatus(true);
 }
 
-std::pair<QString, QString> OverviewPage::coinJoinState() const
+OverviewPage::CoinJoinState OverviewPage::coinJoinState() const
 {
     using interfaces::CoinJoin::Activity;
+    using Color = GUIUtil::ThemedColor;
     const auto mixing{walletModel->wallet().getMixingActivity()};
     // No wallet gets a backup now, and this page stops the mixing of its own: one has failed, which lasts until the next start, or a wallet was
     // locked when its backup was made. The number is read once.
     const int backups{nWalletBackups};
-    const std::pair<QString, QString> backups_off{backups == -1 ? std::make_pair(tr("ERROR! Failed to create automatic backup"), tr("see debug.log for details."))
-                                                                : std::make_pair(tr("Automatic wallet backups are off"), tr("A wallet was locked when its backup was made."))};
-    if (!mixing) return backups < 0 ? backups_off : std::pair<QString, QString>{};
+    const CoinJoinState backups_off{backups == -1 ? CoinJoinState{tr("ERROR! Failed to create automatic backup"), tr("see debug.log for details."), Color::RED}
+                                                  : CoinJoinState{tr("Automatic wallet backups are off"), tr("A wallet was locked when its backup was made."), Color::ORANGE}};
+    if (!mixing) return backups < 0 ? backups_off : CoinJoinState{};
     const auto [activity, no_mix_since] = *mixing;
-    if (!clientModel->masternodeSync().isBlockchainSynced()) return {tr("Waiting for sync"), ""};
+    if (!clientModel->masternodeSync().isBlockchainSynced()) return {tr("Waiting for sync"), "", Color::ORANGE};
     // in the client's own words
     const QString in_progress{QString::fromStdString(_("Mixing in progress…").translated)};
     const QString help{tr("A mix needs several participants at the same time, so it can take a while.")};
     const int64_t without_mix{GetTime() - no_mix_since};
     switch (activity) {
-    case Activity::LOCKED: return {tr("Paused: wallet locked"), ""};
+    case Activity::LOCKED: return {tr("Paused: wallet locked"), "", Color::ORANGE};
     case Activity::NONE: return {};
     case Activity::NO_BACKUP:
         if (backups < 0) return backups_off;
         if (without_mix < 5 * 60) return {}; // the wallet can have its backup by now
         break;
-    case Activity::MIXING: return {in_progress, ""};
-    case Activity::TARGET_REACHED: return {tr("Nothing to mix now"), ""};
-    case Activity::NO_FUNDS: return {QString::fromStdString(_("Not enough funds to mix.").translated), ""};
+    case Activity::MIXING: return {in_progress, "", Color::GREEN};
+    case Activity::TARGET_REACHED: return {tr("Nothing to mix now"), "", Color::GREEN};
+    case Activity::NO_FUNDS: return {QString::fromStdString(_("Not enough funds to mix.").translated), "", Color::ORANGE};
     case Activity::WAITING:
     case Activity::SEARCHING: break;
     } // no default case, so the compiler can warn about missing cases
     // A few minutes without one are no news.
-    if (without_mix >= 5 * 60) return {tr("No mix for %1").arg(GUIUtil::formatNiceTimeOffset(without_mix)), help};
-    return {activity == Activity::WAITING ? tr("Waiting for other participants") : in_progress, help};
+    if (without_mix >= 5 * 60) {
+        // After an attempt that ended for want of a backup, other participants need not be what is missing, and whether the backup still
+        // is, the page does not know: no reason is given under the line.
+        return {tr("No mix for %1").arg(GUIUtil::formatNiceTimeOffset(without_mix)), activity == Activity::NO_BACKUP ? QString() : help, Color::ORANGE};
+    }
+    return {activity == Activity::WAITING ? tr("Waiting for other participants") : in_progress, help, Color::GREEN};
 }
 
 void OverviewPage::updateCoinJoinState()
 {
     if (m_cj_state == nullptr) return;
-    QString state, help;
+    QString state;
     if (GUIUtil::isModernTheme() && walletModel != nullptr && clientModel != nullptr && !clientModel->node().shutdownRequested() &&
         !clientModel->node().isMasternode() && clientModel->coinJoinOptions().isEnabled()) {
-        std::tie(state, help) = coinJoinState();
+        const auto paint = [](GUIUtil::ThemedColor color, const QString& text) {
+            return QString("<span style='color: %1'>%2</span>").arg(GUIUtil::getThemedQColor(color).name(), text);
+        };
+        if (const CoinJoinState now{coinJoinState()}; !now.text.isEmpty()) {
+            state = paint(now.color, "&#9679;") + "&nbsp;" + now.text;
+            if (!now.help.isEmpty()) state += "<br>" + paint(GUIUtil::ThemedColor::UNCONFIRMED, now.help);
+        }
     }
     if (m_cj_state->text() != state) m_cj_state->setText(state);
-    m_cj_state->setToolTip(help);
     if (m_cj_state->isHidden() != state.isEmpty()) m_cj_state->setVisible(!state.isEmpty());
+    const bool status{state.isEmpty() || fShowAdvancedCJUI};
+    for (QLabel* label : {ui->labelCoinJoinEnabledText, ui->labelCoinJoinEnabled}) {
+        if (label->isHidden() == status) label->setVisible(status);
+    }
+    // What the pointer over the row that is left out told: the keys that are left, or why CoinJoin is disabled.
+    m_cj_state->setToolTip(status ? QString() : ui->labelCoinJoinEnabled->toolTip());
 }
 
 void OverviewPage::coinJoinStatus(bool fForce)
@@ -2460,6 +2581,8 @@ void OverviewPage::DisableCoinJoinCompletely()
 
     ui->toggleCoinJoin->setText("(" + tr("Disabled") + ")");
     ui->frameCoinJoin->setEnabled(false);
+    m_coinjoin_help->hide();
+    m_coinjoin_send->hide();
     if (nWalletBackups <= 0) {
         ui->labelCoinJoinEnabled->setText("<span style='" + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR) + "'>(" + tr("Disabled") + ")</span>");
     }

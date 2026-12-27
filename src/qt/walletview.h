@@ -171,6 +171,8 @@ Q_SIGNALS:
     void outOfSyncWarningClicked();
     /** An empty transaction list's Receive button was clicked */
     void receiveClicked();
+    /** The Overview page's link to the page that pays from mixed coins only was clicked */
+    void sendMixedClicked();
     /** The Overview page's sky level changed */
     void skyTierChanged(int tier);
 };

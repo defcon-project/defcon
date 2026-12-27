@@ -119,6 +119,7 @@ WalletView::WalletView(QWidget* parent) :
     connect(overviewPage, &OverviewPage::transactionClicked, transactionView, qOverload<const QModelIndex&>(&TransactionView::focusTransaction));
     connect(overviewPage, &OverviewPage::outOfSyncWarningClicked, this, &WalletView::outOfSyncWarningClicked);
     connect(overviewPage, &OverviewPage::receiveClicked, this, &WalletView::receiveClicked);
+    connect(overviewPage, &OverviewPage::sendMixedClicked, this, &WalletView::sendMixedClicked);
     connect(overviewPage, &OverviewPage::skyTierChanged, this, &WalletView::skyTierChanged);
     connect(overviewPage, &OverviewPage::stakingToggleRequested, this, &WalletView::toggleStaking);
     connect(overviewPage, &OverviewPage::stakingUnlockRequested, this, &WalletView::unlockForStaking);

@@ -1115,6 +1115,8 @@ void AbyssTests::themeSwitchFromUnpolished()
         }
         QCOMPARE(OnPage(page, actual), OnPage(fresh, expected));
     }
+    QCOMPARE(page.findChild<QLabel*>("labelAnonymized")->font(), fresh.findChild<QLabel*>("labelAnonymized")->font());
+    QCOMPARE(page.findChild<QLabel*>("labelAnonymized")->minimumSize(), fresh.findChild<QLabel*>("labelAnonymized")->minimumSize());
     if (classic != "Traditional") {
         QCOMPARE(page.findChild<QFrame*>("frame")->minimumWidth(), 490);
         QCOMPARE(page.findChild<QLabel*>("labelBalance")->minimumWidth(), 60);
@@ -14170,10 +14172,16 @@ void AbyssTests::coinJoinStateLine()
     const auto manager = [&node](const std::function<void(CCoinJoinClientManager&)>& func) {
         node.cj_ctx->walletman->DoForClient("", [&func](CCoinJoinClientManager& manager) { func(manager); });
     };
+    // the line's own words, without the dot before them and the reason under them
+    const auto words = [&line] {
+        QTextDocument shown;
+        shown.setHtml(line->text());
+        return shown.toPlainText().section('\n', 0, 0).mid(2);
+    };
     const auto says = [&](const QString& text) {
         manager([](auto& mixing) { mixing.UpdateActivity(); }); // the scheduler's, each second
         QMetaObject::invokeMethod(&page, "updateCoinJoinState"); Settle();
-        QVERIFY2(line->text() == text && line->isHidden() == text.isEmpty(), qPrintable(line->text() + " / " + text));
+        QVERIFY2(words() == text && line->isHidden() == text.isEmpty() && status->isHidden() != text.isEmpty(), qPrintable(line->text() + " / " + text));
     };
     const auto start = [&] { manager([](auto& mixing) { mixing.StartMixing(); }); };
     CBlockIndex tip;
@@ -14195,12 +14203,12 @@ void AbyssTests::coinJoinStateLine()
     says("Not enough funds to mix.");
     manager([](auto& mixing) { SetSessionStateForTest(mixing, POOL_STATE_QUEUE, 7, nullptr); });
     says("Waiting for other participants");
-    QVERIFY(line->toolTip().contains("several participants"));
+    QVERIFY(line->text().contains("several participants"));
     SetMockTime(now += 5 * 60 - 1);
     says("Waiting for other participants");
     SetMockTime(now += 1);
     says("No mix for " + GUIUtil::formatNiceTimeOffset(5 * 60));
-    QVERIFY(line->toolTip().contains("several participants"));
+    QVERIFY(line->text().contains("several participants"));
     manager([](auto& mixing) { SetSessionStateForTest(mixing, POOL_STATE_SIGNING, 7, nullptr); });
     says("Mixing in progress…");
     manager([](auto& mixing) { SetSessionStateForTest(mixing, POOL_STATE_IDLE, 0, nullptr); });
@@ -14216,9 +14224,9 @@ void AbyssTests::coinJoinStateLine()
     // A classic theme takes the line away at once, also when nothing else is updated.
     node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
     Theme("Dark"); Settle();
-    QVERIFY(line->isHidden() && line->text().isEmpty());
+    QVERIFY(line->isHidden() && line->text().isEmpty() && !status->isHidden());
     Theme("Abyss"); Settle();
-    QCOMPARE(line->text(), QString("Waiting for sync"));
+    QCOMPARE(words(), QString("Waiting for sync"));
     QCOMPARE(status->text(), QString("Enabled"));
     node.mn_sync->SwitchToNextAsset();
 
@@ -14236,6 +14244,7 @@ void AbyssTests::coinJoinStateLine()
     says("");
     SetMockTime(now += 5 * 60);
     says("No mix for " + GUIUtil::formatNiceTimeOffset(5 * 60));
+    QVERIFY(!line->text().contains("several participants")); // and no reason that the page does not know
 
     // The line follows by itself, also on a page that was opened while no wallet could get a backup, whose other timer never starts. That of the
     // first page would stop mixing then.
@@ -14250,13 +14259,13 @@ void AbyssTests::coinJoinStateLine()
         mixing.UpdateActivity();
     });
     auto* its_line = second.findChild<QLabel*>("coinJoinState");
-    QTRY_COMPARE_WITH_TIMEOUT(its_line->text(), QString("Nothing to mix now"), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(its_line->text().contains("Nothing to mix now"), 3000);
     manager([](auto& mixing) { mixing.StopMixing(); });
     QTRY_VERIFY_WITH_TIMEOUT(its_line->text().isEmpty() && its_line->isHidden(), 3000);
     // A backup that failed is said also when mixing is off for it.
     nWalletBackups = -1;
     says("ERROR! Failed to create automatic backup");
-    QCOMPARE(line->toolTip(), QString("see debug.log for details."));
+    QVERIFY(line->text().contains("see debug.log for details."));
     // Another wallet was locked when its backup was made: that is no backup that this one needs.
     nWalletBackups = -2;
     says("Automatic wallet backups are off");
@@ -14597,6 +14606,241 @@ void AbyssTests::coinJoinCardStays()
         page.tick();
         QVERIFY(hidden && page.card->isVisible());
     }
+}
+
+void AbyssTests::coinJoinCardLayout()
+{
+    // Abyss's order of the card's rows: how much is mixed, how far it is, the
+    // goal, what mixing does. The state has a dot in its colour and its reason
+    // under it, the button starts at the left, and there are links to the help
+    // and, with mixed coins, to the page that pays from them. The classic
+    // themes keep the form's order, its short bar, and have no links.
+    const int backups = nWalletBackups;
+    const auto restore_backups = interfaces::MakeHandler([backups] {
+        nWalletBackups = backups;
+        SetMockTime(0);
+    });
+    nWalletBackups = 10;
+    RestoreAppearance restore;
+    Theme("Abyss");
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    NodeContext& node = fixture.chain.m_node;
+    QVERIFY(node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    if (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+    fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    Q_EMIT fixture.options->AdvancedCJUIChanged(false);
+    page.resize(1280, 850);
+    page.show(); Settle();
+    auto* form = page.findChild<QFormLayout*>("coinJoinFormLayout");
+    auto* card = page.findChild<QFrame*>("frameCoinJoin");
+    auto* state = page.findChild<QLabel*>("coinJoinState");
+    auto* row = page.findChild<QLabel*>("labelCoinJoinEnabled");
+    auto* progress = page.findChild<QProgressBar*>("coinJoinProgress");
+    auto* toggle = page.findChild<QPushButton*>("toggleCoinJoin");
+    auto* help = page.findChild<QPushButton*>("coinJoinHelp");
+    auto* send = page.findChild<QPushButton*>("coinJoinSend");
+    QVERIFY(form && card && state && row && progress && toggle && help && send);
+    const auto order = [&] {
+        QStringList names;
+        for (int row = 0; row < form->rowCount(); ++row) {
+            for (const auto role : {QFormLayout::LabelRole, QFormLayout::FieldRole}) {
+                QLayoutItem* item = form->itemAt(row, role);
+                names << (item != nullptr && item->widget() != nullptr ? item->widget()->objectName() : QString("-"));
+            }
+        }
+        return names.join(' ');
+    };
+    const QString status{"labelCoinJoinEnabledText labelCoinJoinEnabled"}, completion{"labelCompletitionText coinJoinProgress"},
+        balance{"labelAnonymizedText labelAnonymized"}, goal{"labelAmountAndRoundsText labelAmountRounds"}, submitted{"labelSubmittedDenomText labelSubmittedDenom"};
+    const QString abyss{QStringList{balance, completion, goal, status, submitted}.join(' ')};
+    const QString classic{QStringList{status, completion, balance, goal, submitted}.join(' ')};
+    const auto manager = [&node](const std::function<void(CCoinJoinClientManager&)>& func) {
+        node.cj_ctx->walletman->DoForClient("", [&func](CCoinJoinClientManager& manager) { func(manager); });
+    };
+    CBlockIndex tip;
+    tip.nHeight = 100;
+    const int64_t began{GetTime()};
+    manager([&tip](auto& mixing) {
+        mixing.UpdatedBlockTip(&tip);
+        mixing.StartMixing();
+    });
+    SetMockTime(began + 10 * 60 + 5); // and no mix since
+    const auto tick = [&page, &manager] { // the client's timer and the page's two
+        manager([](auto& mixing) { mixing.UpdateActivity(); });
+        page.coinJoinStatus(true);
+        QMetaObject::invokeMethod(&page, "updateCoinJoinState");
+        Settle();
+    };
+    tick();
+    QVERIFY(card->isVisible());
+    QCOMPARE(order(), abyss);
+    QVERIFY(row->isHidden());
+    QCOMPARE(state->toolTip(), row->toolTip());
+    QVERIFY2(state->text().contains(GUIUtil::getThemedQColor(GUIUtil::ThemedColor::ORANGE).name()) && state->text().contains("several participants"), qPrintable(state->text()));
+    QCOMPARE(toggle->mapTo(card, QPoint()).x(), page.findChild<QLabel*>("labelAnonymizedText")->mapTo(card, QPoint()).x());
+    QVERIFY(progress->isVisible() && progress->width() > 154);
+    QVERIFY(send->isHidden());
+    // The help's link is in the title's row where there is room for it, and leaves the note that the node is behind alone.
+    auto* title = page.findChild<QHBoxLayout*>("horizontalLayout_5");
+    auto* name = page.findChild<QLabel*>("labelCoinJoinHeader");
+    auto* behind = page.findChild<QLabel*>("labelCoinJoinSyncStatus");
+    QVERIFY(title && name && behind);
+    const auto room = [&] {
+        int needed = help->sizeHint().width() + 40;
+        for (const QLabel* label : {name, behind}) {
+            if (!label->isHidden()) needed += std::max(label->minimumWidth(), label->sizeHint().width()) + title->spacing();
+        }
+        return needed <= title->geometry().width();
+    };
+    page.showOutOfSyncWarning(false); Settle();
+    QCOMPARE(help->isVisible(), room());
+    const int card_width = card->width();
+    const QString note = behind->text();
+    behind->setText(QString(150, 'n'));
+    page.showOutOfSyncWarning(true); Settle();
+    QVERIFY(help->isHidden() && !room());
+    QCOMPARE(card->width(), card_width);
+    behind->setText(note);
+    page.showOutOfSyncWarning(false); Settle();
+    QCOMPARE(help->isVisible(), room());
+    // Its text, short enough for any title's row, for what follows.
+    help->setText("?");
+    page.showOutOfSyncWarning(false); Settle();
+    QVERIFY(help->isVisible());
+
+    // With mixed coins their link comes, but not in discreet mode, where it would tell that some are mixed.
+    interfaces::WalletBalances balances;
+    balances.balance = 2000 * COIN;
+    balances.dfcn_scale_anonymized_balance = (100 * COIN) + 100000; // 100.001 DFCN
+    page.setBalance(balances); Settle();
+    QVERIFY(send->isVisible());
+    page.setPrivacy(true); Settle();
+    QVERIFY(send->isHidden() && progress->isHidden());
+    page.setPrivacy(false); Settle();
+    QSignalSpy clicked(&page, &OverviewPage::sendMixedClicked);
+    send->click();
+    QCOMPARE(clicked.count(), 1);
+    bool shown{false};
+    QTimer::singleShot(0, &page, [&shown] {
+        for (QWidget* window : QApplication::topLevelWidgets()) {
+            if (auto* dialog = qobject_cast<HelpMessageDialog*>(window)) { shown = true; dialog->reject(); }
+        }
+    });
+    help->click();
+    QVERIFY(shown);
+
+    Theme("Light"); Settle();
+    tick();
+    QCOMPARE(order(), classic);
+    QCOMPARE(progress->maximumWidth(), 154);
+    const auto* below = page.findChild<QVBoxLayout*>("VerticalLayout_PS");
+    QVERIFY(below != nullptr && below->itemAt(below->count() - 1)->sizeHint().height() == 40);
+    QVERIFY(help->isHidden() && send->isHidden());
+    QVERIFY(state->isHidden() && row->isVisible());
+    QCOMPARE(row->text(), QString("Enabled"));
+    Theme("Abyss"); Settle();
+    tick();
+    QCOMPARE(order(), abyss);
+    QVERIFY(help->isVisible() && send->isVisible());
+
+    // A card that the node has disabled has no links that do nothing.
+    nWalletBackups = -1;
+    tick();
+    QVERIFY(card->isVisible() && !card->isEnabled());
+    QVERIFY(help->isHidden() && send->isHidden());
+    QVERIFY2(state->text().contains(GUIUtil::getThemedQColor(GUIUtil::ThemedColor::RED).name()) && state->text().contains("ERROR! Failed to create automatic backup"), qPrintable(state->text()));
+}
+
+void AbyssTests::coinJoinCardFits()
+{
+    // With real letters: the mixed balance is larger than the card's other
+    // amounts, and as small as it takes to show all of it, also after the fonts
+    // were drawn anew; the note that the node is behind is never cut for the
+    // help's link, which is there where it has the room.
+    if (!GUIUtil::fontsLoaded()) QSKIP("Text widths require minimal:enable_fonts or a native platform");
+    RestoreAppearance restore;
+    const Digits digits(8);
+    Theme("Abyss");
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    QScrollArea area; // as in the window: the columns stand under each other where it is narrow
+    area.setWidgetResizable(true);
+    area.setWidget(&page);
+    const auto release = interfaces::MakeHandler([&area] { area.takeWidget(); }); // the page is not the area's to delete
+    area.resize(1280, 850);
+    area.show(); Settle();
+    auto* card = page.findChild<QFrame*>("frameCoinJoin");
+    auto* mixed = page.findChild<QLabel*>("labelAnonymized");
+    auto* other = page.findChild<QLabel*>("labelAmountRounds");
+    auto* behind = page.findChild<QLabel*>("labelCoinJoinSyncStatus");
+    auto* help = page.findChild<QPushButton*>("coinJoinHelp");
+    QVERIFY(card && mixed && other && behind && help);
+    interfaces::WalletBalances balances;
+    balances.balance = balances.anonymized_balance = 5 * COIN;
+    page.setBalance(balances); page.coinJoinStatus(true); Settle();
+    page.showOutOfSyncWarning(false); Settle();
+    QVERIFY(card->isVisible() && help->isVisible());
+    const auto points = [](const QLabel* label) { return GUIUtil::internal::EffectivePointSize(label->font(), label->logicalDpiY()).value_or(0); };
+    QVERIFY2(points(mixed) > points(other) && DrawsWeight(mixed->font(), GUIUtil::getFontWeightBold()), qPrintable(mixed->font().toString() + " / " + other->font().toString()));
+    // at longer texts and narrower cards, and with larger letters of the settings
+    QStringList seen;
+    int plain{0};
+    const auto check = [&](CAmount amount, int width, int scale, CAmount balance) {
+        balances.balance = balance;
+        balances.anonymized_balance = amount;
+        area.resize(width, 850);
+        page.setBalance(balances); Settle();
+        for (const bool again : {false, true}) {
+            if (again) { GUIUtil::updateFonts(); Settle(); } // as when the help opens
+            const double as_the_others{QFontMetricsF(other->font()).horizontalAdvance(mixed->text())};
+            const QString at = QString("%1 on a card of %2 px, scale %3, again %4: %5 pt, text %6, as the others %7, in %8").arg(mixed->text()).arg(card->width()).arg(scale)
+                                   .arg(again).arg(points(mixed)).arg(QFontMetricsF(mixed->font()).horizontalAdvance(mixed->text())).arg(as_the_others).arg(mixed->contentsRect().width());
+            // where the letters of the other amounts fit, all of it is shown
+            if (as_the_others + 2 <= mixed->contentsRect().width()) {
+                QVERIFY2(AmountFits(mixed), qPrintable(at));
+                if (mixed->font() == other->font()) ++plain;
+            }
+            QVERIFY2(mixed->height() >= QFontMetrics(mixed->font()).height(), qPrintable(at));
+            seen << at;
+        }
+    };
+    const QString its_help{help->text()};
+    const std::vector<std::pair<QString, QString>> words{{"out of sync", its_help}, {QString::fromUtf8("несинхронизировано"), QString::fromUtf8("Информация о CoinJoin")}};
+    for (const int scale : {0, 25}) {
+        GUIUtil::setFontScale(scale);
+        GUIUtil::updateFonts();
+        for (const int width : {1280, 1000, 760, 520, 420}) {
+            for (const CAmount amount : {100 * COIN + 1000100, 20999999 * COIN + 99999999}) {
+                check(amount, width, scale, amount);
+                if (QTest::currentTestFailed()) return;
+            }
+            for (const auto& [note, link] : words) {
+                behind->setText(note);
+                help->setText(link);
+                page.showOutOfSyncWarning(true); Settle();
+                QVERIFY2(help->isHidden() || (behind->width() >= behind->sizeHint().width() && help->width() >= help->sizeHint().width()),
+                         qPrintable(QString("%1, %2 on a card of %3 px").arg(note, link).arg(card->width())));
+                page.showOutOfSyncWarning(false); Settle();
+            }
+            help->setText(its_help);
+        }
+    }
+    // Between the widths of the bold letters and of the plain ones, the amount has the plain ones, and keeps them. The page is no narrower than the
+    // balances over the card need, so these are small here.
+    for (int width{640}; width >= 380; width -= 4) {
+        check(1000010 * COIN + 100001, width, 25, COIN);
+        if (QTest::currentTestFailed()) return;
+    }
+    QVERIFY2(plain > 0, qPrintable("the last: " + seen.last()));
+    GUIUtil::setFontScale(0);
+    GUIUtil::updateFonts();
+    area.resize(1280, 850); Settle();
+    QVERIFY(help->isVisible());
 }
 
 void AbyssTests::coinJoinProgressWithoutInputs()

@@ -1803,6 +1803,7 @@ void BitcoinGUI::addWallet(WalletModel* walletModel)
     connect(wallet_view, &WalletView::transactionClicked, this, &BitcoinGUI::gotoHistoryPage);
     connect(wallet_view, &WalletView::coinsSent, this, &BitcoinGUI::gotoHistoryPage);
     connect(wallet_view, &WalletView::receiveClicked, this, &BitcoinGUI::gotoReceiveCoinsPage);
+    connect(wallet_view, &WalletView::sendMixedClicked, this, [this] { gotoCoinJoinCoinsPage(); });
     connect(wallet_view, &WalletView::message, [this](const QString& title, const QString& message, unsigned int style) {
         this->message(title, message, style);
     });

@@ -647,8 +647,17 @@ QWidget#OverviewPage QFrame#frame_2 QListView::item:hover {
     background-color: #102137;
 }
 
+/* general.css moves the button down, away from the link beside it, and gives
+   the bar less height than its text needs. */
 QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#toggleCoinJoin {
     min-width: 150px;
+    margin-top: 0px;
+}
+
+QWidget#OverviewPage QFrame#frameCoinJoin QProgressBar#coinJoinProgress {
+    min-height: 18px;
+    max-height: 18px;
+    margin-top: 3px;
 }
 
 /* The staking card, under the balances: the same card as the others, and
@@ -709,24 +718,30 @@ QWidget#OverviewPage QFrame#stakingBanner QPushButton#stakingBannerUnlock {
     min-width: 90px;
 }
 
-/* The link that opens the CoinJoin card: text only, underlined, a frame when
-   reached with the keyboard. */
+/* The link that opens the CoinJoin card, and the two on it: text only,
+   underlined, a frame when reached with the keyboard. No minimum width: it
+   would let a narrow card cut the text. */
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinHelp,
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinSend,
 QWidget#OverviewPage QWidget#coinJoinRow QPushButton#coinJoinRowShow {
     background-color: transparent;
     border: 1px solid transparent;
     border-radius: 4px;
     color: #1297ff;
     text-decoration: underline;
-    min-width: 0px;
     min-height: 24px;
     max-height: 24px;
     padding: 0px 4px;
 }
 
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinHelp:hover,
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinSend:hover,
 QWidget#OverviewPage QWidget#coinJoinRow QPushButton#coinJoinRowShow:hover {
     color: #42aaff;
 }
 
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinHelp:focus,
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinSend:focus,
 QWidget#OverviewPage QWidget#coinJoinRow QPushButton#coinJoinRowShow:focus {
     border-color: #1297ff;
 }
