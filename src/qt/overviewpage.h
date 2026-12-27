@@ -112,6 +112,10 @@ public:
     //! this, as it did before the columns could stack.
     QSize sideBySideWhole();
 
+    //! How many looks in a row, one each second, have to find nothing to mix before it is said that mixing is done for now: half an hour. The client can find
+    //! nothing until a block has the coins of the last mix, and then go on with them.
+    static constexpr int LOOKS_WITHOUT_WORK{30 * 60};
+
 public Q_SLOTS:
     void coinJoinStatus(bool fForce = false);
     void setBalance(const interfaces::WalletBalances& balances);
@@ -120,6 +124,8 @@ public Q_SLOTS:
 Q_SIGNALS:
     void transactionClicked(const QModelIndex &index);
     void outOfSyncWarningClicked();
+    //! For the user, whatever page is open. The window says in `told` whether it has told that: it does not in discreet mode.
+    void mixingDone(const QString& title, const QString& message, bool& told);
     //! The empty transaction list's Receive button was clicked.
     void receiveClicked();
     //! The level in skyTier() changed; the window hands it to the sky.
@@ -356,8 +362,15 @@ private:
     std::vector<QLabel*> balanceLabels() const;
     //! Let the amounts decide how narrow the balances card may become.
     void applyBalanceWidths();
+    //! The time of the last mix, as the client gives it, when tellMixingDone has told of it or when mixing was started. None while it is off.
+    std::optional<int64_t> m_told_mix;
+    //! That time at its last look, and how many looks in a row since then have found nothing to mix
+    int64_t m_seen_mix{0};
+    int m_looks_without_work{0};
 
 private Q_SLOTS:
+    //! Each second: says once, after the wallet has mixed, that there is nothing to mix for now
+    void tellMixingDone();
     void toggleCoinJoin();
     void updateDisplayUnit();
     void updateCoinJoinProgress();

@@ -1806,6 +1806,12 @@ void BitcoinGUI::addWallet(WalletModel* walletModel)
     connect(wallet_view, &WalletView::message, [this](const QString& title, const QString& message, unsigned int style) {
         this->message(title, message, style);
     });
+    connect(wallet_view, &WalletView::mixingDone, this, [this](const QString& title, const QString& message, bool& told) {
+        // By the switch itself: the pages learn of it one after the other, and in between one of them can ask the user something.
+        if (isPrivacyModeActivated()) return;
+        this->message(title, message, CClientUIInterface::MSG_INFORMATION);
+        told = true;
+    });
     connect(wallet_view, &WalletView::encryptionStatusChanged, this, &BitcoinGUI::updateWalletStatus);
     connect(wallet_view, &WalletView::incomingTransaction, this, &BitcoinGUI::incomingTransaction);
     connect(this, &BitcoinGUI::setPrivacy, wallet_view, &WalletView::setPrivacy);
