@@ -394,6 +394,10 @@ struct WalletBalances
     CAmount anonymized_balance = 0;
     //! CJ4: the fully mixed DFCN-scale coins, kept apart from anonymized_balance, which the mixing target's figures read.
     CAmount dfcn_scale_anonymized_balance = 0;
+    //! All CoinJoin coins, mixed or not, confirmed or not: those of the five small amounts, and the DFCN-scale ones. They
+    //! come with the balances, but a change of theirs alone is none of the balance (balanceChanged).
+    CAmount denominated_balance = 0;
+    CAmount dfcn_scale_denominated_balance = 0;
     bool have_watch_only = false;
     CAmount watch_only_balance = 0;
     CAmount unconfirmed_watch_only_balance = 0;

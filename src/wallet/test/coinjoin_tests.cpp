@@ -2366,6 +2366,16 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
         interfaces::WalletBalances without_dfcn{balances};
         without_dfcn.dfcn_scale_anonymized_balance = 0;
         BOOST_CHECK(balances.balanceChanged(without_dfcn));
+        // All CoinJoin coins, those too that are not mixed yet: what shows the CoinJoin card after a restart.
+        CAmount dfcn_all{-1};
+        WITH_LOCK(wallet->cs_wallet, return wallet->GetBalance(0, true, false, nullptr, nullptr, &dfcn_all));
+        BOOST_CHECK_EQUAL(balances.denominated_balance, all.m_denominated_trusted + all.m_denominated_untrusted_pending);
+        BOOST_CHECK_EQUAL(balances.dfcn_scale_denominated_balance, dfcn_all);
+        BOOST_CHECK(dfcn_all >= amount);
+        interfaces::WalletBalances other_coins{balances};
+        ++other_coins.denominated_balance;
+        other_coins.dfcn_scale_denominated_balance -= amount;
+        BOOST_CHECK(!balances.balanceChanged(other_coins)); // these alone are no change of the balance
     }
 
     // Generated coins: an own DFCN-scale coinbase output counts only once mature, as the old denominated balance holds

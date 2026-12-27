@@ -218,6 +218,7 @@ OverviewPage::OverviewPage(QWidget* parent) :
     txdelegate(new TxViewDelegate(this))
 {
     ui->setupUi(this);
+    m_classic_rows.goal = ui->labelAmountRounds->text();
 
     // The balance labels' own explanations (the form's tooltips): Abyss puts
     // the exact amount above them, a classic theme shows them as they are.
@@ -540,7 +541,11 @@ void OverviewPage::setPrivacy(bool privacy)
 {
     m_privacy = privacy;
     // At once: the progress of mixing, which also masks the line, is not read while the node is not synced.
-    if (m_privacy && m_shows_automatic_target) maskAutomaticTarget();
+    if (m_privacy && m_shows_automatic_target) {
+        m_classic_rows.goal = maskedGoal();
+        m_classic_rows.goal_help.clear();
+    }
+    showCoinJoinRows();
     updateSkyBadge();
     updateNextLevel();
     if (m_balances.balance != -1) {
@@ -637,8 +642,19 @@ void OverviewPage::updateThemePresentation()
         m_staking_card->setVisible(modern);
         updateStakingCard();
         updateNextLevel();
+        showCoinJoinRows();
         updateCoinJoinCard();
         updateCoinJoinState();
+        // Which rows of the card Abyss shows is of its own. A classic theme has them as coinJoinStatus() would have left them, which goes on
+        // from there, or as the form has them before that. And at once: they make the column wider.
+        if (!modern && m_modern_presentation && m_coinjoin_known) {
+            const bool rows = m_cj_widgets_initial || m_cj_widgets_last_visible;
+            const bool advanced = m_cj_widgets_initial || m_cj_widgets_last_show_advanced;
+            for (QLabel* label : {ui->labelAmountAndRoundsText, ui->labelAmountRounds}) label->setVisible(rows);
+            for (QWidget* widget : std::initializer_list<QWidget*>{ui->labelCompletitionText, ui->coinJoinProgress, ui->labelSubmittedDenomText, ui->labelSubmittedDenom}) {
+                widget->setVisible(rows && advanced);
+            }
+        }
         updateColumnStretch();
     }
     ui->topLayout->setContentsMargins(11, 11, 11, 11);
@@ -1401,6 +1417,7 @@ QSize OverviewPage::sideBySideWhole()
 void OverviewPage::updateCoinJoinCard()
 {
     if (m_coinjoin_row == nullptr || !m_coinjoin_known) return;
+    if (!m_coinjoin_mixing) m_progress_known = m_denoms_known = false;
     const bool modern = GUIUtil::isModernTheme();
     if (!modern) {
         // As before: the card whenever CoinJoin is on; disabled, it stays as
@@ -1409,10 +1426,18 @@ void OverviewPage::updateCoinJoinCard()
         if (!m_coinjoin_row->isHidden()) m_coinjoin_row->hide();
         return;
     }
-    // Mixed coins are a reason to show the card; a balance never received is not.
-    const bool mixed = m_balances.balance != -1 && m_balances.anonymized_balance + m_balances.dfcn_scale_anonymized_balance > 0;
-    const bool card = m_coinjoin_disabled ? m_coinjoin_card_pinned :
-                      m_coinjoin_enabled && (m_coinjoin_mixing || mixed || m_coinjoin_card_pinned);
+    // CoinJoin coins are a reason to show the card, those too that are still to be mixed; a balance never received is not.
+    const bool coins = m_balances.balance != -1 && (m_balances.denominated_balance + m_balances.dfcn_scale_denominated_balance > 0 ||
+                                                    m_balances.anonymized_balance + m_balances.dfcn_scale_anonymized_balance > 0);
+    const bool open = m_coinjoin_card_pinned || (m_coinjoin_enabled && m_coinjoin_stopped);
+    const bool card = m_coinjoin_disabled ? open : m_coinjoin_enabled && (m_coinjoin_mixing || coins || open);
+    // The goal, also before the start. While mixing is on, how far it is, but not in discreet mode, where that would tell how much of the
+    // money is mixed; and what was submitted, in the advanced interface.
+    showCoinJoinRows();
+    for (QLabel* label : {ui->labelAmountAndRoundsText, ui->labelAmountRounds}) label->show();
+    ui->labelCompletitionText->setVisible(m_progress_known && !m_privacy);
+    ui->coinJoinProgress->setVisible(m_progress_known && !m_privacy);
+    for (QLabel* label : {ui->labelSubmittedDenomText, ui->labelSubmittedDenom}) label->setVisible(m_denoms_known && fShowAdvancedCJUI);
     if (ui->frameCoinJoin->isHidden() == card) ui->frameCoinJoin->setVisible(card);
     const bool row = (m_coinjoin_disabled || m_coinjoin_enabled) && !card;
     if (m_coinjoin_row->isHidden() == row) m_coinjoin_row->setVisible(row);
@@ -1867,17 +1892,55 @@ void OverviewPage::showOutOfSyncWarning(bool fShow)
     updateEmptyState();
 }
 
-void OverviewPage::maskAutomaticTarget()
+QString OverviewPage::maskedGoal() const
 {
-    ui->labelAmountRounds->setText("#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0));
-    ui->labelAmountRounds->setToolTip("");
+    return "#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0);
+}
+
+void OverviewPage::showCoinJoinRows()
+{
+    CoinJoinRows rows{GUIUtil::isModernTheme() ? m_abyss_rows : m_classic_rows};
+    if (GUIUtil::isModernTheme()) {
+        // The goal is there before mixing is started, too: masked in discreet mode, and until the wallet has looked at its coins, which it does
+        // once the chain is in, what the settings say.
+        if (m_privacy) {
+            rows.goal = maskedGoal();
+            rows.goal_help.clear();
+        } else if (rows.goal.isEmpty() && clientModel != nullptr) {
+            const int amount{clientModel->coinJoinOptions().getAmount()};
+            QString target{tr("Automatic")};
+            if (amount != AUTOMATIC_COINJOIN_AMOUNT) {
+                target = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, amount * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS);
+                target.remove(target.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
+            }
+            rows.goal = target + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
+        }
+        // The four lines of this help belong to the advanced interface.
+        if (!fShowAdvancedCJUI) rows.progress_help.clear();
+    }
+    if (rows.goal.isEmpty()) rows.goal = m_classic_rows.goal; // no client yet: the form's words
+    if (ui->labelAmountRounds->text() != rows.goal) ui->labelAmountRounds->setText(rows.goal);
+    ui->labelAmountRounds->setToolTip(rows.goal_help);
+    ui->coinJoinProgress->setValue(rows.progress);
+    ui->coinJoinProgress->setToolTip(rows.progress_help);
+    if (m_submitted_denoms) ui->labelSubmittedDenom->setText(m_privacy ? "####" : *m_submitted_denoms);
 }
 
 void OverviewPage::updateCoinJoinProgress()
 {
-    if (!walletModel || !clientModel || clientModel->node().shutdownRequested() || !clientModel->masternodeSync().isBlockchainSynced()) return;
+    workOutCoinJoinRows(/*classic=*/true);
+}
 
-    QString strAmountAndRounds;
+//! With `classic` both presentations' rows, where the page always worked them out; without, for Abyss's own reasons, only Abyss's.
+void OverviewPage::workOutCoinJoinRows(bool classic)
+{
+    if (!walletModel || !clientModel || clientModel->node().shutdownRequested()) return;
+    if (!clientModel->masternodeSync().isBlockchainSynced()) {
+        showCoinJoinRows(); // the settings can have changed
+        return;
+    }
+
+    QString strAmountAndRounds, help;
     const interfaces::WalletMixingProgress mixing = walletModel->wallet().getMixingProgress();
     // What the coins of 100.001, 1000.01 and 10000.1 are of the target, where the wallet makes those, too, but not those that the user locked.
     const CAmount nLargePart{mixing.large_part};
@@ -1899,41 +1962,60 @@ void OverviewPage::updateCoinJoinProgress()
             strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
         }
         strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
-        ui->labelAmountRounds->setToolTip(tr("No inputs detected"));
-    } else if (m_privacy) {
-        strAmountAndRounds = "#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0);
-        ui->labelAmountRounds->setToolTip("");
+        help = tr("No inputs detected");
     } else if (nMaxToAnonymize + nLargePart >= mixing.target) {
-        ui->labelAmountRounds->setToolTip(tr("Found enough compatible inputs to mix %1")
-                                          .arg(strCoinJoinAmount));
+        help = tr("Found enough compatible inputs to mix %1").arg(strCoinJoinAmount);
         strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
         strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
     } else {
         QString strMaxToAnonymize = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, nMaxToAnonymize + nLargePart, false, BitcoinUnits::SeparatorStyle::ALWAYS);
-        ui->labelAmountRounds->setToolTip(tr("Not enough compatible inputs to mix <span style='%1'>%2</span>,<br>"
-                                             "will mix <span style='%1'>%3</span> instead")
-                                          .arg(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR))
-                                          .arg(strCoinJoinAmount)
-                                          .arg(strMaxToAnonymize));
+        help = tr("Not enough compatible inputs to mix <span style='%1'>%2</span>,<br>"
+                  "will mix <span style='%1'>%3</span> instead")
+                   .arg(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR))
+                   .arg(strCoinJoinAmount)
+                   .arg(strMaxToAnonymize);
         strMaxToAnonymize = strMaxToAnonymize.remove(strMaxToAnonymize.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
         strAmountAndRounds = "<span style='" + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR) + "'>" +
                 QString(BitcoinUnits::factor(nDisplayUnit) == 1 ? "" : "~") + strMaxToAnonymize +
                 " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds()) + "</span>";
     }
-    ui->labelAmountRounds->setText(strAmountAndRounds);
-    // An automatic target tells how much the wallet has, about.
-    m_shows_automatic_target = mixing.automatic_target;
-    if (m_privacy && m_shows_automatic_target) maskAutomaticTarget();
+    m_abyss_rows.goal = strAmountAndRounds;
+    m_abyss_rows.goal_help = help;
+    if (classic) {
+        // An automatic target tells how much the wallet has, about.
+        m_shows_automatic_target = mixing.automatic_target;
+        const bool masked{m_privacy && (m_shows_automatic_target || nMaxToAnonymize + nLargePart != 0)};
+        m_classic_rows.goal = masked ? maskedGoal() : strAmountAndRounds;
+        m_classic_rows.goal_help = masked ? QString() : help;
+    }
 
-    if (!fShowAdvancedCJUI) return;
+    // Without the advanced interface only Abyss shows the progress, while mixing is on.
+    const bool classic_progress{classic && fShowAdvancedCJUI};
+    if (!classic_progress && !(GUIUtil::isModernTheme() && m_coinjoin_mixing && !m_privacy)) {
+        if (m_privacy) m_progress_known = false; // to be worked out once it can be shown
+        showCoinJoinRows();
+        return;
+    }
+    const auto set_progress = [&](int progress, const QString& progress_help) {
+        m_abyss_rows.progress = progress;
+        m_abyss_rows.progress_help = progress_help;
+        if (classic_progress) {
+            m_classic_rows.progress = progress;
+            m_classic_rows.progress_help = progress_help;
+        }
+        showCoinJoinRows();
+        if (m_coinjoin_mixing && !m_progress_known) {
+            m_progress_known = true;
+            updateCoinJoinCard();
+        }
+    };
 
     // The coins of 100.001, 1000.01 and 10000.1 are mixed whatever the target is: all of them count, beside what the
     // target asks for in small coins.
     const CAmount nAll{nMaxToAnonymize + mixing.dfcn_scale_balance};
     // Also with a balance of which nothing counts here: what was shown before must not stay.
     if (nAll == 0) {
-        ui->coinJoinProgress->setValue(0);
-        ui->coinJoinProgress->setToolTip(tr("No inputs detected"));
+        set_progress(0, tr("No inputs detected"));
         return;
     }
 
@@ -1969,8 +2051,6 @@ void OverviewPage::updateCoinJoinProgress()
     float progress = denomPartCalc + anonNormPartCalc + anonFullPartCalc;
     progress = std::min(progress, fAllMixed ? 100.0f : 99.99f); // the help below would round more than that up to 100
 
-    ui->coinJoinProgress->setValue(progress);
-
     QString strToolPip = QString("<b>" + tr("Overall progress") + ": %1%</b><br/>" +
                           tr("Denominated") + ": %2%<br/>" +
                           tr("Partially mixed") + ": %3%<br/>" +
@@ -1978,7 +2058,7 @@ void OverviewPage::updateCoinJoinProgress()
                           tr("Denominated inputs have %5 of %n rounds on average", "", clientModel->coinJoinOptions().getRounds()))
             .arg(progress).arg(denomPart).arg(anonNormPart).arg(anonFullPart)
             .arg(mixing.average_rounds, 0, 'f', 1);
-    ui->coinJoinProgress->setToolTip(strToolPip);
+    set_progress(progress, strToolPip);
 }
 
 void OverviewPage::updateAdvancedCJUI(bool fShowAdvancedCJUI)
@@ -2052,6 +2132,8 @@ void OverviewPage::coinJoinStatus(bool fForce)
         // the row's link, the classic themes leave it as it stands.
         m_coinjoin_known = true;
         m_coinjoin_disabled = true;
+        m_coinjoin_enabled = clientModel->coinJoinOptions().isEnabled();
+        if (m_coinjoin_mixing) m_coinjoin_stopped = true;
         m_coinjoin_mixing = false;
         updateCoinJoinCard();
         return;
@@ -2060,12 +2142,21 @@ void OverviewPage::coinJoinStatus(bool fForce)
     bool fIsEnabled = clientModel->coinJoinOptions().isEnabled();
     // Abyss keeps the card out of the way until it has something to say; the
     // classic themes show it whenever CoinJoin is on, as before.
+    const bool was_enabled{!m_coinjoin_known || m_coinjoin_enabled};
     m_coinjoin_known = true;
     m_coinjoin_disabled = false;
     m_coinjoin_enabled = fIsEnabled;
     m_coinjoin_classic_card = fIsEnabled;
+    const bool was_mixing{m_coinjoin_mixing};
+    if (fIsEnabled && !was_enabled && m_balances.balance != -1) {
+        // The wallet counts no CoinJoin coins while CoinJoin is off, and for these alone it does not say that the balance has changed.
+        const interfaces::WalletBalances now{walletModel->wallet().getBalances()};
+        m_balances.denominated_balance = now.denominated_balance;
+        m_balances.dfcn_scale_denominated_balance = now.dfcn_scale_denominated_balance;
+    }
     m_coinjoin_mixing = false;
     if (fIsEnabled) walletModel->withCoinJoin([&](auto& client) { m_coinjoin_mixing = client.isMixing(); });
+    if (fIsEnabled && was_mixing && !m_coinjoin_mixing) m_coinjoin_stopped = true; // the card's button would have said so
     updateCoinJoinCard();
     if (!fIsEnabled) {
         SetupTransactionList(NUM_ITEMS_DISABLED);
@@ -2100,9 +2191,11 @@ void OverviewPage::coinJoinStatus(bool fForce)
                 return;
             }
         }
+        m_cj_widgets_initial = false;
         // Set visible if: fVisible and not advanced UI element or advanced ui element and advanced ui active
+        // Abyss has its own (updateCoinJoinCard): there this only keeps what a classic theme will show (updateThemePresentation).
         for (const auto& it : coinJoinWidgets) {
-            it.first->setVisible(fVisible && (!it.second || it.second == fShowAdvancedCJUI));
+            if (!GUIUtil::isModernTheme()) it.first->setVisible(fVisible && (!it.second || it.second == fShowAdvancedCJUI));
         }
         m_cj_widgets_last_visible = fVisible;
         m_cj_widgets_last_show_advanced = fShowAdvancedCJUI;
@@ -2138,8 +2231,14 @@ void OverviewPage::coinJoinStatus(bool fForce)
             refreshProgress = true;
         }
     });
+    // What Abyss shows more than a classic theme: the goal, as soon as the chain is in, and the progress from the start of mixing on.
+    const auto work_out_abyss_rows = [&] {
+        if (!GUIUtil::isModernTheme()) return;
+        if (m_abyss_rows.goal.isEmpty() || (m_coinjoin_mixing && !m_progress_known && !m_privacy)) workOutCoinJoinRows(/*classic=*/false);
+    };
     if (refreshProgress) updateCoinJoinProgress();
     if (notMixing) {
+        if (!refreshProgress) work_out_abyss_rows();
         setWidgetsVisible(false);
         ui->toggleCoinJoin->setText(tr("Start %1").arg(strCoinJoinName));
 
@@ -2229,11 +2328,16 @@ void OverviewPage::coinJoinStatus(bool fForce)
             client.setCachedBlocks(nBestHeight);
             refreshProgressTail = true;
         }
-        ui->labelSubmittedDenom->setText(m_privacy ? "####" : QString(client.getSessionDenoms().c_str()));
+        m_submitted_denoms = QString(client.getSessionDenoms().c_str());
     });
-    if (refreshProgressTail) updateCoinJoinProgress();
+    showCoinJoinRows();
+    if (refreshProgressTail) updateCoinJoinProgress(); else work_out_abyss_rows();
 
     setWidgetsVisible(true);
+    if (m_coinjoin_mixing && !m_denoms_known) {
+        m_denoms_known = true;
+        updateCoinJoinCard();
+    }
 }
 
 void OverviewPage::toggleCoinJoin(){
@@ -2291,11 +2395,16 @@ void OverviewPage::toggleCoinJoin(){
             ui->toggleCoinJoin->setText(tr("Start %1").arg(strCoinJoinName));
             client.resetPool();
             client.stopMixing();
+            m_coinjoin_stopped = false; // not by itself
         } else {
             ui->toggleCoinJoin->setText(tr("Stop %1").arg(strCoinJoinName));
             client.startMixing();
         }
+        m_coinjoin_mixing = client.isMixing();
     });
+    if (m_coinjoin_mixing) m_coinjoin_stopped = false;
+    m_progress_known = m_denoms_known = false;
+    updateCoinJoinCard(); // while the node syncs, nothing else would do it soon
 }
 
 void OverviewPage::SetupTransactionList(int nNumItems)

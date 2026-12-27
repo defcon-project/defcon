@@ -81,6 +81,7 @@
 #include <wallet/coincontrol.h>
 #include <coinjoin/client.h>
 #include <coinjoin/context.h>
+#include <coinjoin/options.h>
 #include <wallet/wallet.h>
 
 #ifndef WIN32
@@ -10328,7 +10329,7 @@ void AbyssTests::stakingBanner()
 void AbyssTests::coinJoinCardConditional()
 {
     // In Abyss the CoinJoin card stays out of the way until it has something
-    // to say -- mixing, or mixed coins -- and a one-line row with a link
+    // to say -- mixing, or CoinJoin coins -- and a one-line row with a link
     // stands in for it, since the card is where mixing is started. The
     // classic themes show the card whenever CoinJoin is on, as before.
     RestoreAppearance restore;
@@ -10372,6 +10373,17 @@ void AbyssTests::coinJoinCardConditional()
     mixed.setBalance(balances); Settle();
     QVERIFY(mixed.findChild<QFrame*>("frameCoinJoin")->isHidden());
     QVERIFY(mixed.findChild<QWidget*>("coinJoinRow")->isVisible());
+    // So do coins that are still to be mixed, after a restart for example.
+    balances.denominated_balance = 5 * COIN;
+    mixed.setBalance(balances); Settle();
+    QVERIFY(mixed.findChild<QFrame*>("frameCoinJoin")->isVisible());
+    balances.denominated_balance = 0;
+    balances.dfcn_scale_denominated_balance = (100 * COIN) + 100000; // 100.001 DFCN
+    mixed.setBalance(balances); Settle();
+    QVERIFY(mixed.findChild<QFrame*>("frameCoinJoin")->isVisible());
+    balances.dfcn_scale_denominated_balance = 0;
+    mixed.setBalance(balances); Settle();
+    QVERIFY(mixed.findChild<QFrame*>("frameCoinJoin")->isHidden());
     // A classic theme: the card, never the row.
     Theme("Light"); Settle();
     OverviewPage classic;
@@ -10413,6 +10425,12 @@ void AbyssTests::coinJoinCardConditional()
     auto* stood_card = stood.findChild<QFrame*>("frameCoinJoin");
     auto* stood_row = stood.findChild<QWidget*>("coinJoinRow");
     QVERIFY(stood_card->isVisible());
+    // Nothing is mixed: these rows are hidden, and stay so.
+    const auto rows_hidden = [&stood] {
+        return stood.findChild<QWidget*>("labelAmountRounds")->isHidden() && stood.findChild<QWidget*>("coinJoinProgress")->isHidden() &&
+               stood.findChild<QWidget*>("labelSubmittedDenom")->isHidden();
+    };
+    QVERIFY(rows_hidden());
     nWalletBackups = 0;
     stood.coinJoinStatus(true); Settle();
     QVERIFY(stood_card->isVisible());
@@ -10423,6 +10441,7 @@ void AbyssTests::coinJoinCardConditional()
     Theme("Light"); Settle();
     QVERIFY(stood_card->isVisible());
     QVERIFY(stood_row->isHidden());
+    QVERIFY(rows_hidden());
 }
 
 void AbyssTests::coinJoinDfcnScaleShown()
@@ -14249,6 +14268,335 @@ void AbyssTests::coinJoinStateLine()
     // They are on again, and the client has not tried again yet: nothing is asked of the user.
     nWalletBackups = 10;
     says("");
+}
+
+void AbyssTests::coinJoinCardStays()
+{
+    // What the card shows, and how long. The goal and the rounds are there
+    // before the start, and masked in discreet mode, also while the node
+    // syncs. While mixing is on, so is the progress, without the advanced
+    // interface too; the four lines of its help belong to that. In discreet
+    // mode the progress is hidden: it would tell how much is mixed. In Abyss
+    // the card stays, with the reason, when mixing stops by itself, and goes
+    // when the user stops it and there are no CoinJoin coins. In the classic
+    // themes the goal is there while mixing is on, and the progress only with
+    // the advanced interface, as ever.
+    const int backups = nWalletBackups;
+    const QVariant has_mixed = QSettings().value("hasMixed");
+    const auto restore_settings = interfaces::MakeHandler([backups, has_mixed] {
+        nWalletBackups = backups;
+        if (has_mixed.isValid()) QSettings().setValue("hasMixed", has_mixed); else QSettings().remove("hasMixed");
+    });
+    nWalletBackups = 10;
+    QSettings().setValue("hasMixed", "hasMixed"); // no window at the button's first click
+    RestoreAppearance restore;
+    Theme("Abyss");
+    const auto restore_target = interfaces::MakeHandler([this, amount = m_node.coinJoinOptions().getAmount()] { m_node.coinJoinOptions().setAmount(amount); });
+    m_node.coinJoinOptions().setAmount(1000);
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    NodeContext& node = fixture.chain.m_node;
+    QVERIFY(node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    if (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+    fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+    const auto mixing = [&node](bool on) {
+        node.cj_ctx->walletman->DoForClient("", [on](CCoinJoinClientManager& manager) { if (on) manager.StartMixing(); else manager.StopMixing(); });
+    };
+    {
+        // A page without a wallet yet
+        OverviewPage bare;
+        bare.setPrivacy(true);
+        QVERIFY(bare.findChild<QLabel*>("labelAmountRounds")->text().contains("####"));
+    }
+    struct CardPage : public OverviewPage {
+        explicit CardPage(WalletFixture& fixture)
+        {
+            setClientModel(fixture.client.get());
+            setWalletModel(fixture.model.get());
+            Q_EMIT fixture.options->AdvancedCJUIChanged(false);
+            // The test calls what the page's timer does.
+            for (auto* timer : findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) timer->disconnect();
+            resize(1280, 850);
+            show();
+            tick();
+        }
+        void tick()
+        {
+            coinJoinStatus(true);
+            QMetaObject::invokeMethod(this, "updateCoinJoinState");
+            Settle();
+        }
+        QWidget* const card{findChild<QFrame*>("frameCoinJoin")};
+        QWidget* const row{findChild<QWidget*>("coinJoinRow")};
+        QProgressBar* const progress{findChild<QProgressBar*>("coinJoinProgress")};
+        QLabel* const line{findChild<QLabel*>("labelAmountRounds")};
+        QLabel* const denoms{findChild<QLabel*>("labelSubmittedDenom")};
+        QLabel* const state{findChild<QLabel*>("coinJoinState")};
+        QPushButton* const toggle{findChild<QPushButton*>("toggleCoinJoin")};
+    };
+    const auto synced = [&node](bool on) {
+        if (on) node.mn_sync->SwitchToNextAsset(); else node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+    };
+    const auto advanced = [&fixture](bool on) { Q_EMIT fixture.options->AdvancedCJUIChanged(on); Settle(); };
+    {
+        // Before the chain is in, the line says what the settings do, and nothing in discreet mode.
+        synced(false);
+        CardPage page(fixture);
+        QVERIFY(page.card && page.row && page.progress && page.line && page.denoms && page.state && page.toggle);
+        QVERIFY(page.card->isHidden() && page.row->isVisible());
+        const QString rounds = OverviewPage::tr("%n Rounds", "", fixture.client->coinJoinOptions().getRounds());
+        const QString from_settings = page.line->text();
+        QVERIFY2(!page.line->isHidden() && from_settings.contains(rounds) && !from_settings.startsWith("0 "), qPrintable(from_settings));
+        QVERIFY(page.progress->isHidden() && page.denoms->isHidden());
+        interfaces::WalletBalances little;
+        little.balance = little.anonymized_balance = 5 * COIN;
+        page.setBalance(little); Settle();
+        QCOMPARE(page.line->text(), from_settings);
+        page.setPrivacy(true); Settle();
+        QVERIFY2(page.line->text().contains("####") && page.line->toolTip().isEmpty(), qPrintable(page.line->text()));
+        page.setPrivacy(false); Settle();
+        QCOMPARE(page.line->text(), from_settings);
+        m_node.coinJoinOptions().setAmount(AUTOMATIC_COINJOIN_AMOUNT); // which the wallet cannot choose yet
+        page.setBalance(little); Settle();
+        QVERIFY2(page.line->text().startsWith(OverviewPage::tr("Automatic") + " / "), qPrintable(page.line->text()));
+        m_node.coinJoinOptions().setAmount(1000);
+
+        // Once it is in, the next look at the status works it out: less money than the goal, so the line says how much there is.
+        synced(true);
+        page.tick();
+        const QString said = page.line->text(), help = page.line->toolTip();
+        QVERIFY2(said != from_settings && said.contains(rounds) && !help.isEmpty(), qPrintable(said));
+        // It stays through a loss of the sync, and comes back after the discreet mode.
+        const auto stays = [&page, &said, &help] { return page.line->text() == said && page.line->toolTip() == help; };
+        page.setBalance(little); Settle(); // worked out for a classic theme, too
+        QVERIFY2(stays(), qPrintable(page.line->text()));
+        synced(false);
+        page.setBalance(little); Settle();
+        QVERIFY2(stays(), qPrintable(page.line->text()));
+        page.setPrivacy(true); Settle();
+        QVERIFY2(page.line->text().contains("####") && page.line->toolTip().isEmpty(), qPrintable(page.line->text()));
+        page.setPrivacy(false); Settle();
+        QVERIFY2(stays(), qPrintable(page.line->text()));
+        Theme("Light"); Settle();
+        QVERIFY2(stays(), qPrintable(page.line->text()));
+        Theme("Abyss"); Settle();
+        synced(true);
+        page.tick();
+        QVERIFY2(stays(), qPrintable(page.line->text()));
+
+        // An automatic target tells how much the wallet has: a classic theme masks it in discreet mode while the node syncs, too, whatever was set since.
+        m_node.coinJoinOptions().setAmount(AUTOMATIC_COINJOIN_AMOUNT);
+        page.setBalance(little); Settle();
+        synced(false);
+        m_node.coinJoinOptions().setAmount(1000);
+        page.setBalance(little); Settle();
+        Theme("Light"); Settle();
+        QVERIFY(!page.line->text().contains("####"));
+        page.setPrivacy(true); Settle();
+        QVERIFY2(page.line->text().contains("####") && page.line->toolTip().isEmpty(), qPrintable(page.line->text()));
+        page.setPrivacy(false); Settle();
+        Theme("Abyss"); Settle();
+        synced(true);
+        page.setBalance(interfaces::WalletBalances{}); Settle();
+        page.tick();
+        QCOMPARE(page.line->text(), from_settings);
+        QVERIFY(page.card->isHidden());
+
+        mixing(true);
+        page.tick();
+        QVERIFY(page.card->isVisible() && page.row->isHidden());
+        QVERIFY(page.line->isVisible() && page.progress->isVisible() && page.denoms->isHidden());
+        interfaces::WalletBalances balances;
+        balances.balance = 2000 * COIN;
+        balances.anonymized_balance = 5 * COIN;
+        page.setBalance(balances); Settle();
+        QVERIFY(page.progress->value() > 0 && page.progress->toolTip().isEmpty());
+        page.setPrivacy(true); Settle();
+        QVERIFY(page.card->isVisible() && page.progress->isHidden());
+        QVERIFY2(page.line->isVisible() && page.line->text().contains("####"), qPrintable(page.line->text()));
+        page.setPrivacy(false); Settle();
+        QVERIFY(page.progress->isVisible());
+        advanced(true);
+        QVERIFY(page.progress->isVisible() && page.denoms->isVisible());
+        QVERIFY2(page.progress->toolTip().contains(OverviewPage::tr("Overall progress")), qPrintable(page.progress->toolTip()));
+        page.setBalance(balances); Settle(); // with the advanced interface for a classic theme, too
+        const QString progress_help = page.progress->toolTip();
+        QVERIFY2(progress_help.contains(OverviewPage::tr("Overall progress")), qPrintable(progress_help));
+        // The help is that of the last look at the coins, also after the advanced interface was off while the node syncs, and in a classic theme then.
+        synced(false);
+        advanced(false);
+        QVERIFY(page.progress->isVisible() && page.progress->toolTip().isEmpty() && page.denoms->isHidden());
+        advanced(true);
+        QCOMPARE(page.progress->toolTip(), progress_help);
+        Theme("Light"); Settle();
+        QCOMPARE(page.progress->toolTip(), progress_help);
+        Theme("Abyss"); Settle();
+        synced(true);
+        advanced(false);
+
+        // At the change of the theme, not a second later: the goal makes the column of a classic theme wider.
+        mixing(false); page.tick();
+        QVERIFY(!page.line->isHidden());
+        Theme("Light"); Settle();
+        QVERIFY(page.line->isHidden() && page.progress->isHidden() && page.denoms->isHidden());
+        Theme("Abyss"); Settle();
+        mixing(true); page.tick();
+        QVERIFY(page.line->isVisible() && page.progress->isVisible());
+        Theme("Light"); Settle();
+        QVERIFY(page.line->isVisible() && page.progress->isHidden() && page.denoms->isHidden());
+        page.tick();
+        QVERIFY(page.card->isVisible() && page.line->isVisible() && page.progress->isHidden() && page.denoms->isHidden());
+        advanced(true); page.tick();
+        QVERIFY(page.progress->isVisible() && page.denoms->isVisible());
+        advanced(false); page.tick();
+        QVERIFY(page.progress->isHidden() && page.denoms->isHidden());
+        mixing(false); page.tick();
+        QVERIFY(page.card->isVisible() && page.line->isHidden());
+        mixing(true); page.tick();
+        QVERIFY(page.line->isVisible());
+        Theme("Abyss"); Settle(); page.tick();
+        QVERIFY(page.line->isVisible() && page.progress->isVisible());
+
+        // The user's own stop: the progress goes at once, also while the node syncs, and so does the card, for want of CoinJoin coins.
+        page.setBalance(interfaces::WalletBalances{}); Settle();
+        synced(false);
+        page.toggle->click(); Settle();
+        QVERIFY(page.progress->isHidden() && page.card->isHidden());
+        synced(true);
+        page.tick();
+        QVERIFY(page.card->isHidden() && page.row->isVisible());
+        QVERIFY(!page.line->isHidden() && page.progress->isHidden());
+
+        // Stopped, and not with the button: the card stays, and mixing can be started again there.
+        mixing(true);
+        page.tick();
+        QVERIFY(page.card->isVisible());
+        mixing(false);
+        page.tick(); page.tick();
+        QVERIFY(page.card->isVisible() && page.card->isEnabled() && page.row->isHidden());
+        QVERIFY(page.progress->isHidden());
+        // It stays when the button starts mixing again, also while the node syncs, and goes when the button stops it. The rows of the mixing itself come
+        // when they are read and worked out: until then they are of the mixing before.
+        interfaces::WalletBalances money;
+        money.balance = 2000 * COIN; // less than the button asks for
+        page.setBalance(money); Settle();
+        advanced(true);
+        synced(false);
+        page.setPrivacy(true); Settle();
+        page.toggle->click(); Settle();
+        QVERIFY(page.card->isVisible() && page.row->isHidden());
+        QVERIFY(page.progress->isHidden() && page.denoms->isHidden());
+        page.tick();
+        QVERIFY(page.progress->isHidden() && page.denoms->isVisible());
+        QCOMPARE(page.denoms->text(), QString("####"));
+        page.setPrivacy(false); Settle();
+        QVERIFY(page.progress->isHidden()); // it is not worked out while the node syncs
+        advanced(false);
+        page.toggle->click(); Settle();
+        QVERIFY(page.card->isHidden() && page.row->isVisible());
+        synced(true);
+        page.tick();
+        QVERIFY(page.card->isHidden() && page.row->isVisible());
+
+        // What the page has not worked out while nothing was mixed is there as the button starts it.
+        page.setBalance(interfaces::WalletBalances{}); Settle();
+        mixing(true); page.tick();
+        QCOMPARE(page.progress->value(), 0);
+        mixing(false); page.tick();
+        page.setBalance(balances); Settle();
+        page.toggle->click(); Settle();
+        page.tick();
+        QVERIFY(page.progress->isVisible() && page.progress->value() > 0);
+        page.toggle->click(); Settle();
+        page.setBalance(interfaces::WalletBalances{}); Settle();
+        page.tick();
+    }
+    {
+        // What Abyss works out on its own stays out of a classic theme, which shows what was worked out for it: here nothing, so the form's words.
+        const QString from_form = OverviewPage().findChild<QLabel*>("labelAmountRounds")->text();
+        interfaces::WalletBalances little;
+        little.balance = little.anonymized_balance = 5 * COIN;
+        synced(false);
+        CardPage page(fixture);
+        const QString from_settings = page.line->text();
+        page.setBalance(little);
+        mixing(true); page.tick();
+        QVERIFY(page.progress->isHidden());
+        synced(true);
+        page.tick();
+        QVERIFY2(page.line->text() != from_settings && page.line->text() != from_form, qPrintable(page.line->text()));
+        QVERIFY(page.progress->isVisible() && page.progress->value() > 0);
+        synced(false);
+        page.setPrivacy(true); Settle();
+        Theme("Light"); Settle();
+        QVERIFY2(page.line->text() == from_form && page.line->toolTip().isEmpty(), qPrintable(page.line->text()));
+        advanced(true);
+        QVERIFY(page.progress->isVisible() && page.progress->value() == 0 && page.progress->toolTip().isEmpty());
+        advanced(false);
+        Theme("Abyss"); Settle();
+        // The progress of a mixing that began while the node was behind comes once the chain is in, also if the status was looked at in between.
+        mixing(false); page.tick();
+        page.setPrivacy(false); Settle();
+        mixing(true); page.tick(); page.tick();
+        QVERIFY(page.progress->isHidden());
+        synced(true);
+        page.tick();
+        QVERIFY(page.progress->isVisible() && page.progress->value() > 0);
+        // What came in in discreet mode is worked out after it, once the chain is in: until then the bar says nothing old.
+        page.setPrivacy(true); Settle();
+        interfaces::WalletBalances none_mixed;
+        none_mixed.balance = 2000 * COIN;
+        page.setBalance(none_mixed); Settle();
+        synced(false);
+        page.setPrivacy(false); Settle();
+        QVERIFY(page.progress->isHidden());
+        synced(true);
+        page.tick();
+        QVERIFY(page.progress->isVisible());
+        QCOMPARE(page.progress->value(), 0);
+        // Stopped by somebody else and started again with the button, before the page looked: the rows are of the new mixing, not of the old one.
+        advanced(true);
+        QVERIFY(page.progress->isVisible() && page.denoms->isVisible());
+        mixing(false);
+        page.toggle->click(); Settle();
+        QVERIFY(page.progress->isHidden() && page.denoms->isHidden());
+        page.tick();
+        QVERIFY(page.progress->isVisible() && page.denoms->isVisible());
+        advanced(false);
+        // Discreet mode masks the denominations that were read, also after a failed backup, when nothing reads them again.
+        advanced(true); page.tick();
+        QVERIFY(page.denoms->isVisible() && page.denoms->text() != "####");
+        Theme("Light"); Settle(); page.tick();
+        nWalletBackups = -1;
+        page.tick();
+        QVERIFY(page.denoms->isVisible());
+        page.setPrivacy(true); Settle();
+        QCOMPARE(page.denoms->text(), QString("####"));
+        page.setPrivacy(false); Settle();
+        QVERIFY(page.denoms->text() != "####");
+        nWalletBackups = 10;
+        Theme("Abyss"); Settle();
+        advanced(false);
+    }
+    {
+        // A backup that failed: the card stays and says so. In discreet mode, too, the progress is gone.
+        CardPage page(fixture);
+        QVERIFY(page.card->isHidden());
+        mixing(true);
+        page.tick();
+        QVERIFY(page.card->isVisible() && page.progress->isVisible());
+        nWalletBackups = -1;
+        page.tick(); page.tick();
+        QVERIFY(page.card->isVisible() && !page.card->isEnabled() && page.row->isHidden());
+        QVERIFY(page.progress->isHidden());
+        QVERIFY2(page.state->text().contains("ERROR! Failed to create automatic backup"), qPrintable(page.state->text()));
+        // until CoinJoin is turned off in the options
+        fixture.client->coinJoinOptions().setEnabled(false);
+        page.tick();
+        const bool hidden = page.card->isHidden();
+        fixture.client->coinJoinOptions().setEnabled(true);
+        page.tick();
+        QVERIFY(hidden && page.card->isVisible());
+    }
 }
 
 void AbyssTests::coinJoinProgressWithoutInputs()
