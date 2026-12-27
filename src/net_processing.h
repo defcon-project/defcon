@@ -216,6 +216,9 @@ public:
      *  authorise its own payload by announcing it first. Only UNREQUESTED leaves us with nothing to
      *  show we asked; see GetDataResponse. (dash#7484, adapted) */
     virtual GetDataResponse ConsumeGetDataResponse(NodeId nodeid, const CInv& inv) = 0;
+    /** The same question for an answer that we cannot use: whether we had asked this peer for it, once for each GETDATA. The
+     *  object is still missing, so other peers that have announced it are asked as if this one had not answered. */
+    virtual bool ConsumeUselessGetDataResponse(NodeId nodeid, const CInv& inv) = 0;
     virtual void RequestObject(NodeId nodeid, const CInv& inv, std::chrono::microseconds current_time,
                                bool is_masternode, bool fForce = false) = 0;
     virtual size_t GetRequestedObjectCount(NodeId nodeid) const = 0;

@@ -101,6 +101,11 @@ DKGMessageSigVerdict VerifyDKGMessageSigs(const std::vector<DKGMessageSig>& item
 //! full transport window. (adapted from upstream's NetDKG intake layer)
 size_t MaxDKGMessageSize(std::string_view msg_type, const Consensus::LLMQParams& params);
 
+//! The inv of a DKG message (QCONTRIB and the like) as it was announced: its hash is that of all that is left of the payload.
+CInv GetDKGMessageInv(std::string_view msg_type, const CDataStream& payload);
+//! Whether a DKG message that this node cannot use is what it has asked the peer for, once for each request. Not if it is larger than one can be
+bool IsUselessAnswer(PeerManager& peerman, const CNode& pfrom, std::string_view msg_type, const CDataStream& payload, const Consensus::LLMQParams& params);
+
 //! Framing-only pre-validation before retention: walks the payload's wire
 //! structure against the quorum params without decoding a single BLS point --
 //! decoding happens exactly once, on the DKG worker, after retention. Returns
