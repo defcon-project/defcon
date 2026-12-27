@@ -6,6 +6,7 @@
 #define BITCOIN_COINJOIN_LARGECOINS_H
 
 #include <coinjoin/common.h>
+#include <coinjoin/options.h>
 #include <consensus/amount.h>
 
 #include <array>
@@ -27,6 +28,12 @@ using LargeCoins = std::array<int64_t, 3>;
 
 //! The smallest target that they are made for: more than the default, for which the small amounts are enough
 static constexpr CAmount LARGE_COINS_TARGET{2000 * COIN};
+//! The target that a wallet with that much money chooses itself: 100000, 10000 or the default of 1000, the largest that is a tenth
+//! of it at most, and the default for less, too.
+constexpr CAmount GetAutomaticTarget(CAmount money)
+{
+    return money >= 1000000 * COIN ? 100000 * COIN : money >= 100000 * COIN ? 10000 * COIN : DEFAULT_COINJOIN_AMOUNT * COIN;
+}
 //! What a transaction that makes them leaves at the address of its coins, at least
 static constexpr CAmount LARGE_COINS_REST{COIN / 50};
 
@@ -39,6 +46,11 @@ CAmount GetLargePart(const LargeCoins& coins);
 
 //! What the small amounts have of such a target when no large coin is made now: all that the large coins of the wallet leave.
 CAmount GetSmallTarget(CAmount target, CAmount small_coins, const LargeCoins& large_coins);
+
+//! What the small amounts have of an automatic target: what the large coins of the wallet leave of it, or the small coins that are there if
+//! those are more, the target at most. The target can have been larger when coins were made, so nothing is asked for beyond these. With nothing
+//! left of it, this is one duff less than the small coins: -1 without any.
+CAmount GetAutomaticSmallTarget(CAmount target, CAmount small_coins, const LargeCoins& large_coins);
 
 //! Whether money is enough for the maker of the small amounts to make that much, with a last coin that goes past it, a collateral and the fee
 constexpr bool IsEnoughForSmallCoins(CAmount money, CAmount missing) { return money >= missing + GetStandardDenominations().front() + LARGE_COINS_REST / 2; }

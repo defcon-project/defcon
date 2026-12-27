@@ -96,14 +96,21 @@ void CoinJoinUiTests::targetFieldIsCapped()
     Ui::OptionsDialog form;
     form.setupUi(&dialog);
     QSpinBox* target = form.coinJoinAmount;
-    QCOMPARE(target->minimum(), 2);
+    QCOMPARE(target->minimum(), AUTOMATIC_COINJOIN_AMOUNT);
     QCOMPARE(target->maximum(), 100000);
     QCOMPARE(target->value(), 1000);
     // A larger value typed in stops at the cap.
     target->setValue(1000000);
     QCOMPARE(target->value(), 100000);
+    // The lowest value is the target that the wallet chooses, and reads so.
+    target->setValue(AUTOMATIC_COINJOIN_AMOUNT);
+    QCOMPARE(target->text(), QString("Automatic"));
     const QString tip = target->toolTip();
-    QVERIFY2(tip.startsWith(QString("At most %1 DFCN.").arg(Written(target->maximum()))), qPrintable(tip));
+    // Its values, for a balance at each of the limits
+    const auto chosen = [](int balance) { return Written(CoinJoin::GetAutomaticTarget(balance * COIN) / COIN); };
+    QVERIFY2(tip.startsWith(QString("Automatic is %1, %2 or %3 DFCN: the largest that is at most a tenth of your balance, and %1 DFCN for a smaller balance.")
+                                .arg(chosen(99999), chosen(100000), chosen(1000000))), qPrintable(tip));
+    QVERIFY2(tip.contains(QString("another target of at most %1 DFCN.").arg(Written(target->maximum()))), qPrintable(tip));
     QVERIFY2(tip.endsWith("The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN."), qPrintable(tip));
     // The larger amounts by their values in the wire table, and the target from which on the wallet makes them.
     const QStringList larger = LargerAmounts();
@@ -176,7 +183,7 @@ void CoinJoinUiTests::helpDescribesLargerAmounts()
     for (const QString& expected : {QString("three more amounts: %1, %2 and %3 DFCN").arg(larger[0], larger[1], larger[2]),
                                     QString("with a target balance of %1 DFCN or more, your wallet also makes coins of these amounts for it")
                                         .arg(Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
-                                    QString("and only about 500 DFCN in the standard amounts"),
+                                    QString("and at most about 600 DFCN in the standard amounts"),
                                     QString("What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each "
                                             "larger amount. Money that does not stake is preferred"),
                                     QString("mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is"),
@@ -224,8 +231,10 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
     for (const QString& expected : {QString("at most about 10 DFCN, so on their own they suit smaller sums"),
                                     QString("one payment from coins of the standard amounts can be at most about 6,700 DFCN"),
                                     QString("if that is less than the smallest stake, 10,000 DFCN on the main network"),
-                                    QString("For more, set a larger target balance in Options. It goes up to %1 DFCN, and from %2 DFCN on your wallet "
-                                            "makes larger coins for it, too, once mixing these has started").arg(Written(form.coinJoinAmount->maximum()), Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
+                                    QString("Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most "
+                                            "a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count"),
+                                    QString("You can set another target in Options, up to %1 DFCN. From %2 DFCN on, your wallet makes larger coins for it, too, once mixing these has started")
+                                        .arg(Written(form.coinJoinAmount->maximum()), Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
                                     QString("A payment from your CoinJoin balance has no change"),
                                     QString("what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default"),
                                     // Both ends of what a payment from larger coins can leave over, and the
@@ -409,6 +418,32 @@ void CoinJoinUiTests::savedTargetKept()
         QVERIFY2(equal.problem.isEmpty(), qPrintable(equal.problem));
         QVERIFY2(!equal.running_shown && equal.running.isEmpty(), qPrintable(equal.running));
     }
+    // The automatic target is saved as the default, which an older version has
+    // saved by itself, and one of that size that the user sets has a mark.
+    const auto saved = [] { return std::make_pair(QSettings().value("nCoinJoinAmount").toInt(), QSettings().value("fCoinJoinAmountSet").toBool()); };
+    const Shown automatic = submit(0);
+    QVERIFY2(automatic.problem.isEmpty(), qPrintable(automatic.problem));
+    QCOMPARE(m_node.coinJoinOptions().getAmount(), AUTOMATIC_COINJOIN_AMOUNT);
+    QVERIFY(saved() == std::make_pair(1000, false));
+    QCOMPARE(submit(1000).value, AUTOMATIC_COINJOIN_AMOUNT);
+    QCOMPARE(m_node.coinJoinOptions().getAmount(), 1000);
+    QVERIFY(saved() == std::make_pair(1000, true));
+    // One in use apart from the saved one is named as the field names it.
+    m_node.coinJoinOptions().setAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    const Shown apart = submit(std::nullopt);
+    QCOMPARE(apart.value, 1000);
+    QVERIFY2(apart.running.endsWith("\n" + OptionsDialog::tr("Target balance") + ": " + OptionsDialog::tr("Automatic")), qPrintable(apart.running));
+    // A start of the program with the default that an older version saved
+    QSettings().remove("fCoinJoinAmountSet");
+    gArgs.LockSettings([](util::Settings& s) { s.forced_settings.erase("coinjoinamount"); });
+    OptionsButStartup started;
+    started.setNode(m_node);
+    QCOMPARE(QString::fromStdString(gArgs.GetArg("-coinjoinamount", "")), QString::number(AUTOMATIC_COINJOIN_AMOUNT));
+    // Negated, it is listed as that: listed as 0 it would read as the automatic target.
+    gArgs.LockSettings([](util::Settings& s) { s.forced_settings["coinjoinamount"] = UniValue{false}; });
+    OptionsButStartup negated;
+    negated.setNode(m_node);
+    QVERIFY2(negated.getOverriddenByCommandLine().contains("-nocoinjoinamount=1 "), qPrintable(negated.getOverriddenByCommandLine()));
 #endif
 }
 

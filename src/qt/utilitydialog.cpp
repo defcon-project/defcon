@@ -185,7 +185,7 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "<hr><b>Larger amounts</b>"
             "<p>For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. "
             "%1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, "
-            "and only about 500 DFCN in the standard amounts, unless it has more in those already. "
+            "and at most about 600 DFCN in the standard amounts, unless it has more in those already. "
             "Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, "
             "and what is more than 1,000 coins of each larger amount. "
             "Money that does not stake is preferred. "
@@ -207,16 +207,20 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "so a larger amount can wait longer for its rounds.</li>"
             "</ul>"
         ).arg(mixing_start)
-        // Both numbers of the target are the code's: from CoinJoin::LARGE_COINS_TARGET on
-        // the larger amounts are made, and the options form's field has the maximum; the
+        // The numbers of the target are the code's: the wallet chooses it by
+        // CoinJoin::GetAutomaticTarget, from CoinJoin::LARGE_COINS_TARGET on the
+        // larger amounts are made, and the options form's field has the maximum; the
         // fee limit is the wallet's default (-maxtxfee).
         + tr(
             "<hr><b>How much to mix</b>"
             "<p>The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. "
             "A payment can hold only so many coins: "
-            "one payment from coins of the standard amounts can be at most about 6,700 DFCN. "
-            "For more, set a larger target balance in Options. It goes up to 100,000 DFCN, "
-            "and from 2,000 DFCN on your wallet makes larger coins for it, too, once mixing these has started. "
+            "one payment from coins of the standard amounts can be at most about 6,700 DFCN.</p>"
+            "<p>Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, "
+            "the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. "
+            "Coins that are locked, by you or as the collateral of a masternode, do not count. "
+            "You can set another target in Options, up to 100,000 DFCN. "
+            "From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. "
             "Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than "
             "the smallest stake, 10,000 DFCN on the main network.</p>"
             "<p>A payment from your %1 balance has no change. "

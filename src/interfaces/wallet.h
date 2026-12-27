@@ -422,6 +422,7 @@ struct WalletMixingProgress
     CAmount target = 0;       //!< how much the user wants to be mixed
     CAmount small_target = 0; //!< the part of it for small coins: where the wallet makes DFCN-scale coins, too, what those leave
     CAmount large_part = 0;   //!< what DFCN-scale coins that are mixed or that mixing takes are of the other part
+    bool automatic_target = false; //!< whether the wallet has chosen the target by its balance
 };
 
 // Wallet transaction information.

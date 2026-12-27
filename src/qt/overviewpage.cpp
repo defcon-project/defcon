@@ -539,6 +539,8 @@ void OverviewPage::handleTransactionClicked(const QModelIndex &index)
 void OverviewPage::setPrivacy(bool privacy)
 {
     m_privacy = privacy;
+    // At once: the progress of mixing, which also masks the line, is not read while the node is not synced.
+    if (m_privacy && m_shows_automatic_target) maskAutomaticTarget();
     updateSkyBadge();
     updateNextLevel();
     if (m_balances.balance != -1) {
@@ -1865,6 +1867,12 @@ void OverviewPage::showOutOfSyncWarning(bool fShow)
     updateEmptyState();
 }
 
+void OverviewPage::maskAutomaticTarget()
+{
+    ui->labelAmountRounds->setText("#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0));
+    ui->labelAmountRounds->setToolTip("");
+}
+
 void OverviewPage::updateCoinJoinProgress()
 {
     if (!walletModel || !clientModel || clientModel->node().shutdownRequested() || !clientModel->masternodeSync().isBlockchainSynced()) return;
@@ -1885,7 +1893,11 @@ void OverviewPage::updateCoinJoinProgress()
     // The line follows the target.
     if (nMaxToAnonymize + nLargePart == 0) {
         // just show info from settings
-        strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
+        if (mixing.automatic_target && mixing.target == 0) {
+            strCoinJoinAmount = tr("Automatic"); // CoinJoin is off, and the wallet has chosen none
+        } else {
+            strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
+        }
         strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
         ui->labelAmountRounds->setToolTip(tr("No inputs detected"));
     } else if (m_privacy) {
@@ -1909,6 +1921,9 @@ void OverviewPage::updateCoinJoinProgress()
                 " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds()) + "</span>";
     }
     ui->labelAmountRounds->setText(strAmountAndRounds);
+    // An automatic target tells how much the wallet has, about.
+    m_shows_automatic_target = mixing.automatic_target;
+    if (m_privacy && m_shows_automatic_target) maskAutomaticTarget();
 
     if (!fShowAdvancedCJUI) return;
 

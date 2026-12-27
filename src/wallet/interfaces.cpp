@@ -456,7 +456,7 @@ public:
     {
         const auto progress{m_wallet->GetMixingProgress()};
         return {progress.m_normalized, progress.m_dfcn_scale, progress.m_dfcn_scale_normalized, progress.m_dfcn_scale_mixed, progress.m_average_rounds,
-                progress.m_target, progress.m_small_target, progress.m_large_part};
+                progress.m_target, progress.m_small_target, progress.m_large_part, progress.m_automatic_target};
     }
     CAmount getAvailableBalance(const CCoinControl& coin_control) override
     {

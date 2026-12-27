@@ -624,7 +624,7 @@ void OptionsDialog::showRunningCoinJoinValues()
     };
     QStringList lines;
     for (const auto& [field, value, name] : values) {
-        if (field->value() != value) lines += name + ": " + QString::number(value);
+        if (field->value() != value) lines += name + ": " + (value == AUTOMATIC_COINJOIN_AMOUNT ? field->specialValueText() : QString::number(value));
     }
     if (!lines.isEmpty()) lines.prepend(tr("In use now instead of the saved values above (a command, the command line or the configuration file can set them):"));
     ui->coinJoinRunningValues->setText(lines.join("\n"));

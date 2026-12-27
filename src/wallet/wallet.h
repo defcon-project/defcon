@@ -1221,9 +1221,16 @@ public:
      *  now). No cut: a session's budget is cut where it chooses its queue and at the ready step. */
     std::array<CAmount, 3> GetDfcnScaleMixingWork() const;
 
+    //! How much of this wallet's money is to be mixed, whether the wallet has chosen that, and in how many rounds: by the settings of one moment
+    struct MixingTarget {
+        CAmount target;
+        bool automatic;
+        int rounds;
+    };
+    MixingTarget GetMixingTarget() const;
     //! How many coins of 10000.1, 1000.01 and 100.001 count toward the target of mixing: all that mixing takes or has mixed, those too that are
-    //! locked or not confirmed yet.
-    std::array<int64_t, 3> CountDfcnScaleCoins() const;
+    //! locked or not confirmed yet. Toward an automatic one not those that the user locked before they were fully mixed.
+    std::array<int64_t, 3> CountDfcnScaleCoins(const MixingTarget& target = {}) const;
 
     std::vector<CompactTallyItem> SelectCoinsGroupedByAddresses(bool fSkipDenominated = true, bool fAnonymizable = true, bool fSkipUnconfirmed = true, int nMaxOupointsPerAddress = -1) const;
 
@@ -1374,6 +1381,9 @@ public:
                        CAmount* dfcn_scale_anonymized = nullptr, CAmount* dfcn_scale_denominated = nullptr) const;
 
     CAmount GetAnonymizableBalance(bool fSkipDenominated = false, bool fSkipUnconfirmed = true) const;
+    /** The mixing target that this wallet chooses by its balance: also by what is immature in it, but not by coins that are locked, by the user
+     *  or as the collateral of a masternode. Those that a mixing session has locked count. */
+    CAmount GetAutomaticMixingTarget() const;
     /** What the progress of mixing shows; but for the target, zero while CoinJoin is disabled. The coins of the DFCN-scale
      *  amounts are mixed whatever the target is, so they are kept apart from those of the five small amounts. Of
      *  them only those count that are fully mixed or that mixing takes: not one that the user locked before, nor one that
@@ -1385,6 +1395,7 @@ public:
         CAmount m_dfcn_scale_mixed{0};      //! the fully mixed ones of them
         float m_average_rounds{0};          //! of all these coins, small ones too
         CAmount m_target{0};                //! how much the user wants to be mixed
+        bool m_automatic_target{false};     //! whether the wallet has chosen that by its balance
         CAmount m_small_target{0};          //! the part of it for small coins: where the wallet makes DFCN-scale coins, too, what those leave
         CAmount m_large_part{0};            //! what DFCN-scale coins that are mixed or that mixing takes are of the other part
     };

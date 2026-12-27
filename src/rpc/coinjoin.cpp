@@ -400,7 +400,8 @@ static RPCHelpMan getcoinjoininfo()
                             {RPCResult::Type::BOOL, "multisession", "Whether CoinJoin Multisession option is enabled"},
                             {RPCResult::Type::NUM, "max_sessions", "How many parallel mixing sessions can there be at once"},
                             {RPCResult::Type::NUM, "max_rounds", "How many rounds to mix"},
-                            {RPCResult::Type::NUM, "max_amount", "Target CoinJoin balance in " + CURRENCY_UNIT + ""},
+                            {RPCResult::Type::NUM, "max_amount", "Target CoinJoin balance in " + CURRENCY_UNIT + ", also an automatic one"},
+                            {RPCResult::Type::BOOL, "automatic_amount", "Whether the wallet chooses the target by its balance"},
                             {RPCResult::Type::NUM, "denoms_goal", "How many inputs of each denominated amount up to 10.0001 to target"},
                             {RPCResult::Type::NUM, "denoms_hardcap", "Maximum limit of how many inputs of each denominated amount but the largest, 10.0001, to create"},
                             {RPCResult::Type::NUM, "queue_size", "How many queues there are currently on the network"},
@@ -458,6 +459,7 @@ static RPCHelpMan getcoinjoininfo()
     CHECK_NONFATAL(CHECK_NONFATAL(node.coinjoin_loader)->walletman().DoForClient(wallet->GetName(), [&](auto& manager) {
         manager.GetJsonInfo(obj);
     }));
+    if (find_value(obj, "automatic_amount").get_bool()) obj.pushKV("max_amount", wallet->GetAutomaticMixingTarget() / COIN);
 
     std::string warning_msg{""};
     if (wallet->IsLegacy()) {

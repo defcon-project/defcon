@@ -3629,6 +3629,15 @@ BOOST_AUTO_TEST_CASE(coinjoin_plan_of_large_coins)
     BOOST_CHECK_EQUAL(GetSmallTarget(10000 * COIN, 20000 * COIN), 10000 * COIN);
     BOOST_CHECK_EQUAL(GetSmallTarget(10000 * COIN, 0, {0, 8, 14}), 600 * COIN); // what the large ones leave
     BOOST_CHECK_EQUAL(GetSmallTarget(10000 * COIN, 700 * COIN, {0, 8, 15}), 700 * COIN - 1);
+    // An automatic target asks for no more than the large coins leave of it, also when they are more than all of it.
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(1000 * COIN, 0, {0, 0, 0}), 1000 * COIN);
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(10000 * COIN, 0, {0, 8, 15}), 500 * COIN);
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(10000 * COIN, 0, {0, 8, 19}), 100 * COIN);
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(10000 * COIN, 700 * COIN, {0, 8, 14}), 700 * COIN - 1);
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(1000 * COIN, 0, {0, 1, 0}), -1);
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(1000 * COIN, 0, {0, 8, 15}), -1);
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(1000 * COIN, 500 * COIN, {0, 8, 15}), 500 * COIN - 1);
+    BOOST_CHECK_EQUAL(GetAutomaticSmallTarget(1000 * COIN, 20000 * COIN, {0, 8, 15}), 1000 * COIN);
 
     BOOST_CHECK_EQUAL(GetLargePart({1, 2, 3}), 12300 * COIN);
     const CAmount stake_min{10000 * COIN};
@@ -3748,6 +3757,91 @@ BOOST_AUTO_TEST_CASE(coinjoin_plan_of_large_coins)
         }
     }
     BOOST_CHECK(lost > 0 && enough > 0 && made_for_small[0] > 0 && made_for_small[1] > 0);
+}
+
+// The target that a wallet chooses itself: 1000, 10000 or 100000, the largest that is a tenth of its money at most. Immature money
+// counts, and a coin that a mixing session has locked, but not one that is locked otherwise.
+BOOST_FIXTURE_TEST_CASE(coinjoin_automatic_target, CTransactionBuilderTestSetup)
+{
+    for (const auto& [money, target] : std::vector<std::pair<CAmount, CAmount>>{{0, 1000}, {100000 * COIN - 1, 1000}, {100000 * COIN, 10000},
+                                                                                {1000000 * COIN - 1, 10000}, {1000000 * COIN, 100000}, {MAX_MONEY, 100000}}) {
+        BOOST_CHECK_EQUAL(CoinJoin::GetAutomaticTarget(money), target * COIN);
+        BOOST_CHECK(target == DEFAULT_COINJOIN_AMOUNT || target * COIN <= money / 10);
+    }
+    struct RestoreAmount {
+        const int amount{CCoinJoinClientOptions::GetAmount()};
+        ~RestoreAmount() { CCoinJoinClientOptions::SetAmount(amount); }
+    } restore_amount;
+    const CAmount collateral{GetMnType(MnType::Regular).collat_amount};
+    const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
+    const CScript most{new_script()}, rest{new_script()}, masternode{new_script()};
+    const CTransactionRef pay{PayOutputs({{most, 99500 * COIN}, {rest, 500 * COIN}, {masternode, collateral}}, true)};
+    const COutPoint most_coin{OutputOf(pay, most, 99500 * COIN)}, rest_coin{OutputOf(pay, rest, 500 * COIN)}, masternode_coin{OutputOf(pay, masternode, collateral)};
+
+    CCoinJoinClientOptions::SetAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    LockAllBut({most_coin});
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 1000 * COIN);
+    LockAllBut({most_coin, masternode_coin});
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 10000 * COIN);
+    LockAllBut({most_coin, rest_coin});
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 10000 * COIN);
+    BOOST_CHECK(wallet->GetMixingTarget().automatic);
+    // A locked coin that the balance leaves out, as its address was used, is not taken off a second time.
+    const auto use_address = [&](const COutPoint& coin, bool used) {
+        LOCK(wallet->cs_wallet);
+        WalletBatch batch{wallet->GetDatabase()};
+        std::set<CTxDestination> destinations;
+        wallet->SetSpentKeyState(batch, coin.hash, coin.n, used, destinations);
+        wallet->MarkDirty();
+    };
+    wallet->SetWalletFlag(WALLET_FLAG_AVOID_REUSE);
+    use_address(masternode_coin, true);
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 10000 * COIN);
+    use_address(masternode_coin, false);
+    wallet->UnsetWalletFlag(WALLET_FLAG_AVOID_REUSE);
+    {
+        // The progress of mixing has the same target, and while CoinJoin is off only that it is an automatic one.
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        CCoinJoinClientOptions::SetEnabled(true);
+        const auto on{wallet->GetMixingProgress()};
+        CCoinJoinClientOptions::SetEnabled(false);
+        const auto off{wallet->GetMixingProgress()};
+        CCoinJoinClientOptions::SetEnabled(enabled);
+        BOOST_CHECK(on.m_automatic_target && on.m_target == 10000 * COIN);
+        BOOST_CHECK(off.m_automatic_target && off.m_target == 0);
+    }
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->LockCoinForMixing(rest_coin)));
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 10000 * COIN);
+    // A payment from another wallet does not count before a block.
+    const auto to_mempool = [&](const std::vector<COutPoint>& spent, CAmount amount) {
+        CMutableTransaction tx;
+        for (const COutPoint& outpoint : spent) tx.vin.emplace_back(outpoint);
+        tx.vout.emplace_back(amount, new_script());
+        const CTransactionRef added{MakeTransactionRef(tx)};
+        wallet->transactionAddedToMempool(added, /*nAcceptTime=*/GetTime(), /*mempool_sequence=*/0);
+        LOCK(wallet->cs_wallet);
+        wallet->mapWallet.at(added->GetHash()).fInMempool = true; // the node does not have it
+    };
+    to_mempool({{uint256S("f0"), 0}}, 1000000 * COIN);
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 10000 * COIN);
+    // A reward that matures later, of a known amount
+    {
+        CMutableTransaction reward;
+        reward.vin.emplace_back(COutPoint(), CScript() << OP_1);
+        reward.vout.emplace_back(900000 * COIN, new_script());
+        LOCK2(wallet->cs_wallet, cs_main);
+        const CBlockIndex* tip{m_node.chainman->ActiveChain().Tip()};
+        wallet->AddToWallet(MakeTransactionRef(reward), CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, tip->nHeight, tip->GetBlockHash(), 0));
+        BOOST_REQUIRE(Assert(wallet->GetWalletTx(reward.GetHash()))->GetBlocksToMaturity() > 0);
+    }
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 100000 * COIN);
+    // The wallet's own coin is spent with one of another wallet: what comes back is not there before a block.
+    to_mempool({rest_coin, {uint256S("f1"), 0}}, 1000000 * COIN);
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 10000 * COIN);
+    // What the user sets holds for every wallet.
+    CCoinJoinClientOptions::SetAmount(5000);
+    BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, 5000 * COIN);
+    BOOST_CHECK(!wallet->GetMixingTarget().automatic);
 }
 
 // A wallet whose attempts make coins of the large amounts, where the smallest stake is the main network's.
@@ -4001,6 +4095,120 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_take_saved_keys_only, LargeCoinsTes
     const std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
     BOOST_REQUIRE_EQUAL(made.size(), 1U);
     BOOST_CHECK_EQUAL(Count(made[0], HUNDRED), 15);
+}
+
+// A wallet whose automatic target became smaller, as its balance did: the large coins that it has count toward that one, too, and it makes no
+// small ones in place of them. Toward a target of that size which the user has set they do not count.
+BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_count_for_a_smaller_automatic_target, LargeCoinsTestSetup)
+{
+    MakeAllOfAStake(/*toss=*/false);
+    CCoinJoinClientOptions::SetAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    BOOST_REQUIRE_EQUAL(wallet->GetMixingTarget().target, 1000 * COIN);
+    BOOST_CHECK(SmallPart(/*open=*/true) < 511 * COIN && SmallPart(/*open=*/false) == 1000 * COIN);
+    BOOST_CHECK(Attempt(/*open=*/true).empty());
+    CCoinJoinClientOptions::SetAmount(1000);
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), 1000 * COIN);
+    const std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(SmallCoins(made[0]) > 480 * COIN);
+}
+
+// The target can become smaller also after the transaction that made the large coins and before the one that makes the small ones: then none are
+// made. When it is the larger one again, they are.
+BOOST_FIXTURE_TEST_CASE(coinjoin_automatic_target_smaller_before_the_small_coins, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    const CScript staking{NewScript()};
+    const CTransactionRef pay{PayOutputs({{staking, 101000 * COIN}}, true)};
+    LockAllBut({OutputOf(pay, staking, 101000 * COIN)});
+    BOOST_REQUIRE_EQUAL(wallet->GetMixingTarget().target, 10000 * COIN);
+    std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    const CAmount for_small{CoinJoin::MoneyForSmallCoins(500 * COIN)};
+    BOOST_REQUIRE(Count(made[0], THOUSAND) == 8 && Count(made[0], HUNDRED) == 15 && Count(made[0], for_small) == 1 && SmallCoins(made[0]) == 0);
+    COutPoint rest, small_coin;
+    for (uint32_t i{0}; i < made[0]->vout.size(); ++i) {
+        if (made[0]->vout[i].scriptPubKey == staking) rest = COutPoint{made[0]->GetHash(), i};
+        if (made[0]->vout[i].nValue == for_small) small_coin = COutPoint{made[0]->GetHash(), i};
+    }
+    BOOST_REQUIRE(!rest.IsNull());
+
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->LockCoin(rest)));
+    BOOST_REQUIRE_EQUAL(wallet->GetMixingTarget().target, 1000 * COIN);
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), 0);
+    BOOST_CHECK(Attempt(/*open=*/true).empty());
+
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->UnlockCoin(rest)));
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), 500 * COIN);
+    made = Attempt(/*open=*/true);
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {small_coin}) && SmallCoins(made[0]) >= 500 * COIN);
+}
+
+// A large coin that the user locked counts for an automatic target neither as money nor toward it: with it the wallet has nothing left to make,
+// without it all of the target is made in small coins, as by a wallet that has no large coin.
+BOOST_FIXTURE_TEST_CASE(coinjoin_automatic_target_without_a_locked_large_coin, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    const CScript money{NewScript()}, large{NewScript()}, collateral{NewScript()};
+    const CTransactionRef pay{PayOutputs({{money, 12000 * COIN}, {large, THOUSAND}, {collateral, CoinJoin::GetMaxCollateralAmount()}}, true)};
+    const COutPoint large_coin{OutputOf(pay, large, THOUSAND)};
+    LockAllBut({OutputOf(pay, money, 12000 * COIN), large_coin, OutputOf(pay, collateral, CoinJoin::GetMaxCollateralAmount())});
+    BOOST_REQUIRE_EQUAL(wallet->GetMixingTarget().target, 1000 * COIN);
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), 0);
+
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->LockCoin(large_coin)));
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), 1000 * COIN);
+    const std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(SmallCoins(made[0]) > 480 * COIN);
+
+    // It counts if it was fully mixed when the user locked it: by the rounds that were asked for when the target was read, whatever is set now. With
+    // five rounds it is for two, whatever the random ones are, and not for sixteen.
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->UnlockCoin(large_coin)));
+    COutPoint mixed{large_coin};
+    for (int round{0}; round < 5; ++round) {
+        // A mix that is made up, as the wallet counts the rounds of such a coin: beside another's
+        const CScript to{NewScript()};
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(mixed, CScript() << std::vector<unsigned char>(71, SIGHASH_ALL | SIGHASH_ANYONECANPAY) << std::vector<unsigned char>(33, 2));
+        mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+        mtx.vout.emplace_back(THOUSAND, to);
+        mtx.vout.emplace_back(THOUSAND, GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, 2)))));
+        std::sort(mtx.vin.begin(), mtx.vin.end(), CompareInputBIP69());
+        std::sort(mtx.vout.begin(), mtx.vout.end(), CompareOutputBIP69());
+        const CTransactionRef tx{MakeTransactionRef(mtx)};
+        const CBlockIndex* block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
+        BOOST_REQUIRE(wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+        mixed = OutputOf(tx, to, THOUSAND);
+    }
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(wallet->cs_wallet, return wallet->GetRealOutpointCoinJoinRounds(mixed)), 5);
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->LockCoin(mixed)));
+    const auto counted = [&](bool automatic, int rounds) { return wallet->CountDfcnScaleCoins({1000 * COIN, automatic, rounds})[1]; };
+    const int rounds_before{CCoinJoinClientOptions::GetRounds()};
+    for (const int now : {2, 16}) {
+        CCoinJoinClientOptions::SetRounds(now);
+        BOOST_CHECK_EQUAL(wallet->GetMixingTarget().rounds, now);
+        BOOST_CHECK(counted(true, 2) == 1 && counted(true, 16) == 0 && counted(false, 16) == 1);
+    }
+    CCoinJoinClientOptions::SetRounds(rounds_before);
+}
+
+// What the large coins leave of a smaller automatic target is made of money that does not stake, if there is enough of it at one address.
+BOOST_FIXTURE_TEST_CASE(coinjoin_automatic_target_spares_the_stake, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    const CScript staking{NewScript()}, ordinary{NewScript()}, first{NewScript()}, second{NewScript()}, collateral{NewScript()};
+    const CTransactionRef pay{PayOutputs({{staking, 20000 * COIN}, {ordinary, 850 * COIN}, {first, HUNDRED}, {second, HUNDRED},
+                                          {collateral, CoinJoin::GetMaxCollateralAmount()}}, true)};
+    const COutPoint ordinary_coin{OutputOf(pay, ordinary, 850 * COIN)};
+    LockAllBut({OutputOf(pay, staking, 20000 * COIN), ordinary_coin, OutputOf(pay, first, HUNDRED), OutputOf(pay, second, HUNDRED),
+                OutputOf(pay, collateral, CoinJoin::GetMaxCollateralAmount())});
+    BOOST_REQUIRE_EQUAL(wallet->GetMixingTarget().target, 1000 * COIN);
+    BOOST_CHECK_EQUAL(SmallPart(/*open=*/true), 800 * COIN);
+    const std::vector<CTransactionRef> made{Attempt(/*open=*/true)};
+    BOOST_REQUIRE_EQUAL(made.size(), 1U);
+    BOOST_CHECK(Spends(made[0], {ordinary_coin}));
 }
 
 BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_then_small_ones, LargeCoinsTestSetup) { MakeAllOfAStake(/*toss=*/false); }
