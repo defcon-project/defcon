@@ -458,6 +458,7 @@ OverviewPage::OverviewPage(QWidget* parent) :
     // The page's own timer stops when CoinJoin is not available
     auto* const state_timer{new QTimer(this)};
     connect(state_timer, &QTimer::timeout, this, &OverviewPage::updateCoinJoinState);
+    connect(state_timer, &QTimer::timeout, this, &OverviewPage::updateCoinJoinButton);
     state_timer->start(1000);
     for (QLabel* label : ui->frame->findChildren<QLabel*>()) label->installEventFilter(this);
     installEventFilter(this);
@@ -2338,6 +2339,14 @@ void OverviewPage::coinJoinStatus(bool fForce)
         m_denoms_known = true;
         updateCoinJoinCard();
     }
+}
+
+void OverviewPage::updateCoinJoinButton()
+{
+    // A card that is turned off says so on the button.
+    if (walletModel == nullptr || clientModel == nullptr || clientModel->node().shutdownRequested() || !ui->toggleCoinJoin->isEnabled()) return;
+    const QString name{QString::fromStdString(gCoinJoinName)};
+    ui->toggleCoinJoin->setText(walletModel->wallet().getMixingActivity() ? tr("Stop %1").arg(name) : tr("Start %1").arg(name));
 }
 
 void OverviewPage::toggleCoinJoin(){

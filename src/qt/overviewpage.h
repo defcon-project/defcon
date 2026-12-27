@@ -161,6 +161,8 @@ private:
     std::pair<QString, QString> coinJoinState() const;
     //! Waits for no lock of the wallet or of its CoinJoin client, so it runs each second whatever they do
     Q_INVOKABLE void updateCoinJoinState();
+    //! What a click on the card's button does now, whoever has started or stopped the mixing. As above, it waits for no lock
+    Q_INVOKABLE void updateCoinJoinButton();
     int cachedNumISLocks;
 
     TxViewDelegate *txdelegate;
