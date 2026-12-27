@@ -4,6 +4,7 @@
 
 #include <test/util/setup_common.h>
 
+#include <coinjoin/common.h>
 #include <consensus/amount.h>
 #include <node/context.h>
 #include <primitives/transaction.h>
@@ -586,6 +587,48 @@ BOOST_AUTO_TEST_CASE(knapsack_solver_test)
             }
             BOOST_CHECK_NE(fails, RANDOM_REPEATS);
         }
+    }
+}
+
+// The least sum of denominations for an amount, and the fewest coins that make it, compared with all choices of up to three coins of five amounts
+BOOST_AUTO_TEST_CASE(least_sum_of_mixed_coins)
+{
+    std::array<CAmount, 8> sorted{CoinJoin::vecDenominationsByBit};
+    std::sort(sorted.begin(), sorted.end());
+    const DenominationCount plenty{{sorted.back(), 2 * MAX_MONEY / sorted.back()}}; // more than there can be money
+    BOOST_CHECK_EQUAL(LeastDenominations(plenty, MAX_MONEY).size(), 1U);
+    for (const CAmount amount : {MAX_MONEY + 1, std::numeric_limits<CAmount>::max(), CAmount{0}, CAmount{-1}}) BOOST_CHECK(LeastDenominations(plenty, amount).empty());
+    BOOST_CHECK(LeastDenominations({}, COIN).empty());
+    // One coin rather than the ten smaller ones that make the same
+    BOOST_CHECK((LeastDenominations({{sorted[0], 10}, {sorted[1], 1}}, sorted[1]) == DenominationCount{{sorted[1], 1}}));
+    BOOST_CHECK((LeastDenominations({{sorted[0], 10}}, sorted[1]) == DenominationCount{{sorted[0], 10}}));
+    for (int n{0}; n < 300; ++n) {
+        const size_t first = InsecureRandRange(4);
+        DenominationCount coins;
+        std::map<CAmount, int64_t> sums{{0, 0}}; // each sum, and the fewest coins that make it
+        CAmount total{0};
+        for (size_t i{0}; i < 5; ++i) {
+            const int64_t count = InsecureRandRange(4);
+            if (count > 0) coins[sorted[first + i]] = count;
+            total += count * sorted[first + i];
+            std::map<CAmount, int64_t> more;
+            for (const auto& [sum, number] : sums) {
+                for (int64_t coin{0}; coin <= count; ++coin) {
+                    const auto [it, _] = more.emplace(sum + coin * sorted[first + i], number + coin);
+                    it->second = std::min(it->second, number + coin);
+                }
+            }
+            sums = std::move(more);
+        }
+        const CAmount amount{1 + CAmount(InsecureRandRange(total + sorted[first]))};
+        const auto least{sums.lower_bound(amount)};
+        std::pair<CAmount, int64_t> found{0, 0};
+        for (const auto& [value, number] : LeastDenominations(coins, amount)) {
+            BOOST_REQUIRE(number > 0 && number <= coins.at(value));
+            found.first += value * number;
+            found.second += number;
+        }
+        BOOST_REQUIRE(least == sums.end() ? found.second == 0 : found == std::make_pair(least->first, least->second));
     }
 }
 

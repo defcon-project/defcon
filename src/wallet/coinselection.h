@@ -10,6 +10,8 @@
 #include <primitives/transaction.h>
 #include <random.h>
 
+#include <map>
+
 //! target minimum change amount
 static constexpr CAmount MIN_CHANGE{COIN / 100};
 //! final minimum change amount after paying for fees
@@ -124,4 +126,11 @@ bool SelectCoinsBnB(std::vector<OutputGroup>& utxo_pool, const CAmount& target_v
 
 // Original coin selection algorithm as a fallback
 bool KnapsackSolver(const CAmount& nTargetValue, std::vector<OutputGroup>& groups, std::set<CInputCoin>& setCoinsRet, CAmount& nValueRet, bool fFulyMixedOnly, CAmount maxTxFee);
+
+//! Coins of CoinJoin denominations: how many of each
+using DenominationCount = std::map<CAmount, int64_t>;
+
+//! The coins that make the least sum that is not less than an amount: of all choices for that sum the one with the fewest. Empty if there are too few.
+DenominationCount LeastDenominations(const DenominationCount& coins, CAmount amount);
+
 #endif // BITCOIN_WALLET_COINSELECTION_H
