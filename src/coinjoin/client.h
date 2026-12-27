@@ -158,6 +158,9 @@ private:
 
     mutable Mutex cs_wallet_manager_map;
     wallet_name_cjman_map m_wallet_manager_map GUARDED_BY(cs_wallet_manager_map);
+
+    //! Tells each client whether it is the only one (CCoinJoinClientManager::SetAlone)
+    void TellWhetherAlone() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet_manager_map);
 };
 
 class CCoinJoinClientSession : public CCoinJoinBaseSession
@@ -236,7 +239,9 @@ private:
     /// The DFCN-scale attempt's collateral maker (CJ4-B2b3): the first pass only, over the groups without an old denomination
     bool MakeCollateralAmountsOrdinary();
 
-    bool CreateCollateralTransaction(CMutableTransaction& txCollateral, std::string& strReason)
+    /// `takes`: a last check of the transaction, before its change uses up a key
+    bool CreateCollateralTransaction(CMutableTransaction& txCollateral, std::string& strReason,
+                                     const std::function<bool(const CTransaction&)>& takes)
         EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
 
     /// The automatic attempt from its wallet checks on; fDfcnOpen: from U it may be the DFCN-scale attempt, where the old
@@ -251,9 +256,11 @@ private:
                                                 std::optional<std::array<CAmount, 3>>& dfcn_work)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
     /// Both attempts' collateral step, v23.0.0's: the collateral inputs, the session's cleanup, the wait for unconfirmed
-    /// old denominations, the collateral transaction; its result when the attempt ends there, nullopt when it goes on
+    /// old denominations, the collateral transaction; its result when the attempt ends there, nullopt when it goes on.
+    /// past_target: for the last small coins, for which nothing is made, and no key is used up by a collateral that is not valid
     std::optional<bool> PrepareAttempt(ChainstateManager& chainman, const CTxMemPool& mempool,
-                                       CAmount nBalanceDenominatedUnconf, bool fOrdinaryCollateralOnly)
+                                       CAmount nBalanceDenominatedUnconf, bool fOrdinaryCollateralOnly,
+                                       bool past_target = false)
         EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet, cs_coinjoin);
 
     bool JoinExistingQueue(CAmount nBalanceNeedsAnonymized, CConnman& connman);
@@ -387,6 +394,8 @@ private:
 
     std::atomic<interfaces::CoinJoin::Activity> m_attempt_end{interfaces::CoinJoin::Activity::SEARCHING};
     std::atomic<bool> m_seen_locked{false}; // whether the wallet was locked when UpdateActivity last could look
+    std::atomic<bool> m_alone{false}; // see SetAlone
+    std::atomic<bool> m_session_at_work{false}; // see IsSessionAtWork
     friend void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, int session_id, const CDeterministicMNCPtr& masternode);
 
     bool WaitForAnotherBlock() const;
@@ -441,6 +450,11 @@ public:
     bool IsMixing() const;
     void ResetPool() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 
+    //! Whether the node has no other wallet's client. The wallet manager says it, under the lock of its clients, which it also has during an attempt.
+    void SetAlone(bool alone) { m_alone = alone; }
+    bool IsAlone() const { return m_alone; }
+    //! Whether another session of the wallet was at work when the attempt that runs now began. An attempt runs under the lock of all sessions.
+    bool IsSessionAtWork() const { return m_session_at_work; }
     //! What the last attempt of a session found: SEARCHING if it had something to do.
     void SetAttemptEnd(interfaces::CoinJoin::Activity end) { m_attempt_end = end; }
     //! Tell the wallet what its mixing does now. What a session does at a masternode comes before what the last attempt found.
