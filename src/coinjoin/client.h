@@ -448,6 +448,8 @@ public:
     bool StartMixing();
     void StopMixing();
     bool IsMixing() const;
+    //! About how much of the wallet's staking money the coins that its mixing target lacks take out of staking, in percent, rounded up
+    int GetStakeLostPercent() const;
     void ResetPool() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 
     //! Whether the node has no other wallet's client. The wallet manager says it, under the lock of its clients, which it also has during an attempt.

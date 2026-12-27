@@ -66,6 +66,7 @@ struct CoinSource {
     bool staking{false};
     bool spared{false}; // whether the address has a coin that stakes, so that the maker of the small amounts takes it last
     std::vector<CAmount> coins;
+    size_t address{0}; // the same for all sources of one address
 };
 
 //! A transaction that makes coins of the large amounts
@@ -85,6 +86,14 @@ struct LargeCoinsTx {
  */
 std::optional<LargeCoinsTx> ChooseLargeCoinsTx(const std::vector<CoinSource>& sources, const LargeCoins& have, CAmount target, CAmount small_coins,
                                                CAmount stake_min, int64_t max_outputs);
+
+/**
+ * About how much staking money the coins that a target lacks take out of staking, for good or because what is left of a coin is less than
+ * `stake_min` or more than `stake_max`: in all the transactions that make the large ones, if the wallet makes those, and in the one that
+ * makes the small ones. Rather too much than too little, with what these can go past the target and the fee. With automatic, the target is
+ * an automatic one and the large amounts are open: the small ones then have what GetAutomaticSmallTarget says, which can be nothing.
+ */
+CAmount GetStakeLost(std::vector<CoinSource> sources, LargeCoins have, CAmount target, CAmount small_coins, CAmount stake_min, CAmount stake_max, bool large_coins, bool automatic);
 
 } // namespace CoinJoin
 

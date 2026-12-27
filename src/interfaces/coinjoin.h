@@ -37,6 +37,8 @@ public:
     virtual void setCachedBlocks(int nCachedBlocks) = 0;
     virtual void disableAutobackups() = 0;
     virtual bool isMixing() = 0;
+    //! About how much of the wallet's staking money the coins to mix take out of staking, in percent
+    virtual int getStakeLostPercent() = 0;
     virtual bool startMixing() = 0;
     virtual void stopMixing() = 0;
 };

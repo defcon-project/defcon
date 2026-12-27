@@ -51,6 +51,10 @@ public:
     {
         return m_clientman.IsMixing();
     }
+    int getStakeLostPercent() override
+    {
+        return m_clientman.GetStakeLostPercent();
+    }
     bool startMixing() override
     {
         return m_clientman.StartMixing();

@@ -14387,6 +14387,103 @@ void AbyssTests::coinJoinTargetWithLargeCoins()
     QVERIFY2(line->toolTip().startsWith("Not enough compatible inputs to mix"), qPrintable(line->toolTip()));
 }
 
+void AbyssTests::coinJoinAsksForStakes()
+{
+    // The wallet's one coin of 10500 can stake on the main network. For a
+    // target of 1000 it is split, and what is left of it cannot: the Start
+    // button asks first, and Cancel starts nothing. With a coin of 50000 the
+    // mixing starts at once. Before the change it always did.
+    RestoreAppearance restore;
+    Theme("Abyss");
+    struct PutBack {
+        interfaces::Node& node;
+        const int amount{node.coinJoinOptions().getAmount()};
+        const bool enabled{node.coinJoinOptions().isEnabled()};
+        const QVariant has_mixed{QSettings().value("hasMixed")};
+        ~PutBack()
+        {
+            node.coinJoinOptions().setAmount(amount);
+            node.coinJoinOptions().setEnabled(enabled);
+            if (has_mixed.isValid()) QSettings().setValue("hasMixed", has_mixed); else QSettings().remove("hasMixed");
+        }
+    } put_back{m_node};
+    m_node.coinJoinOptions().setAmount(1000);
+    m_node.coinJoinOptions().setEnabled(true);
+    QSettings().setValue("hasMixed", "hasMixed"); // no words on the first start
+
+    for (const CAmount amount : {10500 * COIN, 50000 * COIN}) {
+        WalletFixture fixture(m_node);
+        struct PutBackStake { // after the fixture, which makes the parameters of the network anew
+            CAmount& smallest;
+            const CAmount before{smallest};
+            ~PutBackStake() { smallest = before; }
+        } stake{const_cast<Consensus::Params&>(Params().GetConsensus()).stakeValueRange[0]};
+        stake.smallest = 10000 * COIN;
+        const QString own = fixture.model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "");
+        QVERIFY(!own.isEmpty());
+        const CBlockIndex* tip = WITH_LOCK(::cs_main, return fixture.chain.m_node.chainman->ActiveChain().Tip());
+        const CBlockIndex* deep = tip->GetAncestor(tip->nHeight - 10);
+        CMutableTransaction pay;
+        pay.vin.emplace_back(COutPoint(uint256S("0100000000000000000000000000000000000000000000000000000000000000"), 0));
+        pay.vout.emplace_back(amount, GetScriptForDestination(DecodeDestination(own.toStdString())));
+        {
+            LOCK(fixture.wallet->cs_wallet);
+            fixture.wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+            QVERIFY(fixture.wallet->AddToWallet(MakeTransactionRef(std::move(pay)), CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1)));
+        }
+        OverviewPage page;
+        page.setClientModel(fixture.client.get());
+        page.setWalletModel(fixture.model.get());
+        page.setBalance(fixture.model->wallet().getBalances());
+        for (const QMessageBox::StandardButton answer : {QMessageBox::Cancel, QMessageBox::Yes}) {
+            QString asked;
+            QTimer answers;
+            answers.setInterval(20);
+            QObject::connect(&answers, &QTimer::timeout, [&asked, answer] {
+                for (QWidget* window : QApplication::topLevelWidgets()) {
+                    auto* box = qobject_cast<QMessageBox*>(window);
+                    if (!box || !box->isVisible()) continue;
+                    asked = box->text();
+                    if (auto* button = box->button(answer)) button->click(); else box->accept();
+                }
+            });
+            answers.start();
+            QVERIFY(QMetaObject::invokeMethod(&page, "toggleCoinJoin", Qt::DirectConnection));
+            answers.stop();
+            bool mixing{false};
+            QVERIFY(fixture.model->withCoinJoin([&](auto& client) { mixing = client.isMixing(); }));
+            if (amount == 10500 * COIN) {
+                QVERIFY2(asked.contains("takes about 100% of your staking money out of staking"), qPrintable(asked));
+                QCOMPARE(mixing, answer == QMessageBox::Yes);
+            } else {
+                QVERIFY2(asked.isEmpty(), qPrintable(asked));
+                QCOMPARE(mixing, answer == QMessageBox::Cancel); // the second press stops it
+            }
+        }
+        fixture.model->withCoinJoin([](auto& client) { client.stopMixing(); });
+        if (amount != 10500 * COIN) continue;
+        bool start_meanwhile{true}; // as a command can, while the question is open
+        QTimer meanwhile;
+        meanwhile.setInterval(20);
+        QObject::connect(&meanwhile, &QTimer::timeout, [&start_meanwhile, model = fixture.model.get()] {
+            for (QWidget* window : QApplication::topLevelWidgets()) {
+                auto* box = qobject_cast<QMessageBox*>(window);
+                if (!box || !box->isVisible()) continue;
+                model->withCoinJoin([](auto& client) { client.startMixing(); });
+                start_meanwhile = false;
+                box->button(QMessageBox::Yes)->click();
+            }
+        });
+        meanwhile.start();
+        QVERIFY(QMetaObject::invokeMethod(&page, "toggleCoinJoin", Qt::DirectConnection));
+        meanwhile.stop();
+        bool mixing{false};
+        QVERIFY(fixture.model->withCoinJoin([&](auto& client) { mixing = client.isMixing(); }));
+        QVERIFY(!start_meanwhile && mixing);
+        fixture.model->withCoinJoin([](auto& client) { client.stopMixing(); });
+    }
+}
+
 void AbyssTests::sendBalanceKeyless()
 {
     // The Send page's balance in a wallet without private keys. A legacy one
