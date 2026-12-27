@@ -40,6 +40,7 @@
 #include <script/standard.h>
 #include <spork.h>
 #include <util/check.h>
+#include <util/moneystr.h>
 #include <util/strencodings.h>
 #include <util/system.h>
 #include <util/time.h>
@@ -71,6 +72,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -445,10 +447,10 @@ public:
     }
 
     // A new key of this wallet.
-    CKey NewWalletKey()
+    CKey NewWalletKey(bool compressed = true)
     {
         CKey key;
-        key.MakeNewKey(true);
+        key.MakeNewKey(compressed);
         LOCK(wallet->cs_wallet);
         BOOST_REQUIRE(wallet->GetLegacyScriptPubKeyMan()->AddKeyPubKey(key, key.GetPubKey()));
         return key;
@@ -2504,7 +2506,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
         BOOST_CHECK_MESSAGE(!pay(tx, fee), "a mixed-only payment above the fee ceiling is refused");
         // The message says why: the mixed coins are enough, but none fit. Before the change it said that there are too few and advised to mix more.
         const std::string do_not_fit{"Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most 0.10 DFCN. Please try another amount."};
-        BOOST_CHECK_EQUAL(error.original, do_not_fit);
+        BOOST_CHECK_EQUAL(error.original.substr(0, do_not_fit.size()), do_not_fit);
         // A coin that the user picked is spent without a search, and the message names the limit, as before.
         const std::string over_limit{"Fee exceeds maximum configured by user (e.g. -maxtxfee, maxfeerate)"};
         coin_control.Select(chain.prevout);
@@ -2521,7 +2523,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
         // With too few it says so, as before.
         target = 1000 * amount;
         BOOST_CHECK(!pay(tx, fee));
-        BOOST_CHECK_EQUAL(error.original, "Unable to locate enough mixed funds for this transaction. CoinJoin uses exact denominated amounts to send funds, you might simply need to mix some more coins.");
+        const std::string too_few{"Unable to locate enough mixed funds for this transaction. CoinJoin uses exact denominated amounts to send funds, you might simply need to mix some more coins."};
+        BOOST_CHECK_EQUAL(error.original.substr(0, too_few.size()), too_few);
         target = 2 * amount - 10100000;
         wallet->m_default_max_tx_fee = COIN;
         const bool paid{pay(tx, fee)};
@@ -3579,13 +3582,13 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuil
     const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
     const auto foreign = [](unsigned char n) { return GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, n)))); };
     // Coins of an amount, and mixes of them that are made up, as the wallet counts them
-    const auto new_mixed_coins = [&](CAmount amount, size_t number) {
+    const auto new_mixed_coins = [&](CAmount amount, size_t number, bool compressed = true) {
         std::vector<COutPoint> coins;
         while (coins.size() < number) {
             const CScript script{new_script()};
             COutPoint coin{OutputOf(PayOutputs({{script, amount}}, true), script, amount)};
             for (int round{0}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) {
-                const CScript to{new_script()};
+                const CScript to{GetScriptForDestination(PKHash(NewWalletKey(compressed).GetPubKey()))};
                 CMutableTransaction mtx;
                 mtx.vin.emplace_back(coin, CScript() << std::vector<unsigned char>(71, SIGHASH_ALL | SIGHASH_ANYONECANPAY) << std::vector<unsigned char>(33, 2));
                 mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
@@ -3672,13 +3675,52 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuil
     // No second search where two pay it
     BOOST_CHECK_EQUAL(pay({{foreign(1), 2920 * 3080 - 1000, true}, {foreign(2), 1000, true}}, 2000), -1);
 
-    // Where no sum does, the payment fails as before.
+    // Where no sum does, the payment fails as before, and the message names an amount that the coin can pay.
     only({{large, 1}});
+    const std::string do_not_fit{"Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most 0.10 DFCN. Please try another amount."};
     BOOST_CHECK_EQUAL(pay({{foreign(1), 95 * COIN, false}}, 1000), -1);
-    BOOST_CHECK_EQUAL(error.original, "Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most 0.10 DFCN. Please try another amount.");
+    BOOST_CHECK_EQUAL(error.original, do_not_fit + " The mixed coins can make up 100.00 DFCN.");
+
+    // It names a round one below, too, and each can be sent then. The trials take no key of the wallet.
+    const auto named = [&](CAmount amount, CAmount rate) {
+        BOOST_CHECK_EQUAL(pay({{foreign(1), amount, false}}, rate), -1);
+        std::vector<CAmount> amounts;
+        const size_t at{error.original.find("The mixed coins can make up ")};
+        if (at == std::string::npos) return amounts;
+        std::istringstream words{error.original.substr(at)};
+        for (std::string word; words >> word;) {
+            if (const auto money{ParseMoney(word)}) amounts.push_back(*money);
+        }
+        return amounts;
+    };
+    only({{large, 1}, {one, 1}, {tenths, 9}, {hundredths, 9}});
+    const auto keys_left{keys()};
+    // All small coins hold 1.9900199, and 1.99 leaves less than the 2837 that the network asks for with them.
+    BOOST_CHECK(named(50 * COIN, 1000) == (std::vector<CAmount>{COIN * 1989 / 1000, 100 * COIN}));
+    BOOST_CHECK(keys() == keys_left);
+    for (const CAmount amount : {2 * COIN, 5 * COIN, 50 * COIN, 99 * COIN, 103 * COIN}) {
+        const auto amounts{named(amount, 1000)};
+        BOOST_CHECK_EQUAL(amounts.size(), amount == 103 * COIN ? 1U : 2U);
+        for (const CAmount can : amounts) BOOST_CHECK_MESSAGE(pay({{foreign(1), can, false}}, 1000) >= 0, FormatMoney(can));
+    }
+    // Coins for an amount that the choice at random fails for again and again are found by the search after it.
+    only({{large, 1}, {hundredths, 1}});
+    BOOST_CHECK(named(150 * COIN, 523566) == std::vector<CAmount>{100 * COIN});
+    BOOST_CHECK_EQUAL(pay({{foreign(1), 100 * COIN, false}}, 523566), 100000 + hundredth);
+    // None is named where the payment of it could cost more: under a higher limit, and, last, with a coin of another size among them.
+    wallet->m_default_max_tx_fee = DEFAULT_TRANSACTION_MAXFEE + 1;
+    BOOST_CHECK(named(150 * COIN, 1000).empty());
+    wallet->m_default_max_tx_fee = DEFAULT_TRANSACTION_MAXFEE;
+    BOOST_CHECK(!named(150 * COIN, 1000).empty());
+    // Nor for an amount that there cannot be
+    BOOST_CHECK(named(std::numeric_limits<CAmount>::max(), 1000).empty());
     // The highest rate that there can be is no reason for a number that does not fit.
     BOOST_CHECK_EQUAL(pay({{foreign(1), 100 * COIN, false}}, MAX_MONEY), -1);
     BOOST_CHECK_EQUAL(GetMinimumFee(*wallet, 191, coin_control, nullptr), MAX_MONEY / 1000 * 191);
+    BOOST_CHECK(named(150 * COIN, MAX_MONEY).empty());
+    BOOST_CHECK(!named(150 * COIN, 1000).empty());
+    new_mixed_coins(hundredth, 1, /*compressed=*/false);
+    BOOST_CHECK(named(150 * COIN, 1000).empty());
 }
 
 // The mixed balance follows the number of rounds that setcoinjoinrounds sets, also right after a balance was read, and
