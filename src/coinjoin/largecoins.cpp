@@ -5,8 +5,11 @@
 #include <coinjoin/largecoins.h>
 
 #include <algorithm>
+#include <limits>
+#include <map>
 #include <numeric>
 #include <tuple>
+#include <utility>
 
 namespace CoinJoin {
 namespace {
@@ -145,6 +148,49 @@ std::optional<LargeCoinsTx> ChooseLargeCoinsTx(const std::vector<CoinSource>& so
         }
     }
     return best;
+}
+
+CAmount GetStakeLost(std::vector<CoinSource> sources, LargeCoins have, CAmount target, CAmount small_coins, CAmount stake_min, CAmount stake_max, bool large_coins, bool automatic)
+{
+    const auto sum_of = [](const CoinSource& source) { return std::accumulate(source.coins.begin(), source.coins.end(), CAmount{0}); };
+    // Whether an address without a coin that stakes has enough for the small coins: their maker, where it spares what stakes, takes that.
+    const auto spares_stakes = [&](CAmount missing) {
+        return std::any_of(sources.begin(), sources.end(), [&](const CoinSource& source) { return !source.spared && IsEnoughForSmallCoins(sum_of(source), missing); });
+    };
+    CAmount lost{0};
+    if (large_coins) {
+        while (const auto tx{ChooseLargeCoinsTx(sources, have, target, small_coins, stake_min, COINJOIN_DENOM_OUTPUTS_THRESHOLD)}) {
+            CoinSource& source{sources[tx->source]};
+            lost += tx->stake_lost;
+            const CAmount change{std::accumulate(source.coins.begin(), source.coins.begin() + tx->inputs, CAmount{0}) - Sum(tx->made) - tx->for_small - FEE};
+            for (size_t i{0}; i < have.size(); ++i) have[i] += tx->made[i];
+            source.coins.erase(source.coins.begin(), source.coins.begin() + tx->inputs);
+            if (source.staking && change < stake_min) {
+                sources.push_back({/*staking=*/false, source.spared, {change}, source.address});
+            } else {
+                source.coins.insert(std::upper_bound(source.coins.begin(), source.coins.end(), change, std::greater<CAmount>()), change);
+            }
+            if (tx->for_small > 0) sources.push_back({/*staking=*/false, /*spared=*/false, {tx->for_small}, std::numeric_limits<size_t>::max()}); // at an address of its own
+        }
+    }
+    CAmount small_target{large_coins ? GetSmallTarget(target, small_coins, have) : target};
+    if (automatic) small_target = GetAutomaticSmallTarget(target, small_coins, have);
+    const CAmount missing{small_target - small_coins};
+    // As the maker of the small coins, which spares what stakes where large coins are made or count for an automatic target
+    const bool spare{large_coins || (automatic && GetLargePart(have) > 0)};
+    if (missing <= 0 || (spare && spares_stakes(missing))) return lost;
+
+    // The maker of the small coins spends all coins of the address with the most money.
+    std::map<size_t, std::pair<CAmount, CAmount>> addresses; // all of it, and what stakes
+    for (const CoinSource& source : sources) {
+        auto& [all, staking] = addresses[source.address];
+        all += sum_of(source);
+        if (source.staking) staking += sum_of(source);
+    }
+    if (addresses.empty()) return lost;
+    const auto [all, staking] = std::max_element(addresses.begin(), addresses.end(), [](const auto& a, const auto& b) { return a.second.first < b.second.first; })->second;
+    const CAmount change{all - missing - GetStandardDenominations().front() - LARGE_COINS_REST};
+    return lost + std::max<CAmount>(0, staking - (change >= stake_min && change <= stake_max ? change : 0));
 }
 
 } // namespace CoinJoin

@@ -30,6 +30,7 @@
 #include <walletinitinterface.h>
 
 #include <memory>
+#include <numeric>
 #include <univalue.h>
 
 PeerMsgRet CCoinJoinClientQueueManager::ProcessMessage(const CNode& peer, CConnman& connman, PeerManager& peerman,
@@ -2097,6 +2098,88 @@ static bool CanStake(const CWallet& wallet, const CTxOut& txout) EXCLUSIVE_LOCKS
     return (type == TxoutType::PUBKEYHASH || type == TxoutType::PUBKEY) && !wallet.IsStakingExcluded(txout.scriptPubKey);
 }
 
+namespace {
+//! The wallet's ordinary coins that it makes coins to mix of
+struct OrdinaryMoney {
+    std::vector<CoinJoin::CoinSource> sources;
+    std::vector<std::pair<CTxDestination, std::vector<COutput>>> coins; // of each source, the largest first
+};
+
+//! By address, and there those that stake apart from the others. The wallet's own change counts before it is confirmed, too, as for the
+//! small coins, but no coin with the amount of a masternode's collateral.
+OrdinaryMoney GetOrdinaryMoney(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    std::vector<COutput> coins;
+    CCoinControl coin_control;
+    coin_control.nCoinType = CoinType::ONLY_NONDENOMINATED;
+    wallet.AvailableCoins(coins, &coin_control);
+    std::map<std::pair<CTxDestination, bool>, std::vector<COutput>> by_address;
+    std::set<CTxDestination> spared; // addresses that the maker of the small ones takes last
+    for (const COutput& out : coins) {
+        const CTxOut& txout{out.tx->tx->vout[out.i]};
+        CTxDestination dest;
+        if (!out.fSpendable || !out.fSolvable || !ExtractDestination(txout.scriptPubKey, dest)) continue;
+        // The change goes to the address, which has to be the wallet's, too, also for a coin that pays to the key itself. And a key's: the
+        // builder counts the fee for the change of one.
+        if (!std::holds_alternative<PKHash>(dest) || !(wallet.IsMine(dest) & ISMINE_SPENDABLE)) continue;
+        const bool staking{CanStake(wallet, txout)}, collateral{dmn_types::IsCollateralAmount(txout.nValue)};
+        if (staking || collateral) spared.insert(dest);
+        if (!collateral) by_address[{dest, staking}].push_back(out);
+    }
+    OrdinaryMoney money;
+    std::map<CTxDestination, size_t> numbers;
+    for (auto& [address, outs] : by_address) {
+        const auto amount_of = [](const COutput& out) { return out.tx->tx->vout[out.i].nValue; };
+        std::sort(outs.begin(), outs.end(), [&](const COutput& a, const COutput& b) { return amount_of(a) > amount_of(b); });
+        CoinJoin::CoinSource source{/*staking=*/address.second, /*spared=*/spared.count(address.first) > 0, {}, numbers.emplace(address.first, numbers.size()).first->second};
+        for (const COutput& out : outs) source.coins.push_back(amount_of(out));
+        money.sources.push_back(std::move(source));
+        money.coins.emplace_back(address.first, std::move(outs));
+    }
+    return money;
+}
+} // namespace
+
+int CCoinJoinClientManager::GetStakeLostPercent() const
+{
+    LOCK(m_wallet->cs_wallet);
+    const auto bal{m_wallet->GetBalance()};
+    const OrdinaryMoney money{GetOrdinaryMoney(*m_wallet)};
+    std::vector<CoinJoin::CoinSource> sources{money.sources};
+    if (bal.m_mine_immature > 0) {
+        // What has just staked is there again within about an hour, and mixing goes on until then: it counts like the rest.
+        std::map<CTxDestination, size_t> addresses;
+        for (size_t i{0}; i < money.coins.size(); ++i) addresses[money.coins[i].first] = money.sources[i].address;
+        for (const auto& [hash, wtx] : m_wallet->mapWallet) {
+            if (!wtx.IsInMainChain() || wtx.GetBlocksToMaturity() == 0) continue;
+            for (uint32_t i{0}; i < wtx.tx->vout.size(); ++i) {
+                const CTxOut& txout{wtx.tx->vout[i]};
+                CTxDestination dest;
+                if (!(m_wallet->IsMine(txout) & ISMINE_SPENDABLE) || !CanStake(*m_wallet, txout) || dmn_types::IsCollateralAmount(txout.nValue) ||
+                    m_wallet->IsLockedCoin(hash, i) || !ExtractDestination(txout.scriptPubKey, dest)) continue;
+                const size_t address{addresses.emplace(dest, addresses.size()).first->second};
+                for (auto& source : sources) source.spared |= source.address == address;
+                sources.push_back({/*staking=*/true, /*spared=*/true, {txout.nValue}, address});
+            }
+        }
+    }
+    CAmount staking{0};
+    for (const auto& source : sources) {
+        if (source.staking) staking += std::accumulate(source.coins.begin(), source.coins.end(), CAmount{0});
+    }
+    if (staking <= 0) return 0;
+    // As when an attempt is chosen
+    const CWallet::MixingTarget mixing_target{m_wallet->GetMixingTarget()};
+    const CAmount target{mixing_target.target};
+    const CAmount small_coins{bal.m_denominated_trusted + bal.m_denominated_untrusted_pending};
+    const CoinJoin::LargeCoins have{m_wallet->CountDfcnScaleCoins(mixing_target)};
+    const bool open{m_wallet->IsDfcnScaleMixingOpen()}, large_coins{open && target >= CoinJoin::LARGE_COINS_TARGET};
+    const auto& stakes{Params().GetConsensus().stakeValueRange};
+    const CAmount lost{CoinJoin::GetStakeLost(std::move(sources), have, target, small_coins, stakes[0], stakes[1], large_coins,
+                                              /*automatic=*/open && mixing_target.automatic)};
+    return std::min<CAmount>(100, (lost * 100 + staking - 1) / staking); // rounded up: more than ten is more than a tenth
+}
+
 bool CCoinJoinClientSession::CreateLargeCoins(const CWallet::MixingTarget& mixing_target, CAmount& small_target, CAmount small_coins)
 {
     AssertLockHeld(m_wallet->cs_wallet);
@@ -2107,45 +2190,17 @@ bool CCoinJoinClientSession::CreateLargeCoins(const CWallet::MixingTarget& mixin
     const CoinJoin::LargeCoins have{m_wallet->CountDfcnScaleCoins(mixing_target)};
     small_target = CoinJoin::GetSmallTarget(target, small_coins, have); // if none are made here
 
-    // They are made of ordinary coins, the wallet's own change also before it is confirmed, as the small ones are. But they are made of
-    // none with the amount of a masternode's collateral.
-    std::vector<COutput> coins;
-    CCoinControl coin_control;
-    coin_control.nCoinType = CoinType::ONLY_NONDENOMINATED;
-    m_wallet->AvailableCoins(coins, &coin_control);
-    std::map<std::pair<CTxDestination, bool>, std::vector<const COutput*>> by_address; // those that stake apart from the others
-    std::set<CTxDestination> spared; // addresses that the maker of the small ones takes last
-    for (const COutput& out : coins) {
-        const CTxOut& txout{out.tx->tx->vout[out.i]};
-        CTxDestination dest;
-        if (!out.fSpendable || !out.fSolvable || !ExtractDestination(txout.scriptPubKey, dest)) continue;
-        // The change goes to the address, which has to be the wallet's, too, also for a coin that pays to the key itself. And a key's: the
-        // builder counts the fee for the change of one.
-        if (!std::holds_alternative<PKHash>(dest) || !(m_wallet->IsMine(dest) & ISMINE_SPENDABLE)) continue;
-        const bool staking{CanStake(*m_wallet, txout)}, collateral{dmn_types::IsCollateralAmount(txout.nValue)};
-        if (staking || collateral) spared.insert(dest);
-        if (!collateral) by_address[{dest, staking}].push_back(&out);
-    }
-    const auto amount_of = [](const COutput* out) { return out->tx->tx->vout[out->i].nValue; };
-    std::vector<CoinJoin::CoinSource> sources;
-    std::vector<std::pair<CTxDestination, std::vector<const COutput*>>> source_coins;
-    for (auto& [address, outs] : by_address) {
-        std::sort(outs.begin(), outs.end(), [&](const COutput* a, const COutput* b) { return amount_of(a) > amount_of(b); });
-        CoinJoin::CoinSource source{/*staking=*/address.second, /*spared=*/spared.count(address.first) > 0, {}};
-        for (const COutput* out : outs) source.coins.push_back(amount_of(out));
-        sources.push_back(std::move(source));
-        source_coins.emplace_back(address.first, std::move(outs));
-    }
+    const OrdinaryMoney money{GetOrdinaryMoney(*m_wallet)};
 
-    const auto next{CoinJoin::ChooseLargeCoinsTx(sources, have, target, small_coins, Params().GetConsensus().stakeValueRange[0], COINJOIN_DENOM_OUTPUTS_THRESHOLD)};
+    const auto next{CoinJoin::ChooseLargeCoinsTx(money.sources, have, target, small_coins, Params().GetConsensus().stakeValueRange[0], COINJOIN_DENOM_OUTPUTS_THRESHOLD)};
     if (!next) return false;
 
     CompactTallyItem item;
-    item.txdest = source_coins[next->source].first;
+    item.txdest = money.coins[next->source].first;
     for (size_t i{0}; i < next->inputs; ++i) {
-        const COutput& out{*source_coins[next->source].second[i]};
+        const COutput& out{money.coins[next->source].second[i]};
         item.vecInputCoins.emplace_back(out.tx->tx, out.i);
-        item.nAmount += amount_of(&out);
+        item.nAmount += out.tx->tx->vout[out.i].nValue;
     }
     CTransactionBuilder txBuilder(*m_wallet, item);
     bool mixable{true}; // whether the wallet can mix the coins: not if its new addresses are those of a pk() or an sh() descriptor

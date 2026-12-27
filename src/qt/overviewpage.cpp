@@ -2251,6 +2251,22 @@ void OverviewPage::toggleCoinJoin(){
             return;
         }
 
+        // A tenth is what the automatic target of a larger balance takes.
+        int nStakeLost{0};
+        walletModel->withCoinJoin([&](auto& client) { nStakeLost = client.getStakeLostPercent(); });
+        if (nStakeLost > 10 &&
+            QMessageBox::question(this, strCoinJoinName,
+                tr("Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.<br><br>"
+                   "A smaller target balance in Options can take less.<br><br>Do you want to start mixing?").arg(nStakeLost),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
+            return;
+        }
+        // A command can have started it while the question was open: what follows would stop it then.
+        if (nStakeLost > 10) {
+            walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); });
+            if (mixing) return;
+        }
+
         // if wallet is locked, ask for a passphrase
         if (walletModel->getEncryptionStatus() == WalletModel::Locked)
         {

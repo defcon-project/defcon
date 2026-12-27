@@ -4105,6 +4105,12 @@ std::array<int64_t, 3> CWallet::CountDfcnScaleCoins(const MixingTarget& target) 
     return coins;
 }
 
+bool CWallet::IsDfcnScaleMixingOpen() const
+{
+    const Consensus::Params& consensus{Params().GetConsensus()};
+    return CoinJoin::DfcnScaleMixingOpenAt(consensus.nV231ActivationHeight, consensus.nDfcnScaleMixingHeightOverride, WITH_LOCK(cs_wallet, return m_last_block_processed_height));
+}
+
 CAmount CWallet::GetAutomaticMixingTarget() const
 {
     LOCK(cs_wallet);
@@ -4167,9 +4173,7 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
     }
     // As the mixing client: from U the wallet makes DFCN-scale coins for a target that is large enough, and they count toward it, and toward every
     // automatic target.
-    const Consensus::Params& consensus{Params().GetConsensus()};
-    if ((ret.m_target >= CoinJoin::LARGE_COINS_TARGET || target.automatic) &&
-        CoinJoin::DfcnScaleMixingOpenAt(consensus.nV231ActivationHeight, consensus.nDfcnScaleMixingHeightOverride, m_last_block_processed_height)) {
+    if ((ret.m_target >= CoinJoin::LARGE_COINS_TARGET || target.automatic) && IsDfcnScaleMixingOpen()) {
         const Balance bal{GetBalance()};
         const CAmount small_coins{bal.m_denominated_trusted + bal.m_denominated_untrusted_pending};
         const CoinJoin::LargeCoins large_coins{CountDfcnScaleCoins(target)};

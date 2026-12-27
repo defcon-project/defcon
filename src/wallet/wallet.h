@@ -1386,6 +1386,8 @@ public:
                        CAmount* dfcn_scale_anonymized = nullptr, CAmount* dfcn_scale_denominated = nullptr) const;
 
     CAmount GetAnonymizableBalance(bool fSkipDenominated = false, bool fSkipUnconfirmed = true) const;
+    /** Whether the mixing client may mix the DFCN-scale amounts on the tip that the wallet has seen, and make coins of them (U). */
+    bool IsDfcnScaleMixingOpen() const;
     /** The mixing target that this wallet chooses by its balance: also by what is immature in it, but not by coins that are locked, by the user
      *  or as the collateral of a masternode. Those that a mixing session has locked count. */
     CAmount GetAutomaticMixingTarget() const;

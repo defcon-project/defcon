@@ -3884,6 +3884,55 @@ BOOST_AUTO_TEST_CASE(coinjoin_plan_of_large_coins)
     BOOST_CHECK(lost > 0 && enough > 0 && made_for_small[0] > 0 && made_for_small[1] > 0);
 }
 
+// How much staking money the coins to mix cost: the coins that are split, but for what is left of them if that still stakes
+BOOST_AUTO_TEST_CASE(coinjoin_stake_lost_to_mixing)
+{
+    using namespace CoinJoin;
+    const CAmount stake_min{10000 * COIN};
+    // The coins of each address, the largest first
+    const auto lost = [&](const std::vector<std::vector<int>>& addresses, int target, bool large_coins, int small_coins = 0, LargeCoins have = {},
+                          bool automatic = false) {
+        std::vector<CoinSource> sources;
+        for (size_t address{0}; address < addresses.size(); ++address) {
+            CoinSource stakes{true, true, {}, address}, others{false, false, {}, address};
+            for (const int coin : addresses[address]) (coin * COIN >= stake_min ? stakes : others).coins.push_back(coin * COIN);
+            others.spared = !stakes.coins.empty();
+            for (const CoinSource& source : {stakes, others}) {
+                if (!source.coins.empty()) sources.push_back(source);
+            }
+        }
+        return double(GetStakeLost(sources, have, target * COIN, small_coins * COIN, stake_min, /*stake_max=*/12500000 * COIN, large_coins, automatic)) / COIN;
+    };
+    const auto about = [](double value, double expected) { return value >= expected && value < expected + 15; }; // the coins hold a little more than their amounts
+    // Before the network opens the large amounts: all coins of the address with the most money are spent, and the change stakes again.
+    BOOST_CHECK(about(lost({{50000, 50000, 50000}, {900}}, 1000, false), 1000));
+    BOOST_CHECK(about(lost({{10500}, {2000}}, 1000, false), 10500)); // what is left is too little
+    BOOST_CHECK(about(lost({{11000}}, 1000, false), 11000)); // the small coins go past the target a little
+    BOOST_CHECK(about(lost({{6300000, 6300000}}, 1000, false), 12600000)); // what is left is too much for one coin
+    BOOST_CHECK_EQUAL(lost({{10500}, {20, 20}}, 1000, false, /*small_coins=*/1000), 0);
+    BOOST_CHECK_EQUAL(lost({{9000}, {8000}}, 1000, false), 0);
+    BOOST_CHECK_EQUAL(lost({}, 1000, false), 0);
+    // With them, money that does not stake is taken first, for the small coins, too.
+    BOOST_CHECK_EQUAL(lost({{50000}, {9900}, {600}}, 10000, true), 0);
+    BOOST_CHECK(about(lost({{50000, 50000}}, 10000, true), 10000));
+    BOOST_CHECK(about(lost({std::vector<int>(50, 20000)}, 100000, true), 100000));
+    BOOST_CHECK(about(lost(std::vector<std::vector<int>>(50, {20000}), 100000, true), 8 * 20000)); // what is left of eight of them is too little
+    // Only the small coins are missing: all coins of the address are spent, and what is left stakes again if it is enough.
+    BOOST_CHECK_EQUAL(lost({{22000, 600}}, 10000, true, 0, {0, 8, 15}), 0);
+    BOOST_CHECK(about(lost({{10400}}, 10000, true, 0, {0, 8, 15}), 10400));
+    BOOST_CHECK_EQUAL(lost({{22000}}, 10000, true, 600, {0, 8, 15}), 0);
+    // An automatic target asks for nothing beyond what the large coins leave of it, without the floor of 500.
+    BOOST_CHECK(about(lost({{10400}}, 10000, true, 0, {0, 9, 9}), 10400)); // set by hand: 500, though 9900 is there
+    BOOST_CHECK(about(lost({{10400}}, 10000, true, 0, {0, 9, 9}, true), 110)); // 100 and the last coin: what is left stakes
+    BOOST_CHECK(about(lost({{10400}}, 10000, true, 0, {1, 0, 0}), 10400));
+    BOOST_CHECK_EQUAL(lost({{10400}}, 10000, true, 0, {1, 0, 0}, true), 0);
+    BOOST_CHECK_EQUAL(lost({{10500}}, 1000, false, 0, {0, 1, 0}, true), 0); // also below the targets that large coins are made for
+    // There, too, money that does not stake is taken first once large coins count.
+    BOOST_CHECK(about(lost({{10500}, {2000}}, 1000, false, 0, {0, 0, 5}), 10500));
+    BOOST_CHECK_EQUAL(lost({{10500}, {2000}}, 1000, false, 0, {0, 0, 5}, true), 0);
+    BOOST_CHECK(about(lost({{10500}, {2000}}, 1000, false, 0, {}, true), 10500));
+}
+
 // The target that a wallet chooses itself: 1000, 10000 or 100000, the largest that is a tenth of its money at most. Immature money
 // counts, and a coin that a mixing session has locked, but not one that is locked otherwise.
 BOOST_FIXTURE_TEST_CASE(coinjoin_automatic_target, CTransactionBuilderTestSetup)
@@ -3993,6 +4042,8 @@ public:
     }
 
     CScript NewScript() { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); }
+
+    int StakeLostPercent() const { return m_clientman.GetStakeLostPercent(); }
 
     void UseSavedKeysOnly() { m_clientman.UseSavedKeysOnly(); }
 
@@ -4488,6 +4539,71 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_stay_known_to_the_wallet, LargeCoin
     BOOST_CHECK_EQUAL(large_coins("pkh", "pk"), 0); // the change
     BOOST_CHECK_EQUAL(large_coins("pk", "pkh"), 0); // the coins
     BOOST_CHECK_EQUAL(large_coins("sh(pkh", "pkh"), 0); // it would know them, but mixing does not take them
+}
+
+// An automatic target that large coins cover already takes nothing more: below the targets that they are made for, and above. The same
+// target set by hand would take staking money for small coins.
+BOOST_FIXTURE_TEST_CASE(coinjoin_stake_lost_percent_of_a_covered_target, LargeCoinsTestSetup)
+{
+    struct Open {
+        Consensus::Params& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
+        const int height{consensus.nV231ActivationHeight};
+        const std::optional<int> mixing_height{consensus.nDfcnScaleMixingHeightOverride};
+        Open() { consensus.nV231ActivationHeight = 1; consensus.nDfcnScaleMixingHeightOverride = 1; }
+        ~Open()
+        {
+            consensus.nV231ActivationHeight = height;
+            consensus.nDfcnScaleMixingHeightOverride = mixing_height;
+        }
+    } open;
+    const CScript stake{NewScript()}, ten_thousand{NewScript()};
+    std::vector<std::pair<CScript, CAmount>> outputs{{stake, 10400 * COIN}, {ten_thousand, CoinJoin::LARGE_AMOUNTS[0]}};
+    for (int i{0}; i < 8; ++i) outputs.emplace_back(NewScript(), 10000 * COIN);
+    const CTransactionRef pay{PayOutputs(outputs, true)};
+    const COutPoint stake_coin{OutputOf(pay, stake, 10400 * COIN)}, large_coin{OutputOf(pay, ten_thousand, CoinJoin::LARGE_AMOUNTS[0])};
+    const auto check = [&](const std::set<COutPoint>& keep, int target, int by_hand) {
+        LockAllBut(keep);
+        CCoinJoinClientOptions::SetAmount(AUTOMATIC_COINJOIN_AMOUNT);
+        BOOST_CHECK_EQUAL(wallet->GetMixingTarget().target, target * COIN);
+        BOOST_CHECK_EQUAL(StakeLostPercent(), 0);
+        CCoinJoinClientOptions::SetAmount(target);
+        BOOST_CHECK_EQUAL(StakeLostPercent(), by_hand);
+    };
+    check({stake_coin, large_coin}, 1000, 100); // 10400 less 1000 cannot stake
+    std::set<COutPoint> keep{stake_coin, large_coin};
+    for (size_t i{2}; i < outputs.size(); ++i) keep.insert(OutputOf(pay, outputs[i].first, outputs[i].second));
+    check(keep, 10000, 12); // 500 of small coins: all of the 10400, of the 90400 that stake
+}
+
+// What the Start button asks about. A coin that has just staked counts like one that can stake now, and one that the user has locked does
+// not count.
+BOOST_FIXTURE_TEST_CASE(coinjoin_stake_lost_percent, LargeCoinsTestSetup)
+{
+    CCoinJoinClientOptions::SetAmount(1000);
+    const CScript mature{NewScript()}, ordinary{NewScript()};
+    const CTransactionRef pay{PayOutputs({{mature, 10500 * COIN}, {ordinary, 5 * COIN}}, true)};
+    const COutPoint mature_coin{OutputOf(pay, mature, 10500 * COIN)}, ordinary_coin{OutputOf(pay, ordinary, 5 * COIN)};
+    LockAllBut({mature_coin, ordinary_coin});
+    BOOST_CHECK_EQUAL(StakeLostPercent(), 100); // what is left of it is too little
+    LockAllBut({ordinary_coin});
+    BOOST_CHECK_EQUAL(StakeLostPercent(), 0); // nothing stakes
+
+    const auto reward = [&](CAmount amount) {
+        CMutableTransaction mtx;
+        mtx.vin.resize(1);
+        mtx.vin[0].scriptSig = CScript() << m_node.chainman->ActiveChain().Height() << OP_0;
+        mtx.vout.emplace_back(amount, NewScript());
+        const CTransactionRef tx{MakeTransactionRef(mtx)};
+        LOCK2(wallet->cs_wallet, cs_main);
+        const CBlockIndex* tip{m_node.chainman->ActiveChain().Tip()};
+        BOOST_REQUIRE(wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, tip->nHeight, tip->GetBlockHash(), 0)));
+        BOOST_REQUIRE_GT(wallet->GetWalletTx(tx->GetHash())->GetBlocksToMaturity(), 0);
+    };
+    reward(10400 * COIN);
+    BOOST_CHECK_EQUAL(StakeLostPercent(), 100);
+    LockAllBut({mature_coin, ordinary_coin});
+    reward(94500 * COIN);
+    BOOST_CHECK_EQUAL(StakeLostPercent(), 1); // the larger one makes them, and 1000 of 105000 is lost
 }
 
 // Ordinary money at the address of a coin that stakes: the maker of the small amounts would spend both. So the staking coin that makes
