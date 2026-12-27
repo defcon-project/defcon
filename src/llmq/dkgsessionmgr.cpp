@@ -155,6 +155,11 @@ PeerMsgRet CDKGSessionManager::ProcessMessage(CNode& pfrom, PeerManager& peerman
     if (quorumIndex == -1) {
         CBlockIndex* pQuorumBaseBlockIndex = WITH_LOCK(cs_main, return m_chainstate.m_blockman.LookupBlockIndex(quorumHash));
         if (pQuorumBaseBlockIndex == nullptr) {
+            // Whoever only answers our request gets no points for it: we might be lagging behind.
+            if (IsUselessAnswer(peerman, pfrom, msg_type, vRecv, llmq_params)) {
+                LogPrint(BCLog::LLMQ_DKG, "CDKGSessionManager -- unknown quorumHash %s, asked for, peer=%d\n", quorumHash.ToString(), pfrom.GetId());
+                return {};
+            }
             LogPrintf("CDKGSessionManager -- unknown quorumHash %s\n", quorumHash.ToString());
             // NOTE: do not insta-ban for this, we might be lagging behind
             return tl::unexpected{10};

@@ -322,6 +322,30 @@ bool CheckDKGMessageWireStructure(std::string_view msg_type, const CDataStream& 
     return false;
 }
 
+CInv GetDKGMessageInv(std::string_view msg_type, const CDataStream& payload)
+{
+    int inv_type{0};
+    if (msg_type == NetMsgType::QCONTRIB) {
+        inv_type = MSG_QUORUM_CONTRIB;
+    } else if (msg_type == NetMsgType::QCOMPLAINT) {
+        inv_type = MSG_QUORUM_COMPLAINT;
+    } else if (msg_type == NetMsgType::QJUSTIFICATION) {
+        inv_type = MSG_QUORUM_JUSTIFICATION;
+    } else if (msg_type == NetMsgType::QPCOMMITMENT) {
+        inv_type = MSG_QUORUM_PREMATURE_COMMITMENT;
+    }
+    CHashWriter hw(SER_GETHASH, 0);
+    hw.write(AsBytes(Span{payload}));
+    return CInv(inv_type, hw.GetHash());
+}
+
+bool IsUselessAnswer(PeerManager& peerman, const CNode& pfrom, std::string_view msg_type, const CDataStream& payload, const Consensus::LLMQParams& params)
+{
+    if (payload.size() > MaxDKGMessageSize(msg_type, params)) return false;
+    const CInv inv{GetDKGMessageInv(msg_type, payload)};
+    return WITH_LOCK(::cs_main, return peerman.ConsumeUselessGetDataResponse(pfrom.GetId(), inv));
+}
+
 void CDKGSessionHandler::ProcessMessage(const CNode& pfrom, PeerManager& peerman, const std::string& msg_type,
                                         CDataStream& vRecv)
 {
@@ -333,7 +357,8 @@ void CDKGSessionHandler::ProcessMessage(const CNode& pfrom, PeerManager& peerman
     // with it because the quota key must never be null.)
     const uint256 sender_protx = pfrom.GetVerifiedProRegTxHash();
     if (sender_protx.IsNull()) {
-        peerman.Misbehaving(pfrom.GetId(), 10, "DKG message from non-verified peer");
+        // A peer whose proof is still held, as it came while this node was syncing, only answers what it was asked for.
+        if (!IsUselessAnswer(peerman, pfrom, msg_type, vRecv, params)) peerman.Misbehaving(pfrom.GetId(), 10, "DKG message from non-verified peer");
         return;
     }
 
@@ -363,24 +388,11 @@ void CDKGSessionHandler::ProcessMessage(const CNode& pfrom, PeerManager& peerman
     // parsing and structural validation above, which an unsolicited sender still gets to trigger.
     // (dash#7484, adapted)
     {
-        int inv_type{0};
-        if (msg_type == NetMsgType::QCONTRIB) {
-            inv_type = MSG_QUORUM_CONTRIB;
-        } else if (msg_type == NetMsgType::QCOMPLAINT) {
-            inv_type = MSG_QUORUM_COMPLAINT;
-        } else if (msg_type == NetMsgType::QJUSTIFICATION) {
-            inv_type = MSG_QUORUM_JUSTIFICATION;
-        } else if (msg_type == NetMsgType::QPCOMMITMENT) {
-            inv_type = MSG_QUORUM_PREMATURE_COMMITMENT;
-        }
         // Same hash the pending queue will key retention on: the whole remaining payload.
-        CHashWriter hw(SER_GETHASH, 0);
-        hw.write(AsWritableBytes(Span{vRecv}));
-        const uint256 hash = hw.GetHash();
-        if (WITH_LOCK(::cs_main, return peerman.ConsumeGetDataResponse(pfrom.GetId(), CInv(inv_type, hash))) ==
-            GetDataResponse::UNREQUESTED) {
+        const CInv inv{GetDKGMessageInv(msg_type, vRecv)};
+        if (WITH_LOCK(::cs_main, return peerman.ConsumeGetDataResponse(pfrom.GetId(), inv)) == GetDataResponse::UNREQUESTED) {
             LogPrint(BCLog::LLMQ_DKG, "CDKGSessionHandler -- received unrequested %s %s, peer=%d\n", msg_type,
-                     hash.ToString(), pfrom.GetId());
+                     inv.hash.ToString(), pfrom.GetId());
             peerman.Misbehaving(pfrom.GetId(), UNREQUESTED_OBJECT_MISBEHAVIOR_SCORE, "unrequested DKG message");
             return;
         }

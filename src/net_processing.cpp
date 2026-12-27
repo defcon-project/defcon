@@ -831,6 +831,7 @@ public:
     void EraseObjectRequest(NodeId nodeid, const CInv& inv) override EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool ConsumeObjectRequest(NodeId nodeid, const CInv& inv) override EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     GetDataResponse ConsumeGetDataResponse(NodeId nodeid, const CInv& inv) override EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    bool ConsumeUselessGetDataResponse(NodeId nodeid, const CInv& inv) override EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     void RequestObject(NodeId nodeid, const CInv& inv, std::chrono::microseconds current_time,
                        bool is_masternode, bool fForce = false) override EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     size_t GetRequestedObjectCount(NodeId nodeid) const override EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -2093,6 +2094,26 @@ GetDataResponse PeerManagerImpl::ConsumeGetDataResponse(NodeId nodeid, const CIn
     return GetDataResponse::UNREQUESTED;
 }
 
+bool PeerManagerImpl::ConsumeUselessGetDataResponse(NodeId nodeid, const CInv& inv)
+{
+    AssertLockHeld(cs_main);
+
+    CNodeState* state = State(nodeid);
+    if (state == nullptr) return false;
+
+    bool asked{state->m_object_download.m_object_in_flight.count(inv) > 0};
+    RequestedObject requested;
+    if (state->m_recent_object_requests.get(inv.hash, requested)) {
+        state->m_recent_object_requests.erase(inv.hash);
+        // As in ConsumeGetDataResponse: the type and the time are those of the request.
+        asked = asked || (requested.m_inv_type == inv.type && GetTime<std::chrono::microseconds>() - requested.m_time <=
+                                                                  GetObjectInterval(requested.m_inv_type) * RECENT_OBJECT_REQUEST_TTL_INTERVALS);
+    }
+    // Only what is noted of this peer, which has answered. EraseObjectRequest would keep the others from being asked.
+    if (asked) ConsumeObjectRequest(nodeid, inv);
+    return asked;
+}
+
 std::chrono::microseconds GetObjectRequestTime(const CInv& inv) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
     AssertLockHeld(cs_main);
@@ -2133,6 +2154,13 @@ std::chrono::microseconds GetObjectInterval(int invType)
 std::chrono::microseconds GetObjectExpiryInterval(int invType)
 {
     return GetObjectInterval(invType) * TX_EXPIRY_INTERVAL_FACTOR;
+}
+
+//! The messages of a DKG session, which a peer has to be a verified masternode for (CDKGSessionHandler::ProcessMessage)
+static bool IsDKGObject(int invType)
+{
+    return invType == MSG_QUORUM_CONTRIB || invType == MSG_QUORUM_COMPLAINT || invType == MSG_QUORUM_JUSTIFICATION ||
+           invType == MSG_QUORUM_PREMATURE_COMMITMENT;
 }
 
 bool IsGetDataOnlyObject(int invType)
@@ -5458,6 +5486,14 @@ void PeerManagerImpl::ProcessMessage(
                         LogPrint(BCLog::NET, "%s (%s) inv sent in violation of protocol, disconnecting peer=%d\n", inv.GetCommand(), inv.hash.ToString(), pfrom.GetId());
                         pfrom.fDisconnect = true;
                         return;
+                    }
+                    // A DKG message is of use only to a masternode, or a node that watches the quorums, and only from a masternode that has proved to be one
+                    // (CDKGSessionManager::ProcessMessage, CDKGSessionHandler::ProcessMessage): any other answer would cost the peer points. A proof that came
+                    // while this node was syncing is still held, and is looked at before anything is asked for (MaybeProcessDeferredMNAuth).
+                    if (IsDKGObject(inv.type) &&
+                        ((!is_masternode && !llmq::IsWatchQuorumsEnabled()) ||
+                         (pfrom.GetVerifiedProRegTxHash().IsNull() && !WITH_LOCK(peer->m_deferred_mnauth_mutex, return peer->m_deferred_mnauth.has_value())))) {
+                        continue;
                     }
                     bool allowWhileInIBD = allowWhileInIBDObjs.count(inv.type);
                     if (allowWhileInIBD || !m_chainman.ActiveChainstate().IsInitialBlockDownload()) {
