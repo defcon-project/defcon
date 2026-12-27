@@ -27,6 +27,7 @@ private Q_SLOTS:
     void stakingTransactionDetails();
     void psbtFeeRow();
     void transactionSortKeys();
+    void mixedPaymentWithChange();
     void paymentFromOtherCoins();
 };
 

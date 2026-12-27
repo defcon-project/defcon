@@ -99,8 +99,9 @@ public:
         QString reasonCommitFailed;
     };
 
-    // prepare transaction for getting txfee before sending coins
-    SendCoinsReturn prepareTransaction(WalletModelTransaction &transaction, const CCoinControl& coinControl);
+    // prepare transaction for getting txfee before sending coins. If the wallet cannot make it, the status says why, or else
+    // a message does. With `reason` that message is not shown, and its text is given there.
+    SendCoinsReturn prepareTransaction(WalletModelTransaction &transaction, const CCoinControl& coinControl, QString* reason = nullptr);
 
     // Send coins to a list of recipients
     SendCoinsReturn sendCoins(WalletModelTransaction &transaction, bool fIsCoinJoin);
