@@ -10425,6 +10425,44 @@ void AbyssTests::coinJoinCardConditional()
     QVERIFY(stood_row->isHidden());
 }
 
+void AbyssTests::coinJoinButtonFollows()
+{
+    // The button says what a click on it does, whoever has started or stopped
+    // the mixing: before, it said Stop only after a click on it, and Start
+    // beside a mixing that a command or -coinjoinautostart had started.
+    const auto restore_backups = interfaces::MakeHandler([backups = nWalletBackups.load()] { nWalletBackups = backups; });
+    nWalletBackups = 10;
+    RestoreAppearance restore;
+    for (const char* theme : {"Abyss", "Light"}) {
+        Theme(theme);
+        WalletFixture fixture(m_node, /*dummy_database=*/true);
+        fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+        OverviewPage page;
+        page.setClientModel(fixture.client.get());
+        page.setWalletModel(fixture.model.get());
+        page.show(); Settle();
+        auto* button = page.findChild<QPushButton*>("toggleCoinJoin");
+        QVERIFY(button);
+        auto& manager = *fixture.chain.m_node.cj_ctx->walletman;
+        const auto start = [&manager] { manager.DoForClient("", [](CCoinJoinClientManager& client) { client.StartMixing(); }); };
+        const auto stop = [&manager] { manager.DoForClient("", [](CCoinJoinClientManager& client) { client.StopMixing(); }); };
+        QCOMPARE(button->text(), QString("Start CoinJoin"));
+        // By itself, also while the node is not synced
+        QVERIFY(!fixture.client->masternodeSync().isBlockchainSynced());
+        start();
+        QTRY_COMPARE_WITH_TIMEOUT(button->text(), QString("Stop CoinJoin"), 3000);
+        stop();
+        QTRY_COMPARE_WITH_TIMEOUT(button->text(), QString("Start CoinJoin"), 3000);
+        // Without backups the card is turned off, and the button says that.
+        nWalletBackups = 0;
+        page.coinJoinStatus(true);
+        QCOMPARE(button->text(), QString("(Disabled)"));
+        QMetaObject::invokeMethod(&page, "updateCoinJoinButton");
+        QCOMPARE(button->text(), QString("(Disabled)"));
+        nWalletBackups = 10;
+    }
+}
+
 void AbyssTests::coinJoinDfcnScaleShown()
 {
     // CJ4 (freeze list F05): the wallet takes coins of the three DFCN-scale
