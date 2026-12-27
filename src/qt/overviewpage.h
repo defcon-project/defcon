@@ -145,7 +145,7 @@ private:
     WalletModel *walletModel;
     interfaces::WalletBalances m_balances;
     bool m_privacy{false};
-    int nDisplayUnit;
+    int nDisplayUnit{0}; //!< BitcoinUnits::DASH, until the wallet model says
     bool fShowAdvancedCJUI{false};
     bool m_shows_automatic_target{false}; //!< whether the line of the mixing target shows one that the wallet has chosen
     //! coinJoinStatus() state, per page: as function-local statics it was
@@ -224,7 +224,8 @@ private:
     qreal m_staking_dot_dpr{0};
     void updateStakingCard();
     //! The CoinJoin card is shown in Abyss only while it has something to say
-    //! (mixing, or mixed coins), or once this row's link has opened it.
+    //! (mixing, or CoinJoin coins, mixed or not), or once this row's link has
+    //! opened it, or when mixing has stopped by itself.
     QWidget* m_coinjoin_row{nullptr};
     //! Until coinJoinStatus() has looked, the card's visibility is not this
     //! page's to change: the classic themes leave it as the form and the
@@ -241,6 +242,29 @@ private:
     //! explains itself; Abyss keeps it behind the row's link.
     bool m_coinjoin_disabled{false};
     bool m_coinjoin_mixing{false};
+    //! Mixing stopped without the card's button: Abyss keeps the card, which
+    //! says why, until the button is used.
+    bool m_coinjoin_stopped{false};
+    //! Whether, since this mixing began, the progress was worked out and the
+    //! submitted denominations were read. Until then Abyss leaves out their rows.
+    bool m_progress_known{false};
+    bool m_denoms_known{false};
+    //! What the rows of the goal and of the progress say. The two presentations
+    //! have their own: Abyss's are worked out before mixing is started and
+    //! without the advanced interface, too, and masked only where they are
+    //! shown. A classic theme's are written when they always were.
+    struct CoinJoinRows {
+        QString goal;
+        QString goal_help;
+        int progress{0};
+        QString progress_help;
+    };
+    CoinJoinRows m_classic_rows;
+    CoinJoinRows m_abyss_rows; //!< without a goal until the wallet has looked at its coins
+    std::optional<QString> m_submitted_denoms; //!< as they were read last
+    QString maskedGoal() const;
+    void workOutCoinJoinRows(bool classic);
+    void showCoinJoinRows();
     bool m_coinjoin_card_pinned{false};
     void updateCoinJoinCard();
     QProgressBar* m_net_progress{nullptr};
@@ -335,7 +359,6 @@ private Q_SLOTS:
     void toggleCoinJoin();
     void updateDisplayUnit();
     void updateCoinJoinProgress();
-    void maskAutomaticTarget();
     void updateAdvancedCJUI(bool fShowAdvancedCJUI);
     void handleTransactionClicked(const QModelIndex &index);
     void updateAlerts(const QString &warnings);
