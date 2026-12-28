@@ -957,6 +957,27 @@ void WalletTests::mixedPaymentWithChange()
         for (const COutPoint& coin : mixed) WITH_LOCK(wallet->cs_wallet, wallet->UnlockCoin(coin));
     }
 
+    // One for which they hold up to 1 DFCN more has no change, either: that is the fee. Where the wallet does not send it now, there is the question.
+    const QString not_sent{ask(amount - COIN / 2, /*yes=*/false)};
+    QVERIFY2(not_sent.contains("1 mixed coin(s) are spent with change: "), qPrintable(not_sent));
+    wallet->SetBroadcastTransactions(true);
+    const QString holds_more{ask(amount - COIN / 2, /*yes=*/false)};
+    wallet->SetBroadcastTransactions(false);
+    QVERIFY2(holds_more.contains(no_change_note) && !holds_more.contains("with change"), qPrintable(holds_more));
+    QVERIFY2(holds_more.contains(BitcoinUnits::formatHtmlWithUnit(options.getDisplayUnit(), COIN / 2)), qPrintable(holds_more));
+    QVERIFY(messages.isEmpty());
+    // With a yes it is sent. The node does not accept it, for it does not know these coins, and the page says so. It stays, and the user can abandon it.
+    std::set<uint256> before;
+    WITH_LOCK(wallet->cs_wallet, for (const auto& [txid, wtx] : wallet->mapWallet) before.insert(txid));
+    wallet->SetBroadcastTransactions(true);
+    ask(amount - COIN / 2, /*yes=*/true);
+    wallet->SetBroadcastTransactions(false);
+    QVERIFY(sent.IsNull());
+    QVERIFY2(messages.size() == 1 && messages.at(0).contains("missingorspent") && messages.at(0).contains("you can pay twice"), qPrintable(messages.join(" | ")));
+    std::vector<uint256> added;
+    WITH_LOCK(wallet->cs_wallet, for (const auto& [txid, wtx] : wallet->mapWallet) if (before.count(txid) == 0) added.push_back(txid));
+    QCOMPARE(added.size(), size_t{1});
+    QVERIFY(wallet->TransactionCanBeAbandoned(added.at(0)) && wallet->AbandonTransaction(added.at(0)));
     // A payment that the coins can make has no change, as before
     const QString fits{ask(100 * COIN, /*yes=*/true)};
     QVERIFY2(fits.contains(no_change_note) && !fits.contains("with change"), qPrintable(fits));

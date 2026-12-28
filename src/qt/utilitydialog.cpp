@@ -210,7 +210,7 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
         // The numbers of the target are the code's: the wallet chooses it by
         // CoinJoin::GetAutomaticTarget, from CoinJoin::LARGE_COINS_TARGET on the
         // larger amounts are made, and the options form's field has the maximum; the
-        // fee limit is the wallet's default (-maxtxfee).
+        // fee limit is the wallet's default for a payment of mixed coins.
         + tr(
             "<hr><b>How much to mix</b>"
             "<p>The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. "
@@ -225,7 +225,7 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "the smallest stake, 10,000 DFCN on the main network.</p>"
             "<p>A payment from your %1 balance normally has no change. "
             "The mixed coins have to add up to the amount you send; what is left over goes to the fee, "
-            "and the fee can be at most 0.1 DFCN by default. "
+            "and the fee can be at most 1.1 DFCN by default. "
             "With coins of the larger amounts, switch off \"Subtract fee from amount\" for every recipient "
             "and send a little less than the coins add up to: the difference is the fee, "
             "so it has to cover the normal network fee and stay within the wallet's fee limit. "

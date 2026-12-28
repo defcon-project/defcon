@@ -126,6 +126,9 @@ inline CombinePieceStep NextCombinePieceStep(bool below_floor, bool on_collatera
 }
 //! -maxtxfee default
 static const CAmount DEFAULT_TRANSACTION_MAXFEE = COIN / 10;
+//! How much more than that the fee of a payment from fully mixed coins only can be when it cannot be made otherwise. It has no change, so what the coins
+//! hold more is the fee: 0.1 for each coin of 10000.1 in a payment of a round amount. None if -maxtxfee is given.
+static const CAmount DEFAULT_MAX_MIXED_SURPLUS = COIN;
 //! Discourage users to set fees higher than this amount (in satoshis) per kB
 static const CAmount HIGH_TX_FEE_PER_KB = COIN / 100;
 //! -maxtxfee will warn if called with a higher fee than this amount (in satoshis)
@@ -899,7 +902,7 @@ private:
     int64_t nNextResend = 0;
     /** Whether this wallet will submit newly created transactions to the node's mempool and
      * prompt rebroadcasts (see ResendWalletTransactions()). */
-    bool fBroadcastTransactions = false;
+    std::atomic<bool> fBroadcastTransactions{false};
     // Local time that the tip block was received. Used to schedule wallet rebroadcasts.
     std::atomic<int64_t> m_best_block_time {0};
 
@@ -1037,16 +1040,20 @@ private:
     //! Addresses whose outputs never stake (setstakingexclusion), read from destdata with the wallet.
     std::set<CTxDestination> m_staking_excluded GUARDED_BY(cs_wallet);
 
-    //! `for_its_coins`: whether it failed for the coins that were chosen, so that others can still do. `coins`: those to spend, all of them and no
-    //! others, for a search of its own. They have to be selected in `coin_control`.
-    bool CreateTransactionInternal(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out,  bool sign, int nExtraPayloadSize, bool& for_its_coins, const std::vector<COutput>* coins = nullptr);
+    //! `for_its_coins`: whether it failed for the coins that were chosen, so that others can still do. `max_fee`: the most that its fee can be. `coins`:
+    //! those to spend, all of them and no others, for a search of its own. They have to be selected in `coin_control`.
+    bool CreateTransactionInternal(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out,  bool sign, int nExtraPayloadSize, bool& for_its_coins, CAmount max_fee, const std::vector<COutput>* coins = nullptr);
     /** For a payment with change from fully mixed coins only: selects the fewest that hold `needed`. Which coins of an address go together, and whether one
      *  that is not confirmed is spent, depends on settings for the wallet's own choice. So these are only coins for which that makes no difference: confirmed,
      *  and with no other coin at their address, as a mix makes them. False if there are too few. */
     bool PickMixedCoins(CAmount needed, CCoinControl& coin_control) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /** A payment from fully mixed coins only, for which the choice at random found none that do. What they hold more than the amount is the fee, as
-     *  there is no change. So this one goes through the sums that they make, from the least up, and takes the first that pays. */
-    bool CreateMixedTransaction(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, CCoinControl coin_control, FeeCalculation& fee_calc_out, bool sign, int nExtraPayloadSize);
+     *  there is no change. So this one goes through the sums that they make, from the least up, and takes the first that pays.
+     *  `surplus`: how much more than -maxtxfee they can hold, for a second search after one with 0 found none. That is only made where the least sum costs the
+     *  least: the sender pays the fee, all fully mixed coins that can be spent are confirmed and of one size, no lesser sum was left out for the size of its
+     *  payment, and the fee rate is the same before and after. Where it finds none, `error` names its limit, if it named that of the first search.
+     *  `listed`: the coins that the first search found. The second one goes by these, and so asks about the rounds of no other coin. */
+    bool CreateMixedTransaction(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, CCoinControl coin_control, FeeCalculation& fee_calc_out, bool sign, int nExtraPayloadSize, CAmount surplus, std::vector<COutput>* listed = nullptr);
     /** For a payment that fully mixed coins could not make: amounts that they can, as a sentence, or none. One below, and one above that the next
      *  larger sum of coins pays, each a round one. Each was tried with these coins and this fee rate, by the search that a payment of it ends with. */
     bilingual_str SuggestMixedAmounts(const CRecipient& recipient, const CCoinControl& coin_control, int nExtraPayloadSize);
@@ -1480,8 +1487,10 @@ public:
      * @note passing nChangePosInOut as -1 will result in setting a random position
      */
     bool CreateTransaction(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out, bool sign = true, int nExtraPayloadSize = 0);
-    //! Result of recording and optionally submitting a transaction.
-    enum class CommitResult { RECORDED, SUBMITTED, REJECTED, UNKNOWN };
+    //! Result of recording and optionally submitting a transaction. REFUSED: it was a payment from mixed coins with a fee above the limit of all others,
+    //! and the node was not asked: it could not be saved, and counts as abandoned, or the wallet has it already or lacks the transaction of one of its coins,
+    //! and nothing was recorded.
+    enum class CommitResult { RECORDED, SUBMITTED, REJECTED, UNKNOWN, REFUSED };
 
     /**
      * Submit the transaction to the node's mempool and then relay to peers.
@@ -1491,8 +1500,9 @@ public:
      * @param[in] tx The transaction to be broadcast.
      * @param[in] mapValue key-values to be set on the transaction.
      * @param[in] orderForm BIP 70 / BIP 21 order form details to be set on the transaction.
+     * @param[out] refused what to tell the user, if it is REFUSED, or if it is REJECTED and has a fee with which the wallet does not send it again.
      */
-    CommitResult CommitTransaction(CTransactionRef tx, mapValue_t mapValue, std::vector<std::pair<std::string, std::string>> orderForm);
+    CommitResult CommitTransaction(CTransactionRef tx, mapValue_t mapValue, std::vector<std::pair<std::string, std::string>> orderForm, bilingual_str* refused = nullptr);
 
     bool DummySignTx(CMutableTransaction &txNew, const std::set<CTxOut> &txouts, bool use_max_sig = false) const
     {
@@ -1530,6 +1540,13 @@ public:
     CAmount m_max_aps_fee{DEFAULT_MAX_AVOIDPARTIALSPEND_FEE}; //!< note: this is absolute fee, not fee rate
     /** Absolute maximum transaction fee (in satoshis) used by default for the wallet */
     CAmount m_default_max_tx_fee{DEFAULT_TRANSACTION_MAXFEE};
+    CAmount m_max_mixed_surplus{DEFAULT_MAX_MIXED_SURPLUS};
+    //! The most that the fee of a payment can be, of one from fully mixed coins only or of another. Whoever sends it later has the limit of all others: this
+    //! wallet, too, and so it is that one with -walletbroadcast=0, or where another wallet signs.
+    CAmount GetMaxTxFee(bool mixed) const
+    {
+        return m_default_max_tx_fee + (mixed && fBroadcastTransactions && !IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS) ? m_max_mixed_surplus : 0);
+    }
 
     size_t KeypoolCountExternalKeys() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool TopUpKeyPool(unsigned int kpSize = 0);

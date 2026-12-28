@@ -281,8 +281,8 @@ WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransact
 
     // Reject absurdly high fee. (This can never happen because the
     // wallet never creates transactions with fee greater than
-    // m_default_max_tx_fee. This merely a belt-and-suspenders check).
-    if (nFeeRequired > m_wallet->getDefaultMaxTxFee()) {
+    // this. This merely a belt-and-suspenders check).
+    if (nFeeRequired > m_wallet->getMaxTxFee(coinControl.IsUsingCoinJoin())) {
         return AbsurdFee;
     }
 
@@ -307,7 +307,10 @@ WalletModel::SendCoinsReturn WalletModel::sendCoins(WalletModelTransaction &tran
         }
 
         auto& newTx = transaction.getWtx();
-        wallet().commitTransaction(newTx, std::move(mapValue), std::move(vOrderForm));
+        if (bilingual_str refused; !wallet().commitTransaction(newTx, std::move(mapValue), std::move(vOrderForm), refused)) {
+            Q_EMIT message(tr("Send Coins"), QString::fromStdString(refused.translated.empty() ? refused.original : refused.translated), CClientUIInterface::MSG_ERROR);
+            return NotSent;
+        }
 
         CDataStream ssTx(SER_NETWORK, PROTOCOL_VERSION);
         ssTx << *newTx;

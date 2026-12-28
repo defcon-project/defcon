@@ -66,7 +66,8 @@ public:
         AmountWithFeeExceedsBalance,
         DuplicateAddress,
         TransactionCreationFailed, // Error returned when wallet is still locked
-        AbsurdFee
+        AbsurdFee,
+        NotSent // The user was told why by then
     };
 
     enum EncryptionStatus

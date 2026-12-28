@@ -5,6 +5,8 @@
 #include <bls/bls.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <coinjoin/common.h>
+#include <coinjoin/options.h>
 #include <consensus/amount.h>
 #include <core_io.h>
 #include <dbwrapper.h>
@@ -35,6 +37,7 @@
 #include <validation.h>
 #include <validationinterface.h>
 #include <version.h>
+#include <wallet/coincontrol.h>
 #include <wallet/crypter.h>
 #include <wallet/db.h>
 #include <wallet/hdchain.h>
@@ -1026,6 +1029,82 @@ BOOST_AUTO_TEST_CASE(a_descriptor_key_that_is_not_encrypted_on_disk_is_reported)
         BOOST_CHECK(spk_man && spk_man->HavePrivateKeys());
     }
 #endif
+}
+
+// A payment from fully mixed coins can have a fee above the limit of all others. The wallet does not send it before it is saved, as it has no output of the
+// wallet's by which that could find it again. One that the node does not accept stays, also after a restart, and one that was not saved is gone.
+BOOST_FIXTURE_TEST_CASE(a_mixed_payment_with_a_higher_fee_is_saved_before_it_is_sent, TestChain100Setup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int rounds{CCoinJoinClientOptions::GetRounds()};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            CCoinJoinClientOptions::SetRounds(rounds);
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    CCoinJoinClientOptions::SetRounds(1);
+    const auto fault{std::make_shared<TxWriteFault>()};
+    auto wallet{LoadTestWallet(m_node, fault)};
+    wallet->SetBroadcastTransactions(true);
+    AddKey(*wallet, coinbaseKey);
+    // Two coins of 10.0001 that the node does not know, each after as many mixes as make it a fully mixed one for sure
+    const CAmount amount{CoinJoin::DenominationToAmount(1 << 0)};
+    const CScript mine{GetScriptForDestination(PKHash(coinbaseKey.GetPubKey()))}, theirs{GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, 1))))};
+    const CBlockIndex* block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
+    const auto mixed_coin = [&](uint32_t n) {
+        COutPoint coin{uint256::ONE, n};
+        for (int round{-1}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) {
+            CMutableTransaction mtx;
+            mtx.vin.emplace_back(coin);
+            mtx.vout.emplace_back(amount, mine);
+            const CTransactionRef tx{MakeTransactionRef(mtx)};
+            BOOST_REQUIRE(wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+            coin = COutPoint{tx->GetHash(), 0};
+        }
+        BOOST_REQUIRE(wallet->IsFullyMixed(coin));
+        return coin;
+    };
+    const COutPoint first{mixed_coin(0)}, second{mixed_coin(1)};
+    const auto spent = [&](const COutPoint& coin) { return WITH_LOCK(wallet->cs_wallet, return wallet->IsSpent(coin.hash, coin.n)); };
+    using Result = CWallet::CommitResult;
+    const auto pay = [&](const COutPoint& other, Result expected) { // the coin that is not `other` for a payment of 0.5 less, which is not sent; what is said
+        WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins(); wallet->LockCoin(other));
+        CCoinControl coin_control;
+        coin_control.UseCoinJoin(true);
+        coin_control.m_feerate = CFeeRate(1000);
+        CTransactionRef tx;
+        CAmount paid{0};
+        int change_pos{-1};
+        FeeCalculation fee_calc;
+        bilingual_str error, why;
+        BOOST_REQUIRE_MESSAGE(wallet->CreateTransaction({{theirs, amount - COIN / 2, false}}, tx, paid, change_pos, error, coin_control, fee_calc), error.original);
+        BOOST_CHECK_EQUAL(paid, COIN / 2);
+        BOOST_CHECK(wallet->CommitTransaction(tx, {{"DS", "1"}}, {}, &why) == expected);
+        BOOST_CHECK_EQUAL(WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.at(tx->GetHash()).isAbandoned()), expected == Result::REFUSED);
+        return std::make_pair(tx->GetHash(), why.original);
+    };
+    const auto [rejected, by_the_node]{pay(second, Result::REJECTED)};
+    BOOST_CHECK_MESSAGE(by_the_node.find("missingorspent") != std::string::npos, by_the_node);
+    BOOST_CHECK(spent(first) && !spent(second));
+    fault->RefuseType(DBKeys::TX);
+    const auto [unsaved, by_the_disk]{pay(first, Result::REFUSED)};
+    BOOST_CHECK(spent(first) && !spent(second));
+    BOOST_CHECK_MESSAGE(by_the_disk.find("could not be saved") != std::string::npos, by_the_disk); // so the node was not asked
+    BOOST_CHECK(fault->Refusals() > 0);
+    fault->RefuseType(std::nullopt);
+    UnloadTestWallet(std::move(wallet));
+    wallet = LoadTestWallet(m_node);
+    {
+        LOCK(wallet->cs_wallet);
+        BOOST_REQUIRE(wallet->mapWallet.count(rejected) == 1);
+        BOOST_CHECK(!wallet->mapWallet.at(rejected).isAbandoned() && wallet->mapWallet.count(unsaved) == 0);
+    }
+    BOOST_CHECK(spent(first) && !spent(second));
+    BOOST_CHECK(wallet->AbandonTransaction(rejected) && !spent(first));
+    UnloadTestWallet(std::move(wallet));
 }
 
 // A HD seed of 256 KiB fits in the secure memory, but not with the padding of its encryption. The wallet is refused before
