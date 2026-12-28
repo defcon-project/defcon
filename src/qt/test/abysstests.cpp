@@ -14997,6 +14997,181 @@ void AbyssTests::coinJoinAsksForStakes()
     }
 }
 
+void AbyssTests::coinJoinAsksForTarget()
+{
+    // With an automatic target the wallet chooses how much it mixes: up to
+    // 100000 DFCN, where it was 1000 before. The Start button says how much, and
+    // asks, once for that much: Cancel starts nothing and the next press asks
+    // again, Yes starts, and later starts ask only for a larger target. The
+    // target of 1000, and one that the user has set, start at once.
+    RestoreAppearance restore;
+    Theme("Abyss");
+    const QString key{"nCoinJoinAutomaticConfirmed"};
+    struct PutBack {
+        interfaces::Node& node;
+        const QString& key;
+        const int amount{node.coinJoinOptions().getAmount()};
+        const bool enabled{node.coinJoinOptions().isEnabled()};
+        const QVariant saved{QSettings().value(key)};
+        ~PutBack()
+        {
+            node.coinJoinOptions().setAmount(amount);
+            node.coinJoinOptions().setEnabled(enabled);
+            if (saved.isValid()) QSettings().setValue(key, saved); else QSettings().remove(key);
+        }
+    } put_back{m_node, key};
+    m_node.coinJoinOptions().setEnabled(true);
+    QSettings().remove(key);
+
+    // A wallet with one confirmed coin, and its page. (The dummy database: the mock one cannot be written anew, as when a wallet is encrypted.)
+    struct Asked {
+        WalletFixture fixture;
+        OverviewPage page;
+        CKey own;
+        uint32_t payments{0};
+        bool mixing{false};
+        std::function<void(int)> meanwhile; // is called with the number of the question that is open, before it is answered
+        Asked(interfaces::Node& node, CAmount coin) : fixture(node, /*dummy_database=*/true)
+        {
+            own.MakeNewKey(true);
+            {
+                LegacyScriptPubKeyMan* spk_man = fixture.wallet->GetLegacyScriptPubKeyMan();
+                LOCK2(fixture.wallet->cs_wallet, spk_man->cs_KeyStore);
+                assert(spk_man->AddKeyPubKey(own, own.GetPubKey()));
+            }
+            receive(coin);
+            page.setClientModel(fixture.client.get());
+            page.setWalletModel(fixture.model.get());
+            page.setBalance(fixture.model->wallet().getBalances());
+        }
+        void receive(CAmount amount)
+        {
+            const CBlockIndex* tip = WITH_LOCK(::cs_main, return fixture.chain.m_node.chainman->ActiveChain().Tip());
+            const CBlockIndex* deep = tip->GetAncestor(tip->nHeight - 10);
+            CMutableTransaction pay;
+            pay.vin.emplace_back(COutPoint(uint256S("0100000000000000000000000000000000000000000000000000000000000000"), payments++));
+            pay.vout.emplace_back(amount, GetScriptForDestination(PKHash(own.GetPubKey())));
+            LOCK(fixture.wallet->cs_wallet);
+            fixture.wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+            assert(fixture.wallet->AddToWallet(MakeTransactionRef(std::move(pay)), CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1)));
+        }
+        void command(bool start) { fixture.model->withCoinJoin([&](auto& client) { if (start) client.startMixing(); else client.stopMixing(); }); }
+        // Presses the button, answers the questions with these, the last one also those after it, and returns what they said.
+        QStringList press(const std::vector<QMessageBox::StandardButton>& with)
+        {
+            QStringList asked;
+            QTimer answers;
+            answers.setInterval(20);
+            QObject::connect(&answers, &QTimer::timeout, [&] {
+                for (QWidget* window : QApplication::topLevelWidgets()) {
+                    auto* box = qobject_cast<QMessageBox*>(window);
+                    if (!box || !box->isVisible()) continue;
+                    const auto answer = with[std::min<size_t>(asked.size(), with.size() - 1)];
+                    asked << box->text() + (box->detailedText().isEmpty() ? QString() : QString(" details: ") + box->detailedText());
+                    if (meanwhile) meanwhile(asked.size());
+                    if (auto* button = box->button(answer)) button->click(); else box->accept();
+                }
+            });
+            answers.start();
+            const bool pressed{QMetaObject::invokeMethod(&page, "toggleCoinJoin", Qt::DirectConnection)};
+            answers.stop();
+            if (!pressed || !fixture.model->withCoinJoin([&](auto& client) { mixing = client.isMixing(); })) asked << "not pressed";
+            return asked;
+        }
+    };
+    const auto plain = [](const QStringList& asked) {
+        QTextDocument words;
+        words.setHtml(asked.join('|'));
+        return words.toPlainText().simplified().replace(QRegularExpression(R"((\d) (?=\d))"), R"(\1)");
+    };
+    const QString unit{" " + BitcoinUnits::name(BitcoinUnits::DASH)};
+    const auto yes = QMessageBox::Yes, no = QMessageBox::Cancel;
+
+    struct Case {
+        CAmount coin;
+        int target;       // as it is set
+        QString asked;    // for how much, without the spaces between the digits, or empty
+        int confirmed;    // what is saved after a Yes
+    };
+    for (const Case& c : {Case{50000 * COIN, AUTOMATIC_COINJOIN_AMOUNT, "", 0},
+                          Case{150000 * COIN, 10000, "", 0},
+                          Case{150000 * COIN, AUTOMATIC_COINJOIN_AMOUNT, "10000", 10000},
+                          Case{1500000 * COIN, AUTOMATIC_COINJOIN_AMOUNT, "100000", 100000},
+                          Case{150000 * COIN, AUTOMATIC_COINJOIN_AMOUNT, "", 100000}}) {
+        m_node.coinJoinOptions().setAmount(c.target);
+        Asked wallet(m_node, c.coin);
+        if (!c.asked.isEmpty()) {
+            // Discreet mode hides the target on the page, as it tells about how much the wallet has: here only the details name it.
+            wallet.page.setPrivacy(true);
+            const QStringList hidden = plain(wallet.press({no})).split(" details: ");
+            wallet.page.setPrivacy(false);
+            QVERIFY2(hidden.size() == 2 && hidden[0].contains("has chosen a target balance of ####" + unit) && !hidden[0].contains(c.asked) && hidden[1] == c.asked + unit, qPrintable(hidden.join('|')));
+            QVERIFY(!wallet.mixing);
+            const QVariant before{QSettings().value(key)};
+            const QStringList refused{wallet.press({no})};
+            const QString shown{plain(refused)};
+            QVERIFY2(shown.contains("has chosen a target balance of " + c.asked + unit + ", at most a tenth") && shown.count("Do you want to start mixing?") == 1, qPrintable(shown));
+            QVERIFY(!wallet.mixing);
+            QCOMPARE(QSettings().value(key), before);
+            QCOMPARE(wallet.press({yes}), refused);
+            QVERIFY(wallet.mixing);
+            QCOMPARE(wallet.press({no}), QStringList()); // stops it
+            QVERIFY(!wallet.mixing);
+        }
+        const QStringList later{wallet.press({no})};
+        QVERIFY2(later.isEmpty(), qPrintable(later.join('|')));
+        QVERIFY(wallet.mixing);
+        QCOMPARE(QSettings().value(key).toInt(), c.confirmed);
+        wallet.command(/*start=*/false);
+    }
+
+    // The wallet receives more while its passphrase is typed, and chooses a larger target: that is asked for, too, unless a command has started the mixing
+    // by then. If one does so while the question is open, that goes on, whatever the answer is, and a Yes is kept.
+    m_node.coinJoinOptions().setAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    enum class Command { NONE, BEFORE_QUESTION, DURING_QUESTION };
+    for (const auto& [by_command, answer] : {std::pair{Command::NONE, no}, std::pair{Command::NONE, yes}, std::pair{Command::BEFORE_QUESTION, no},
+                                             std::pair{Command::DURING_QUESTION, no}, std::pair{Command::DURING_QUESTION, yes}}) {
+        QSettings().remove(key);
+        Asked wallet(m_node, 150000 * COIN);
+        const SecureString passphrase{"coinjoin-target-test"};
+        QVERIFY(wallet.fixture.wallet->EncryptWallet(passphrase));
+        QObject::connect(wallet.fixture.model.get(), &WalletModel::requireUnlock, &wallet.page, [&, before = by_command == Command::BEFORE_QUESTION] {
+            if (wallet.payments == 1) wallet.receive(1350000 * COIN);
+            wallet.fixture.model->setWalletLocked(false, passphrase, /*fMixing=*/true);
+            if (before) wallet.command(/*start=*/true);
+        });
+        QVERIFY(wallet.fixture.model->getEncryptionStatus() == WalletModel::Locked);
+        wallet.meanwhile = [&wallet, during = by_command == Command::DURING_QUESTION](int question) { if (during && question == 2) wallet.command(/*start=*/true); };
+        const QStringList asked = plain(wallet.press({yes, answer})).split('|');
+        const bool twice{by_command != Command::BEFORE_QUESTION}, starts{by_command != Command::NONE || answer == yes};
+        QVERIFY2(asked.size() == (twice ? 2 : 1) && asked[0].contains("of 10000" + unit) && (!twice || asked[1].contains("of 100000" + unit)), qPrintable(asked.join('|')));
+        QCOMPARE(QSettings().value(key).toInt(), answer == yes ? 100000 : 10000);
+        QCOMPARE(wallet.mixing, starts);
+        QVERIFY(wallet.fixture.model->getEncryptionStatus() == WalletModel::UnlockedForMixingOnly); // as after a stop
+        wallet.command(/*start=*/false);
+        if (starts) continue;
+        const QStringList larger = plain(wallet.press({yes})).split('|');
+        QVERIFY2(larger.size() == 1 && larger[0].contains("of 100000" + unit), qPrintable(larger.join('|')));
+        QVERIFY(wallet.mixing);
+        wallet.command(/*start=*/false);
+    }
+
+    // The same while the question about the staking is open, also in a wallet that needs no passphrase.
+    QSettings().remove(key);
+    Asked wallet(m_node, 100000 * COIN);
+    struct PutBackStake { // after the fixture, which makes the parameters of the network anew
+        CAmount& smallest;
+        const CAmount before{smallest};
+        ~PutBackStake() { smallest = before; }
+    } stake{const_cast<Consensus::Params&>(Params().GetConsensus()).stakeValueRange[0]};
+    stake.smallest = 95000 * COIN; // what is left of the coin cannot stake
+    wallet.meanwhile = [&wallet](int question) { if (question == 2) wallet.receive(900000 * COIN); };
+    const QStringList three = plain(wallet.press({yes, yes, no})).split('|');
+    QVERIFY2(three.size() == 3 && three[0].contains("of 10000" + unit) && three[1].contains("out of staking") && three[2].contains("of 100000" + unit), qPrintable(three.join('|')));
+    QVERIFY(!wallet.mixing);
+    QCOMPARE(QSettings().value(key).toInt(), 10000);
+}
+
 void AbyssTests::sendBalanceKeyless()
 {
     // The Send page's balance in a wallet without private keys. A legacy one
