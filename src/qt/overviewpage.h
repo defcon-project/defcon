@@ -282,7 +282,7 @@ private:
     //! When the wallet's last mix was made, 0 if there was none, and Abyss's row for it, which the classic themes do not have.
     qint64 m_last_mix{0};
     qint64 m_last_mix_shown{0};
-    QPointer<TransactionTableModel> m_mixes_removed; //!< the list, if rows left it since it was last looked through
+    QPointer<TransactionTableModel> m_mixes_changed; //!< the list, if its rows or their status changed since it was last looked through
     QLabel* m_last_mix_text{nullptr};
     QWidget* m_last_mix_field{nullptr};
     QLabel* m_last_mix_age{nullptr};

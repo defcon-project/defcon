@@ -175,6 +175,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <map>
 #include <optional>
@@ -14713,13 +14714,52 @@ void AbyssTests::coinJoinCardLastMix()
     list.showMixes(); Settle();
     QCOMPARE(table->model()->rowCount(), 2);
 
+    // One that is abandoned stays in the list of transactions, but it was no mix: the first one was the last, also for a page that is opened then.
+    QVERIFY(fixture.wallet->AbandonTransaction(second));
+    Settle();
+    look();
+    QCOMPARE(table->model()->rowCount(), 2);
+    QCOMPARE(age->text(), minutes(10));
+    {
+        OverviewPage reopened;
+        reopened.setClientModel(fixture.client.get());
+        reopened.setWalletModel(fixture.model.get());
+        reopened.coinJoinStatus(true); Settle();
+        QCOMPARE(reopened.findChild<QLabel*>("labelLastMix")->text(), minutes(10));
+    }
+    {
+        // While another thread holds the chain's lock (verifychain, a flush) the page does not wait for it here.
+        std::promise<void> held, done;
+        std::thread holder([&held, over = done.get_future()]() mutable {
+            LOCK(::cs_main);
+            held.set_value();
+            over.wait_for(std::chrono::seconds(20));
+        });
+        held.get_future().wait();
+        const auto asked = std::chrono::steady_clock::now();
+        const std::optional<qint64> time{fixture.model->getTransactionTableModel()->lastMixTime()};
+        const bool waited{std::chrono::steady_clock::now() - asked > std::chrono::seconds(10)};
+        done.set_value();
+        holder.join();
+        QVERIFY(!waited && time && *time > 0);
+    }
+    // A later one counts again.
+    SetMockTime(start + 60 + 11 * 60);
+    const uint256 third{mix()};
+    SetMockTime(start + 60 + 14 * 60);
+    Settle();
+    look();
+    QCOMPARE(age->text(), minutes(3));
+
     // Without the later one it is the first one again, and without that there is no row
     const auto take_out = [&](const uint256& hash) {
         fixture.model->getTransactionTableModel()->updateTransaction(QString::fromStdString(hash.ToString()), CT_DELETED, true);
         look();
     };
     take_out(second);
-    QCOMPARE(age->text(), minutes(10));
+    QCOMPARE(age->text(), minutes(3));
+    take_out(third);
+    QCOMPARE(age->text(), minutes(14));
     take_out(first);
     QVERIFY(words->isHidden() && mixes->parentWidget()->isHidden());
 }
