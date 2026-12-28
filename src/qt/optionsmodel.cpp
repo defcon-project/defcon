@@ -940,6 +940,19 @@ void OptionsModel::emitCoinJoinEnabledChanged()
     Q_EMIT coinJoinEnabledChanged();
 }
 
+#ifdef ENABLE_WALLET
+void OptionsModel::saveCoinJoinAmount(int amount)
+{
+    if (QSettings settings; SavedCoinJoinAmount(settings) != amount) {
+        const bool automatic = amount == AUTOMATIC_COINJOIN_AMOUNT;
+        settings.setValue("nCoinJoinAmount", automatic ? DEFAULT_COINJOIN_AMOUNT : amount);
+        settings.setValue("fCoinJoinAmountSet", !automatic);
+        Q_EMIT coinJoinAmountChanged();
+    }
+    Q_EMIT dataChanged(index(CoinJoinAmount), index(CoinJoinAmount));
+}
+#endif
+
 void OptionsModel::setRestartRequired(bool fRequired)
 {
     QSettings settings;

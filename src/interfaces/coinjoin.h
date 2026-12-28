@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,9 @@ public:
     //! Invoke func while the named client is protected from concurrent removal.
     //! References to the client must not escape the callback.
     virtual bool WithClient(const std::string& name, const std::function<void(Client&)>& func) = 0;
+    //! Sets the target, which is one for all wallets, unless one of them mixes: that one would make coins for the new target without a question. No wallet
+    //! starts between the look and the change. Returns the name of the one that mixes, if it is not set: `name`, if that one does.
+    virtual std::optional<std::string> SetAmountUnlessMixing(const std::string& name, int amount) = 0;
     virtual CoinJoinWalletManager& walletman() = 0;
 };
 } // namespace CoinJoin

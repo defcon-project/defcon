@@ -119,6 +119,9 @@ public:
 
     /* Restart flag helper */
     void setRestartRequired(bool fRequired);
+    //! Saves the target balance of CoinJoin, for one who has set it already. Only a build with the wallet has it. It is declared in each one, as not every
+    //! source that includes this knows which one it is.
+    void saveCoinJoinAmount(int amount);
     bool isRestartRequired() const;
     bool resetSettingsOnShutdown{false};
 

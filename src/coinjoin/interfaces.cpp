@@ -100,6 +100,7 @@ public:
             func(client);
         });
     }
+    std::optional<std::string> SetAmountUnlessMixing(const std::string& name, int amount) override { return m_walletman.SetAmountUnlessMixing(name, amount); }
     CoinJoinWalletManager& walletman() override
     {
         return m_walletman;

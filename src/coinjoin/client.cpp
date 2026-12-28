@@ -3035,6 +3035,17 @@ void CoinJoinWalletManager::TellWhetherAlone()
     for (auto& [_, clientman] : m_wallet_manager_map) clientman->SetAlone(m_wallet_manager_map.size() == 1);
 }
 
+std::optional<std::string> CoinJoinWalletManager::SetAmountUnlessMixing(const std::string& name, int amount) const
+{
+    LOCK(cs_wallet_manager_map);
+    std::optional<std::string> mixing;
+    for (const auto& [wallet, clientman] : m_wallet_manager_map) {
+        if (clientman->IsMixing() && (!mixing || wallet == name)) mixing = wallet;
+    }
+    if (!mixing) CCoinJoinClientOptions::SetAmount(amount);
+    return mixing;
+}
+
 void CoinJoinWalletManager::Flush(const std::string& name)
 {
     DoForClient(name, [](CCoinJoinClientManager& manager) {

@@ -54,6 +54,7 @@
 #include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPixmap>
@@ -220,8 +221,8 @@ public:
     static constexpr int MOST{1000000}; //!< as in the options
 
     //! `set` gets every target that the user has typed, once that is finished, or stepped to: also the one that the field had before, since a command can have
-    //! set another one meanwhile. What the page shows in the field does not come back.
-    CoinJoinGoalBox(QWidget* parent, std::function<void(int)> set) : WholeNumberSpinBox(parent), m_set(std::move(set))
+    //! set another one meanwhile. What the page shows in the field does not come back. It says whether the target is set.
+    CoinJoinGoalBox(QWidget* parent, std::function<bool(int)> set) : WholeNumberSpinBox(parent), m_set(std::move(set))
     {
         setRange(AUTOMATIC_COINJOIN_AMOUNT, MOST);
         setLeast(MIN_COINJOIN_AMOUNT);
@@ -249,12 +250,13 @@ public:
         setMaximum(std::max(goal, MOST)); // a command can have set a larger one than can be typed
         setValue(goal);
     }
-    void finishEditing()
+    //! False where a target was typed that is not set
+    bool finishEditing()
     {
-        if (!m_edited) return;
+        if (!m_edited) return true;
         const std::optional<int> typed{m_typed};
         show(value());
-        if (typed) m_set(*typed);
+        return !typed || m_set(*typed);
     }
     void stepBy(int steps) override
     {
@@ -299,7 +301,7 @@ protected:
     }
 
 private:
-    const std::function<void(int)> m_set;
+    const std::function<bool(int)> m_set;
     bool m_edited{false};
     std::optional<int> m_typed; //!< the target that it stands for, if there is a number
 };
@@ -565,7 +567,7 @@ OverviewPage::OverviewPage(QWidget* parent) :
     goal_layout->addWidget(m_goal_row);
     auto* goal_row_layout = new QHBoxLayout(m_goal_row);
     goal_row_layout->setContentsMargins(0, 0, 0, 0);
-    m_goal_box = new CoinJoinGoalBox(m_goal_row, [this](int goal) { setCoinJoinGoal(goal); });
+    m_goal_box = new CoinJoinGoalBox(m_goal_row, [this](int goal) { return setCoinJoinGoal(goal); });
     m_goal_box->setObjectName("coinJoinGoalBox");
     m_goal_box->setAccessibleName(ui->labelAmountAndRoundsText->text());
     m_goal_box->setSpecialValueText(tr("Automatic"));
@@ -1569,6 +1571,7 @@ void OverviewPage::updateCoinJoinCard()
 
 OverviewPage::~OverviewPage()
 {
+    m_goal_box->show(m_goal_box->value()); // what was typed and not finished goes with the page: the field must not bring it when that takes the focus away
     delete ui;
 }
 
@@ -2120,20 +2123,32 @@ void OverviewPage::placeCoinJoinRounds()
     if (m_goal_rounds->isHidden() == shows) m_goal_rounds->setVisible(shows);
 }
 
-void OverviewPage::setCoinJoinGoal(int goal)
+bool OverviewPage::setCoinJoinGoal(int goal)
 {
-    if (walletModel == nullptr || clientModel == nullptr) return;
-    // A command can have started the mixing since the page looked. What was typed is dropped then.
-    walletModel->withCoinJoin([&](auto& client) { m_coinjoin_mixing = client.isMixing(); });
-    if (m_coinjoin_mixing) return updateCoinJoinCard();
-    OptionsModel* options = walletModel->getOptionsModel();
-    options->setData(options->index(OptionsModel::CoinJoinAmount, 0), goal);
-    clientModel->coinJoinOptions().setAmount(goal); // where a command had set another one than the saved one, which is this
+    if (walletModel == nullptr || clientModel == nullptr) return false;
+    // A command can have started the mixing since the page looked. And the target is one for all wallets: another one that mixes would make coins for the new one
+    // without a question. What was typed is dropped then, and the field shows the target that counts.
+    if (const auto mixing{walletModel->setMixingTarget(goal)}) {
+        m_coinjoin_mixing = *mixing == walletModel->wallet().getWalletName();
+        if (!m_coinjoin_mixing) {
+            m_goal_refused = GetTime();
+            // The Start button can be held down just now, and the field have been left by a key: that click was for this number. The button is let go beside it, so
+            // that nothing starts for the target which the field shows from now on.
+            QMouseEvent let_go{QEvent::MouseButtonRelease, QPointF{-1, -1}, Qt::LeftButton, Qt::NoButton, Qt::NoModifier};
+            static_cast<QObject*>(ui->toggleCoinJoin)->event(&let_go);
+        }
+        updateCoinJoinCard();
+        updateCoinJoinState();
+        return false;
+    }
+    walletModel->getOptionsModel()->saveCoinJoinAmount(goal);
+    m_goal_refused = 0;
     // What the settings say, until it is worked out again
     m_abyss_rows.goal.clear();
     m_abyss_rows.goal_help.clear();
     m_abyss_rows.of = -1;
     updateCoinJoinProgress();
+    return true;
 }
 
 void OverviewPage::updateCoinJoinProgress()
@@ -2291,7 +2306,12 @@ OverviewPage::CoinJoinState OverviewPage::coinJoinState() const
     const int backups{nWalletBackups};
     const CoinJoinState backups_off{backups == -1 ? CoinJoinState{tr("ERROR! Failed to create automatic backup"), tr("see debug.log for details."), Color::RED}
                                                   : CoinJoinState{tr("Automatic wallet backups are off"), tr("A wallet was locked when its backup was made."), Color::ORANGE}};
-    if (!mixing) return backups < 0 ? backups_off : CoinJoinState{};
+    if (!mixing) {
+        if (backups < 0) return backups_off;
+        // Why the target that was typed is not set
+        if (m_goal_refused != 0) return {tr("Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped."), "", Color::ORANGE};
+        return {};
+    }
     const auto [activity, no_mix_since] = *mixing;
     if (!clientModel->masternodeSync().isBlockchainSynced()) return {tr("Waiting for sync"), "", Color::ORANGE};
     // in the client's own words
@@ -2358,6 +2378,8 @@ void OverviewPage::updateCoinJoinState()
 {
     if (m_cj_state == nullptr) return;
     updateLastMix(); // also where coinJoinStatus() does not go on, as during the sync
+    // Why a target was not set stands there for as long as it takes to read that, and does not come back if the clock is set back.
+    if (const int64_t since{GetTime() - m_goal_refused}; since < 0 || since >= 15) m_goal_refused = 0;
     QString state;
     if (GUIUtil::isModernTheme() && walletModel != nullptr && clientModel != nullptr && !clientModel->node().shutdownRequested() &&
         !clientModel->node().isMasternode() && clientModel->coinJoinOptions().isEnabled()) {
@@ -2648,7 +2670,9 @@ void OverviewPage::toggleCoinJoin(){
     if (mixing) {
         if (m_goal_box->isEdited()) m_goal_box->show(clientModel->coinJoinOptions().getAmount()); // a command started it: what was typed is dropped
     } else {
-        m_goal_box->finishEditing(); // a click on the button need not take the focus from the field
+        // A click on the button need not take the focus from the field. Nothing is started for a target that is not set.
+        if (!m_goal_box->finishEditing()) return;
+        m_goal_refused = 0; // this click is for the target that the card shows
         auto& options = walletModel->node().coinJoinOptions();
         const CAmount nMinAmount = options.getSmallestDenomination() + options.getMaxCollateralAmount();
         if(m_balances.balance < nMinAmount) {

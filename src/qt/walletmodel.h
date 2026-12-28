@@ -155,6 +155,8 @@ public:
     interfaces::Wallet& wallet() const { return *m_wallet; }
     void setClientModel(ClientModel* client_model);
     bool withCoinJoin(const std::function<void(interfaces::CoinJoin::Client&)>& func) const;
+    //! Sets the target of mixing for all wallets, unless one mixes. Returns the name of that one then: of this wallet, if it does itself.
+    std::optional<std::string> setMixingTarget(int amount) const;
 
     QString getWalletName() const;
     QString getDisplayName() const;

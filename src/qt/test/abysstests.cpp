@@ -15679,12 +15679,169 @@ void AbyssTests::coinJoinGoalOnCard()
     type("1000");
     QTest::keyClick(box, Qt::Key_Return);
 
+    // The target is one for all wallets, and the field does not set it while another one mixes: that wallet would make coins for the new one without a question. The
+    // field stays, and shows the target that counts again, with the reason, however it was left. Nothing is started for what was typed.
+    {
+        auto other = std::make_shared<CWallet>(node.chain.get(), node.coinjoin_loader.get(), "another", CreateDummyWalletDatabase());
+        AddWallet(other);
+        const auto remove = interfaces::MakeHandler([&other] { RemoveWallet(other, std::nullopt); other.reset(); });
+        QWindow* const window{page.windowHandle()};
+        QVERIFY(window != nullptr);
+        const auto at = [window](QWidget* widget) { return window->mapFromGlobal(widget->mapToGlobal(widget->rect().center())); };
+        const auto press = [&] { QTest::mousePress(window, Qt::LeftButton, {}, at(toggle)); };
+        const auto release = [&](QWidget* widget) { QTest::mouseRelease(window, Qt::LeftButton, {}, at(widget)); };
+        const auto refused = [&] { return !is_mixing() && box->isVisible() && in_field(1000) && options.getAmount() == 1000 && saved() == 1000; };
+        auto* state = page.findChild<QLabel*>("coinJoinState");
+        QVERIFY(state != nullptr);
+        const auto told = [state] {
+            return state->isVisible() && state->text().contains(OverviewPage::tr("Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped."));
+        };
+        const auto look = [&page] { QMetaObject::invokeMethod(&page, "updateCoinJoinState"); }; // as the page does each second
+        QApplication::setActiveWindow(&page);
+        enum class How { ENTER, LEAVE, STEP, START, CLICK, CLICK_AND_BACK, TAB_IN_CLICK, ENTER_IN_CLICK, STEP_IN_CLICK, TAB_BESIDE_AND_BACK };
+        for (const How how : {How::ENTER, How::LEAVE, How::STEP, How::START, How::CLICK, How::CLICK_AND_BACK, How::TAB_IN_CLICK, How::ENTER_IN_CLICK, How::STEP_IN_CLICK, How::TAB_BESIDE_AND_BACK}) {
+            const bool in_click{how == How::CLICK || how == How::CLICK_AND_BACK || how == How::TAB_IN_CLICK || how == How::ENTER_IN_CLICK || how == How::STEP_IN_CLICK || how == How::TAB_BESIDE_AND_BACK};
+            for (const bool seen : {false, true}) {
+                // With the focus in the field, as when it is typed in. The other wallet starts before the last step, or while the button is down.
+                box->setFocus(Qt::TabFocusReason);
+                Settle();
+                QVERIFY(box->hasFocus());
+                if (how != How::STEP) type("30");
+                if (in_click) press();
+                QVERIFY(other->StartMixing());
+                if (seen) tick();
+                QVERIFY2(box->isVisible() && text() == (how == How::STEP ? "1000" : "30") + unit, qPrintable(box->text()));
+                switch (how) {
+                case How::ENTER: QTest::keyClick(box, Qt::Key_Return); break;
+                case How::LEAVE: QTest::keyClick(box, Qt::Key_Tab); break;
+                case How::STEP: QTest::keyClick(box, Qt::Key_Up); break;
+                case How::START: toggle->click(); break;
+                case How::CLICK_AND_BACK:
+                    QTest::mouseMove(window, at(box));
+                    if (seen) tick();
+                    QVERIFY(!toggle->isDown());
+                    QTest::mouseMove(window, at(toggle));
+                    [[fallthrough]];
+                case How::CLICK: release(toggle); break;
+                // The number is refused while the button is held down: what is let go is still the click for that number, also after a way out and back.
+                case How::TAB_IN_CLICK: QTest::keyClick(box, Qt::Key_Tab); break;
+                case How::ENTER_IN_CLICK: QTest::keyClick(box, Qt::Key_Return); break;
+                case How::STEP_IN_CLICK: QTest::keyClick(box, Qt::Key_Up); break;
+                case How::TAB_BESIDE_AND_BACK:
+                    QTest::mouseMove(window, at(box));
+                    QTest::keyClick(box, Qt::Key_Tab);
+                    QTest::mouseMove(window, at(toggle));
+                    break;
+                }
+                if (how == How::TAB_IN_CLICK || how == How::ENTER_IN_CLICK || how == How::STEP_IN_CLICK || how == How::TAB_BESIDE_AND_BACK) {
+                    QVERIFY2(refused() && !toggle->isDown(), qPrintable(box->text()));
+                    // Nor does that click start it if a command has started and stopped this wallet meanwhile.
+                    if (seen) {
+                        fixture.model->withCoinJoin([](auto& client) { client.startMixing(); });
+                        tick();
+                        fixture.model->withCoinJoin([](auto& client) { client.stopMixing(); });
+                        tick();
+                    }
+                    release(toggle);
+                }
+                look();
+                QVERIFY2(refused() && told(), qPrintable(QString("%1 %2 %3").arg(int(how)).arg(seen).arg(box->text())));
+                // The next click is for the target that the field shows. It takes no more than one, also right after it, and the other wallet mixes on.
+                for (const bool on : {true, false}) {
+                    if (in_click) { press(); release(toggle); } else toggle->click();
+                    QVERIFY2(is_mixing() == on && options.getAmount() == 1000 && other->IsMixing(), qPrintable(box->text()));
+                }
+                look();
+                QVERIFY(!told());
+                other->StopMixing();
+                tick();
+                QVERIFY2(refused(), qPrintable(box->text()));
+            }
+        }
+        // Whoever does nothing more reads it for a while.
+        QVERIFY(other->StartMixing());
+        type("30");
+        QTest::keyClick(box, Qt::Key_Return);
+        const int64_t now{GetTime()};
+        for (const auto& [later, tells] : std::vector<std::pair<int, bool>>{{14, true}, {15, false}, {14, false}, {-3600, false}, {15, false}}) { // it does not come back if the clock is set back
+            SetMockTime(now + later);
+            look();
+            QVERIFY(refused() && told() == tells);
+        }
+        type("30");
+        QTest::keyClick(box, Qt::Key_Return);
+        SetMockTime(now - 3600);
+        look();
+        QVERIFY(refused() && !told());
+        SetMockTime(now + 15);
+        other->StopMixing();
+        // The target that is saved already: the settings tell what they tell when the options set it.
+        QSignalSpy data(fixture.options.get(), &QAbstractItemModel::dataChanged), amount(fixture.options.get(), &OptionsModel::coinJoinAmountChanged);
+        type("1000");
+        QTest::keyClick(box, Qt::Key_Return);
+        QVERIFY(refused() && data.count() == 1 && amount.count() == 0);
+        // What is no number is no target that is refused.
+        type("1,000,00");
+        press();
+        QVERIFY(other->StartMixing());
+        tick();
+        release(toggle);
+        look();
+        QVERIFY(refused() && !told());
+        other->StopMixing();
+        // Let go beside the button it is no click: what was typed is still in the field, and is set once the other wallet has stopped.
+        type("30");
+        press();
+        QVERIFY(other->StartMixing());
+        tick();
+        QTest::mouseMove(window, at(box));
+        release(box);
+        QVERIFY2(!is_mixing() && text() == "30" + unit && options.getAmount() == 1000, qPrintable(box->text()));
+        other->StopMixing();
+        toggle->click(); Settle();
+        look();
+        QVERIFY(is_mixing() && options.getAmount() == 30 && saved() == 30 && !told());
+        toggle->click(); Settle();
+        // While this wallet mixes itself, the line stands for the field, and there is nothing to tell.
+        type("40");
+        fixture.model->withCoinJoin([](auto& client) { client.startMixing(); });
+        QTest::keyClick(box, Qt::Key_Return);
+        look();
+        QVERIFY(!box->isVisible() && line->isVisible() && options.getAmount() == 30 && !told());
+        toggle->click(); Settle();
+        type("1000");
+        QTest::keyClick(box, Qt::Key_Return);
+        QVERIFY2(refused(), qPrintable(box->text()));
+    }
+
     // The wheel over it scrolls the page.
     box->clearFocus();
     QWheelEvent wheel{QPointF(5, 5), box->mapToGlobal(QPoint(5, 5)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false};
     QApplication::sendEvent(box, &wheel);
     QVERIFY(!wheel.isAccepted());
     QCOMPARE(options.getAmount(), 1000);
+
+    // What was typed and not finished goes with a page that is closed: the field, which the focus leaves then, does not set it.
+    {
+        auto closed = std::make_unique<OverviewPage>();
+        closed->setClientModel(fixture.client.get());
+        closed->setWalletModel(fixture.model.get());
+        closed->setBalance(balances);
+        closed->show();
+        closed->coinJoinStatus(true);
+        auto* typed = closed->findChild<QSpinBox*>("coinJoinGoalBox");
+        QVERIFY(typed != nullptr && typed->isVisible());
+        QApplication::setActiveWindow(closed.get());
+        typed->setFocus(Qt::TabFocusReason);
+        Settle();
+        QVERIFY(typed->hasFocus());
+        typed->selectAll();
+        QTest::keyClicks(typed, "30");
+        closed.reset();
+        QCOMPARE(options.getAmount(), 1000);
+        QCOMPARE(saved(), 1000);
+        QApplication::setActiveWindow(&page);
+    }
 
     // Set by a command, also over what can be typed: it is shown, with a line that fits it, and stays until the user sets another one, of at most 1000000.
     fixture.model->withCoinJoin([&](auto& client) { client.setCachedBlocks(m_node.getNumBlocks()); }); // the start reset it, and the page waits a second then
