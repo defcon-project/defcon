@@ -10132,6 +10132,57 @@ void AbyssTests::releaseWarningShown()
     }
 }
 
+void AbyssTests::coinJoinCardAfterUnlock()
+{
+    // A wallet that is locked when its automatic backup is made turns the
+    // backups off, and the card with them. Its unlock turns them on again:
+    // the card follows. Before, it stayed off until the next start.
+    const auto restore_backups = interfaces::MakeHandler([backups = nWalletBackups.load()] { nWalletBackups = backups; });
+    nWalletBackups = 10;
+    RestoreAppearance restore;
+    for (const char* theme : {"Abyss", "Light"}) {
+        Theme(theme);
+        WalletFixture fixture(m_node, /*dummy_database=*/true);
+        NodeContext& node = fixture.chain.m_node;
+        QVERIFY(node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+        if (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+        fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+        const SecureString passphrase{"coinjoin-test-passphrase"};
+        QVERIFY(fixture.wallet->EncryptWallet(passphrase));
+        QVERIFY(fixture.wallet->IsLocked());
+        const auto open = [&fixture](OverviewPage& page) {
+            page.setClientModel(fixture.client.get());
+            page.setWalletModel(fixture.model.get());
+            page.show(); Settle();
+        };
+        const auto off = [](OverviewPage& page) {
+            return !page.findChild<QFrame*>("frameCoinJoin")->isEnabled() && page.findChild<QPushButton*>("toggleCoinJoin")->text() == "(Disabled)";
+        };
+        const auto on = [](OverviewPage& page) {
+            return page.findChild<QFrame*>("frameCoinJoin")->isEnabled() && page.findChild<QPushButton*>("toggleCoinJoin")->text() == "Start CoinJoin";
+        };
+        OverviewPage before;
+        open(before);
+        QVERIFY(on(before));
+        nWalletBackups = -2;
+        before.coinJoinStatus(true);
+        QVERIFY(off(before));
+        QVERIFY(fixture.wallet->Unlock(passphrase));
+        QVERIFY(nWalletBackups > 0);
+        fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+        QTRY_VERIFY_WITH_TIMEOUT(on(before), 3000); // by itself
+        // A backup that failed is not mended by an unlock.
+        nWalletBackups = -1;
+        before.coinJoinStatus(true);
+        QVERIFY(off(before));
+        QVERIFY(fixture.wallet->Lock() && fixture.wallet->Unlock(passphrase));
+        QCOMPARE(nWalletBackups.load(), -1);
+        before.coinJoinStatus(true);
+        QVERIFY(off(before));
+        nWalletBackups = 10;
+    }
+}
+
 void AbyssTests::coinJoinDfcnScaleShown()
 {
     // CJ4 (freeze list F05): the wallet takes coins of the three DFCN-scale
