@@ -460,6 +460,20 @@ OverviewPage::OverviewPage(QWidget* parent) :
     ui->horizontalLayout_3->insertWidget(ui->horizontalLayout_3->indexOf(ui->toggleCoinJoin) + 1, m_coinjoin_send);
     connect(m_coinjoin_send, &QPushButton::clicked, this, &OverviewPage::sendMixedClicked);
     m_coinjoin_progress_width = ui->coinJoinProgress->maximumWidth();
+    m_last_mix_text = new QLabel(tr("Last mix:"), ui->frameCoinJoin);
+    m_last_mix_text->setObjectName("labelLastMixText");
+    m_last_mix_text->hide();
+    m_last_mix_field = new QWidget(ui->frameCoinJoin);
+    m_last_mix_field->hide();
+    auto* last_mix_layout = new QHBoxLayout(m_last_mix_field);
+    last_mix_layout->setContentsMargins(0, 0, 0, 0);
+    m_last_mix_age = new QLabel(m_last_mix_field);
+    m_last_mix_age->setObjectName("labelLastMix");
+    last_mix_layout->addWidget(m_last_mix_age);
+    m_last_mix_show = make_link("coinJoinMixes", tr("Show"));
+    last_mix_layout->addWidget(m_last_mix_show);
+    last_mix_layout->addStretch();
+    connect(m_last_mix_show, &QPushButton::clicked, this, &OverviewPage::mixesClicked);
 
     m_total_size_policy = ui->labelTotal->sizePolicy();
     m_total_minimum_height = ui->labelTotal->minimumHeight();
@@ -1444,17 +1458,18 @@ QSize OverviewPage::sideBySideWhole()
 
 void OverviewPage::arrangeCoinJoinCard(bool modern)
 {
-    const std::array<std::pair<QLabel*, QWidget*>, 5> rows{{{ui->labelCoinJoinEnabledText, ui->labelCoinJoinEnabled},
+    const std::array<std::pair<QLabel*, QWidget*>, 6> rows{{{ui->labelCoinJoinEnabledText, ui->labelCoinJoinEnabled},
                                                             {ui->labelCompletitionText, ui->coinJoinProgress},
                                                             {ui->labelAnonymizedText, ui->labelAnonymized},
                                                             {ui->labelAmountAndRoundsText, ui->labelAmountRounds},
-                                                            {ui->labelSubmittedDenomText, ui->labelSubmittedDenom}}};
-    for (const size_t i : modern ? std::array<size_t, 5>{2, 1, 3, 0, 4} : std::array<size_t, 5>{0, 1, 2, 3, 4}) {
-        const auto taken{ui->coinJoinFormLayout->takeRow(rows[i].first)};
+                                                            {ui->labelSubmittedDenomText, ui->labelSubmittedDenom},
+                                                            {m_last_mix_text, m_last_mix_field}}};
+    while (ui->coinJoinFormLayout->rowCount() > 0) {
+        const auto taken{ui->coinJoinFormLayout->takeRow(0)};
         delete taken.labelItem;
         delete taken.fieldItem;
-        ui->coinJoinFormLayout->addRow(rows[i].first, rows[i].second);
     }
+    for (const size_t i : modern ? std::vector<size_t>{2, 1, 3, 0, 5, 4} : std::vector<size_t>{0, 1, 2, 3, 4}) ui->coinJoinFormLayout->addRow(rows[i].first, rows[i].second);
     if (modern) {
         GUIUtil::setFont({ui->labelAnonymized}, GUIUtil::FontWeight::Bold, 16, /*fItalic=*/false, /*preserve_point_size=*/true);
     } else {
@@ -1492,6 +1507,12 @@ void OverviewPage::updateCoinJoinCard()
     const bool links = modern && ui->frameCoinJoin->isEnabled();
     placeCoinJoinHelp();
     m_coinjoin_send->setVisible(links && !m_privacy && m_balances.balance != -1 && m_balances.anonymized_balance + m_balances.dfcn_scale_anonymized_balance > 0);
+    // Not in discreet mode, which leaves out the recent transactions, too.
+    const bool last_mix = modern && !m_privacy && m_last_mix > 0;
+    if (last_mix) updateLastMixAge();
+    m_last_mix_text->setVisible(last_mix);
+    m_last_mix_field->setVisible(last_mix);
+    m_last_mix_show->setVisible(links);
     if (!modern) {
         // As before: the card whenever CoinJoin is on; disabled, it stays as
         // the classic status last left it (not as Abyss did) and says so itself.
@@ -1639,8 +1660,8 @@ void OverviewPage::applyBalanceWidths()
     // The labels of both cards share one column, the stylesheet's width or what
     // a larger font needs, so that the amounts stand under each other.
     const std::array<QLabel*, 4> balance_column{ui->labelBalanceText, ui->labelPendingText, ui->labelImmatureText, ui->labelTotalText};
-    const std::array<QLabel*, 5> coinjoin_column{ui->labelCoinJoinEnabledText, ui->labelCompletitionText, ui->labelAnonymizedText,
-                                                 ui->labelAmountAndRoundsText, ui->labelSubmittedDenomText};
+    const std::array<QLabel*, 6> coinjoin_column{ui->labelCoinJoinEnabledText, ui->labelCompletitionText, ui->labelAnonymizedText,
+                                                 ui->labelAmountAndRoundsText, ui->labelSubmittedDenomText, m_last_mix_text};
     int column = 0;
     const auto measure = [&](QLabel* label) {
         label->ensurePolished();
@@ -1934,6 +1955,16 @@ void OverviewPage::setWalletModel(WalletModel *model)
         interfaces::WalletBalances balances = wallet.getBalances();
         setBalance(balances);
         connect(model, &WalletModel::balanceChanged, this, &OverviewPage::setBalance);
+        if (TransactionTableModel* table = model->getTransactionTableModel()) {
+            m_last_mix = table->lastMixTime();
+            connect(table, &TransactionTableModel::rowsInserted, this, [this, table](const QModelIndex&, int first, int last) {
+                m_last_mix = std::max(m_last_mix, table->lastMixTime(first, last));
+            });
+            // Many can go one by one: the list is looked through once for all of them, with the timer of the state line.
+            const auto removed = [this, table] { m_mixes_removed = table; };
+            connect(table, &TransactionTableModel::rowsRemoved, this, removed);
+            connect(table, &TransactionTableModel::modelReset, this, removed);
+        }
 
         connect(model->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &OverviewPage::updateDisplayUnit);
 
@@ -2244,6 +2275,7 @@ void OverviewPage::tellMixingDone()
 void OverviewPage::updateCoinJoinState()
 {
     if (m_cj_state == nullptr) return;
+    updateLastMix(); // also where coinJoinStatus() does not go on, as during the sync
     QString state;
     if (GUIUtil::isModernTheme() && walletModel != nullptr && clientModel != nullptr && !clientModel->node().shutdownRequested() &&
         !clientModel->node().isMasternode() && clientModel->coinJoinOptions().isEnabled()) {
@@ -2263,6 +2295,23 @@ void OverviewPage::updateCoinJoinState()
     }
     // What the pointer over the row that is left out told: the keys that are left, or why CoinJoin is disabled.
     m_cj_state->setToolTip(status ? QString() : ui->labelCoinJoinEnabled->toolTip());
+}
+
+void OverviewPage::updateLastMix()
+{
+    if (m_mixes_removed) m_last_mix = m_mixes_removed->lastMixTime();
+    m_mixes_removed = nullptr;
+    if (m_last_mix != m_last_mix_shown) {
+        m_last_mix_shown = m_last_mix;
+        updateCoinJoinCard(); // the row comes or goes
+    }
+    if (m_last_mix > 0) updateLastMixAge();
+}
+
+void OverviewPage::updateLastMixAge()
+{
+    const QString age{tr("%1 ago").arg(AgeWords(std::max<qint64>(0, GetTime() - m_last_mix)))};
+    if (m_last_mix_age->text() != age) m_last_mix_age->setText(age);
 }
 
 void OverviewPage::coinJoinStatus(bool fForce)
@@ -2619,6 +2668,7 @@ void OverviewPage::DisableCoinJoinCompletely()
     ui->frameCoinJoin->setEnabled(false);
     m_coinjoin_help->hide();
     m_coinjoin_send->hide();
+    m_last_mix_show->hide();
     if (nWalletBackups <= 0) {
         ui->labelCoinJoinEnabled->setText("<span style='" + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR) + "'>(" + tr("Disabled") + ")</span>");
     }

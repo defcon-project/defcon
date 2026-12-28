@@ -567,6 +567,14 @@ void TransactionView::chooseType(int idx)
     settings.setValue("transactionType", idx);
 }
 
+void TransactionView::showMixes()
+{
+    clearFilters();
+    const int row{typeWidget->findData(TransactionFilterProxy::TYPE(TransactionRecord::CoinJoinMixing))};
+    typeWidget->setCurrentIndex(row);
+    chooseType(row);
+}
+
 void TransactionView::chooseWatchonly(int idx)
 {
     if(!transactionProxyModel)

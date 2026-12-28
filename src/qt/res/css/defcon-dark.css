@@ -601,6 +601,7 @@ QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelCoinJoinEnabledText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelCompletitionText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelAnonymizedText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelAmountAndRoundsText,
+QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelLastMixText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelSubmittedDenomText {
     color: #91a5bc;
 }
@@ -616,6 +617,7 @@ QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelCoinJoinEnabledText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelCompletitionText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelAnonymizedText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelAmountAndRoundsText,
+QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelLastMixText,
 QWidget#OverviewPage QFrame#frameCoinJoin QLabel#labelSubmittedDenomText {
     qproperty-alignment: 'AlignVCenter | AlignLeft';
     min-width: 160px;
@@ -718,11 +720,12 @@ QWidget#OverviewPage QFrame#stakingBanner QPushButton#stakingBannerUnlock {
     min-width: 90px;
 }
 
-/* The link that opens the CoinJoin card, and the two on it: text only,
+/* The link that opens the CoinJoin card, and those on it: text only,
    underlined, a frame when reached with the keyboard. No minimum width: it
    would let a narrow card cut the text. */
 QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinHelp,
 QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinSend,
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinMixes,
 QWidget#OverviewPage QWidget#coinJoinRow QPushButton#coinJoinRowShow {
     background-color: transparent;
     border: 1px solid transparent;
@@ -736,12 +739,14 @@ QWidget#OverviewPage QWidget#coinJoinRow QPushButton#coinJoinRowShow {
 
 QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinHelp:hover,
 QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinSend:hover,
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinMixes:hover,
 QWidget#OverviewPage QWidget#coinJoinRow QPushButton#coinJoinRowShow:hover {
     color: #42aaff;
 }
 
 QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinHelp:focus,
 QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinSend:focus,
+QWidget#OverviewPage QFrame#frameCoinJoin QPushButton#coinJoinMixes:focus,
 QWidget#OverviewPage QWidget#coinJoinRow QPushButton#coinJoinRowShow:focus {
     border-color: #1297ff;
 }

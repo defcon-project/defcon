@@ -145,6 +145,8 @@ public Q_SLOTS:
     void chooseWatchonly(int idx);
     void changedAmount();
     void changedSearch();
+    /** Show the CoinJoin mixes, all of them */
+    void showMixes();
     /** Show every transaction again: no date, type, watch-only, text or amount filter */
     void clearFilters();
     void exportClicked();
