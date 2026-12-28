@@ -5688,7 +5688,12 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_helps_others_with_a_mixed_coin, MasternodeListT
     CDeterministicMNList list{tip->GetBlockHash(), tip->nHeight, 2};
     list.AddMN(dmn);
     list.AddMN(other);
-    m_node.evodb->Write(std::make_pair(CDeterministicMNManager::ListSnapshotDbKey(), tip->GetBlockHash()), list);
+    {
+        // Committed, as a block commits its list: a flush of the node, which the later times of this test can bring, asserts that no write is open.
+        const auto db_tx{m_node.evodb->BeginTransaction()};
+        m_node.evodb->Write(std::make_pair(CDeterministicMNManager::ListSnapshotDbKey(), tip->GetBlockHash()), list);
+        db_tx->Commit();
+    }
     CDeterministicMNManager dmnman{m_node.chainman->ActiveChainstate(), *m_node.evodb};
     dmnman.UpdatedBlockTip(tip);
     BOOST_REQUIRE(dmnman.GetListAtChainTip().GetValidMNByCollateral(dmn->collateralOutpoint));
