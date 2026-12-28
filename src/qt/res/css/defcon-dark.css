@@ -564,19 +564,21 @@ QWidget#OverviewPage QLabel#modernOverviewSubtitle {
    content set the minimum is both the fix and the rule: a balance is the one
    thing in this window that must never be half-shown.
    The page cards (these, the staking and network cards, the Send and Receive
-   cards) cover 85 % of the wave backdrop under them (U18): #0b1727 at 0.85,
-   so the waves show through and the text keeps its contrast. The controls on
-   them (fields, buttons) keep their opaque fill. */
+   cards) are matte glass (Q03): the backdrop paints a blurred copy of the
+   waves under each (StarfieldWidget::addGlassCard, with these corners), and
+   their fill covers 55 % of that: #0b1727 at 0.55. So the waves show through
+   and the text keeps its contrast. The controls on them (fields, buttons)
+   keep their opaque fill. */
 QWidget#OverviewPage QFrame#frame,
 QWidget#OverviewPage QFrame#frameCoinJoin,
 QWidget#OverviewPage QFrame#frame_2 {
-    background-color: rgba(11, 23, 39, 0.85);
+    background-color: rgba(11, 23, 39, 0.55);
     border: 1px solid #20344c;
     border-radius: 10px;
 }
 
 QWidget#OverviewPage QFrame#frameCoinJoin {
-    background-color: rgba(11, 23, 39, 0.85);
+    background-color: rgba(11, 23, 39, 0.55);
     max-width: 16777215px;
     max-height: 16777215px;
 }
@@ -666,7 +668,7 @@ QWidget#OverviewPage QFrame#frameCoinJoin QProgressBar#coinJoinProgress {
    the page's one blue button. The state is a step larger than the amounts;
    the line under it takes the muted color of the labels. */
 QWidget#OverviewPage QFrame#frameStaking {
-    background-color: rgba(11, 23, 39, 0.85);
+    background-color: rgba(11, 23, 39, 0.55);
     border: 1px solid #20344c;
     border-radius: 10px;
 }
@@ -934,7 +936,7 @@ Overview network card
 ******************************************************/
 
 QWidget#OverviewPage QFrame#networkCard {
-    background-color: rgba(11, 23, 39, 0.85);
+    background-color: rgba(11, 23, 39, 0.55);
     border: 1px solid #20344c;
     border-radius: 10px;
 }
@@ -1381,7 +1383,7 @@ SendCoinsDialog[abyssPaymentPage="true"] QFrame#frameFee,
 SendCoinsEntry[abyssRecipientCard="true"] QFrame#SendCoins,
 ReceiveCoinsDialog QFrame#frame2,
 ReceiveCoinsDialog QFrame#frame {
-    background: rgba(11, 23, 39, 0.85);
+    background: rgba(11, 23, 39, 0.55);
     border: 1px solid #20344c;
     border-radius: 10px;
 }
@@ -1426,7 +1428,7 @@ ReceiveCoinsDialog QWidget#abyssReceiveContent {
     border: none;
 }
 ReceiveCoinsDialog QFrame#abyssReceiveCard {
-    background: rgba(11, 23, 39, 0.85);
+    background: rgba(11, 23, 39, 0.55);
     border: 1px solid #20344c;
     border-radius: 10px;
 }

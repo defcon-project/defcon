@@ -17,6 +17,7 @@
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
 #include <qt/sendcoinsentry.h>
+#include <qt/starfieldwidget.h>
 
 #include <chainparams.h>
 #include <interfaces/node.h>
@@ -860,6 +861,8 @@ void SendCoinsDialog::updateThemePresentation()
             auto* summary = new QFrame(m_modern_body);
             m_modern_summary = summary;
             summary->setObjectName("abyssSendSummary");
+            StarfieldWidget::addGlassCard(summary);
+            StarfieldWidget::addGlassCard(ui->frameFee);
             summary->setMinimumWidth(200);
             summary->setMaximumWidth(ABYSS_SUMMARY_MAX_WIDTH);
             auto* right = new QVBoxLayout(summary);

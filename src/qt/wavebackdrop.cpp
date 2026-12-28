@@ -110,16 +110,18 @@ inline int channel(float value, float dither)
 {
     return std::clamp(static_cast<int>(std::clamp(value, 0.0f, 1.0f) * 255.0f + dither), 0, 255);
 }
-} // namespace
 
-QImage render(const QSize& pixels, qreal dpr)
+//! `x` and `y` in device pixels: the dither's cell there, 0 to 1.
+inline float ditherAt(int x, int y)
 {
-    const int w = pixels.width(), h = pixels.height();
-    if (w <= 0 || h <= 0) return QImage();
-    QImage image(w, h, QImage::Format_RGB32);
-    image.setDevicePixelRatio(dpr);
+    return (BAYER[y & 7][x & 7] + 0.5f) / 64.0f;
+}
 
-    const float ratio = static_cast<float>(dpr);
+/** Works the composition out for `w` by `h` points, `ratio` of them to a
+ *  logical pixel, and gives each point's colour, 0 to 1, to `store`. */
+template <typename Store>
+void compose(int w, int h, float ratio, Store&& store)
+{
     // The highlight is never thinner than about a logical pixel; a layer's
     // own edge is antialiased over a little more than one.
     const float width = std::max(EDGE_WIDTH * std::min(1.0f, FULL_HEIGHT * ratio / h), 0.9f * ratio / h);
@@ -166,7 +168,6 @@ QImage render(const QSize& pixels, qreal dpr)
         const float v = (y + 0.5f) / h;
         const float k = (v - 0.55f) / 0.95f;
         const float dark_y = k * k;
-        QRgb* row = reinterpret_cast<QRgb*>(image.scanLine(y));
         for (int x = 0; x < w; ++x) {
             float red = GROUND.red, green = GROUND.green, blue = GROUND.blue;
             for (int i = 0; i < COUNT; ++i) {
@@ -194,10 +195,101 @@ QImage render(const QSize& pixels, qreal dpr)
             }
             // The corners fall back towards the ground.
             const float keep = 1.0f - 0.30f * std::min(dark_x[x] + dark_y, 1.0f);
-            const float dither = (BAYER[y & 7][x & 7] + 0.5f) / 64.0f;
-            row[x] = qRgb(channel(GROUND.red * 0.55f + (red - GROUND.red * 0.55f) * keep, dither),
-                          channel(GROUND.green * 0.55f + (green - GROUND.green * 0.55f) * keep, dither),
-                          channel(GROUND.blue * 0.55f + (blue - GROUND.blue * 0.55f) * keep, dither));
+            store(x, y, Colour{GROUND.red * 0.55f + (red - GROUND.red * 0.55f) * keep,
+                               GROUND.green * 0.55f + (green - GROUND.green * 0.55f) * keep,
+                               GROUND.blue * 0.55f + (blue - GROUND.blue * 0.55f) * keep});
+        }
+    }
+}
+
+//! One pass of a Gaussian blur over `count` colours, `step` apart; the ends are held.
+void blurLine(Colour* line, int count, int step, const std::vector<float>& kernel, std::vector<Colour>& copy)
+{
+    copy.resize(count);
+    for (int i = 0; i < count; ++i) copy[i] = line[i * step];
+    const int reach = static_cast<int>(kernel.size()) - 1;
+    for (int i = 0; i < count; ++i) {
+        Colour sum{copy[i].red * kernel[0], copy[i].green * kernel[0], copy[i].blue * kernel[0]};
+        for (int k = 1; k <= reach; ++k) {
+            const Colour& a = copy[std::max(i - k, 0)];
+            const Colour& b = copy[std::min(i + k, count - 1)];
+            sum.red += (a.red + b.red) * kernel[k];
+            sum.green += (a.green + b.green) * kernel[k];
+            sum.blue += (a.blue + b.blue) * kernel[k];
+        }
+        line[i * step] = sum;
+    }
+}
+} // namespace
+
+QImage render(const QSize& pixels, qreal dpr)
+{
+    const int w = pixels.width(), h = pixels.height();
+    if (w <= 0 || h <= 0) return QImage();
+    QImage image(w, h, QImage::Format_RGB32);
+    if (image.isNull()) return image; // no memory for it
+    image.setDevicePixelRatio(dpr);
+    uchar* bits = image.bits();
+    const int stride = image.bytesPerLine();
+    compose(w, h, static_cast<float>(dpr), [&](int x, int y, const Colour& colour) {
+        const float dither = ditherAt(x, y);
+        reinterpret_cast<QRgb*>(bits + static_cast<ptrdiff_t>(y) * stride)[x] = qRgb(channel(colour.red, dither), channel(colour.green, dither), channel(colour.blue, dither));
+    });
+    return image;
+}
+
+QImage renderBlurred(const QSize& pixels, qreal dpr)
+{
+    const int w = pixels.width(), h = pixels.height();
+    if (w <= 0 || h <= 0) return QImage();
+    // The blur leaves nothing as fine as this, so it is worked out for points
+    // four logical pixels apart, and read between them.
+    const int cell = std::max(1, static_cast<int>(4 * dpr));
+    const int cols = (w + cell - 1) / cell, rows = (h + cell - 1) / cell;
+    std::vector<Colour> grid(static_cast<size_t>(cols) * rows);
+    compose(cols, rows, static_cast<float>(dpr) / cell, [&](int x, int y, const Colour& colour) { grid[static_cast<size_t>(y) * cols + x] = colour; });
+
+    const float sigma = static_cast<float>(GLASS_BLUR * dpr) / cell;
+    std::vector<float> kernel(static_cast<size_t>(std::ceil(3 * sigma)) + 1);
+    float total = 0;
+    for (size_t i = 0; i < kernel.size(); ++i) {
+        kernel[i] = std::exp(-0.5f * i * i / (sigma * sigma));
+        total += i == 0 ? kernel[i] : 2 * kernel[i];
+    }
+    for (float& weight : kernel) weight /= total;
+    std::vector<Colour> copy;
+    for (int y = 0; y < rows; ++y) blurLine(&grid[static_cast<size_t>(y) * cols], cols, 1, kernel, copy);
+    for (int x = 0; x < cols; ++x) blurLine(&grid[x], rows, cols, kernel, copy);
+
+    // Where a pixel's centre falls between the points, for each column and row
+    struct Between {
+        int first, second;
+        float share; //!< of the second
+    };
+    const auto between = [](int at, int count, int points) {
+        const float place = std::clamp((at + 0.5f) / count * points - 0.5f, 0.0f, points - 1.0f);
+        const int first = static_cast<int>(place);
+        return Between{first, std::min(first + 1, points - 1), place - first};
+    };
+    std::vector<Between> across(w);
+    for (int x = 0; x < w; ++x) across[x] = between(x, w, cols);
+    const auto mix = [](const Colour& a, const Colour& b, float share) {
+        return Colour{a.red + (b.red - a.red) * share, a.green + (b.green - a.green) * share, a.blue + (b.blue - a.blue) * share};
+    };
+    QImage image(w, h, QImage::Format_RGB32);
+    if (image.isNull()) return image; // no memory for it
+    image.setDevicePixelRatio(dpr);
+    std::vector<Colour> line(cols);
+    for (int y = 0; y < h; ++y) {
+        const Between down = between(y, h, rows);
+        const Colour* above = &grid[static_cast<size_t>(down.first) * cols];
+        const Colour* below = &grid[static_cast<size_t>(down.second) * cols];
+        for (int x = 0; x < cols; ++x) line[x] = mix(above[x], below[x], down.share);
+        QRgb* row = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const Colour colour = mix(line[across[x].first], line[across[x].second], across[x].share);
+            const float dither = ditherAt(x, y);
+            row[x] = qRgb(channel(colour.red, dither), channel(colour.green, dither), channel(colour.blue, dither));
         }
     }
     return image;

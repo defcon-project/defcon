@@ -13,6 +13,7 @@
 #include <qt/qrimagewidget.h>
 #include <qt/receiverequestdialog.h>
 #include <qt/recentrequeststablemodel.h>
+#include <qt/starfieldwidget.h>
 #include <qt/transactiontablemodel.h>
 #include <qt/walletmodel.h>
 
@@ -96,6 +97,7 @@ void ReceiveCoinsDialog::buildAddressCard()
 
     m_address_card = new QFrame(content);
     m_address_card->setObjectName("abyssReceiveCard");
+    for (QWidget* card : {static_cast<QWidget*>(m_address_card), static_cast<QWidget*>(ui->frame2), static_cast<QWidget*>(ui->frame)}) StarfieldWidget::addGlassCard(card);
     auto* row = new QHBoxLayout(m_address_card);
     row->setContentsMargins(16, 10, 16, 10);
     row->setSpacing(20);

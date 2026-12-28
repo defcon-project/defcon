@@ -374,6 +374,10 @@ OverviewPage::OverviewPage(QWidget* parent) :
     // on a locked wallet only the word, the banner above has the rest.
     m_staking_card = new QFrame(this);
     m_staking_card->setObjectName("frameStaking");
+    for (QWidget* card : {static_cast<QWidget*>(networkCard), static_cast<QWidget*>(m_staking_card), static_cast<QWidget*>(ui->frame),
+                          static_cast<QWidget*>(ui->frameCoinJoin), static_cast<QWidget*>(ui->frame_2)}) {
+        StarfieldWidget::addGlassCard(card);
+    }
     m_staking_card->setFrameShape(QFrame::StyledPanel);
     auto* stakingLayout = new QVBoxLayout(m_staking_card);
     stakingLayout->setContentsMargins(ui->VerticalLayout_PS1->contentsMargins());

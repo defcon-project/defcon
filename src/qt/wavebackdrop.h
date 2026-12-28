@@ -21,6 +21,13 @@ namespace WaveBackdrop {
  *  composition follows the area's proportions; a highlight is never thinner
  *  than about a logical pixel. Opaque; null for an empty size. */
 QImage render(const QSize& pixels, qreal dpr);
+
+//! How much the page cards blur what is behind them: the standard deviation, in logical pixels.
+constexpr int GLASS_BLUR = 24;
+/** The same picture as it is seen through the page cards, which are matte
+ *  glass: blurred, and without the card's own colour. Both are null if there
+ *  is no memory for them. */
+QImage renderBlurred(const QSize& pixels, qreal dpr);
 } // namespace WaveBackdrop
 
 #endif // BITCOIN_QT_WAVEBACKDROP_H

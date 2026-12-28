@@ -57,6 +57,8 @@ private Q_SLOTS:
     void darkStateRules();
     void waveBackdrop();
     void translucentCards();
+    void matteGlass();
+    void matteGlassOnSendPages();
     void smallWindow();
     void overviewBreakpoint();
     void overviewLeastWidth();

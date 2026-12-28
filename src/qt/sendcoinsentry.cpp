@@ -14,6 +14,7 @@
 #include <qt/addresstablemodel.h>
 #include <qt/guiutil.h>
 #include <qt/optionsmodel.h>
+#include <qt/starfieldwidget.h>
 #include <qt/walletmodel.h>
 
 #include <QApplication>
@@ -174,6 +175,7 @@ void SendCoinsEntry::updateThemePresentation(bool modern)
         for (QLabel* label : {ui->payToLabel, ui->labellLabel, ui->amountLabel, ui->messageLabel}) {
             label->setProperty("abyssOriginalAlignment", static_cast<int>(label->alignment()));
         }
+        StarfieldWidget::addGlassCard(ui->SendCoins); // not on the page that pays from mixed coins, which has no such card
         m_modern_content = new QWidget(ui->SendCoins);
         m_modern_content->setObjectName("abyssRecipientContent");
         auto* grid = new QGridLayout(m_modern_content);
