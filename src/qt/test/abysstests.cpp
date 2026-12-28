@@ -13429,7 +13429,17 @@ void AbyssTests::coinJoinDoneMessage()
         look(enough - 2);
         QCOMPARE(told.count(), 1);
     }
+    // While the wallet helps others the looks do not count, and those before that are not forgotten.
+    client(Activity::HELPING);
+    look(enough);
+    QCOMPARE(told.count(), 1);
+    client(Activity::TARGET_REACHED);
+    QCOMPARE(told.count(), 2);
+    client(Activity::TARGET_REACHED, /*mixed=*/true);
     look(1);
+    client(Activity::HELPING);
+    look(enough);
+    client(Activity::TARGET_REACHED); // the second look that counts
     QCOMPARE(told.count(), 2);
     // The same where the client does not look for work.
     client(Activity::TARGET_REACHED, /*mixed=*/true);
@@ -13551,6 +13561,16 @@ void AbyssTests::coinJoinStateLine()
     // The wallet has no money. What the session does at a masternode comes first.
     manager([&node](auto& mixing) { mixing.DoAutomaticDenominating(*node.chainman, *node.connman, *node.mempool); });
     says("Not enough funds to mix.");
+    // One of its mixed coins helps others: set here, for the client has no such session.
+    fixture.wallet->m_mixing_activity = interfaces::CoinJoin::Activity::HELPING;
+    QMetaObject::invokeMethod(&page, "updateCoinJoinState"); Settle();
+    QCOMPARE(words(), QString("Helping others to mix"));
+    QVERIFY2(line->text().contains("one of your mixed coins") && line->text().contains(GUIUtil::getThemedQColor(GUIUtil::ThemedColor::GREEN).name()), qPrintable(line->text()));
+    page.setPrivacy(true); // at once
+    QCOMPARE(words(), QString("Nothing to mix now"));
+    QVERIFY2(!line->text().contains("mixed coins"), qPrintable(line->text()));
+    page.setPrivacy(false);
+    QCOMPARE(words(), QString("Helping others to mix"));
     manager([](auto& mixing) { SetSessionStateForTest(mixing, POOL_STATE_QUEUE, 7, nullptr); });
     says("Waiting for other participants");
     QVERIFY(line->text().contains("several participants"));
@@ -14262,6 +14282,16 @@ void AbyssTests::coinJoinCardLastMix()
     const uint256 first{mix()};
     QVERIFY(!first.IsNull());
     Settle();
+    // Coins of the wallet's own wait for an hour, and it only helped this mix: the client's time does not count that. The line of the state counts from the
+    // mix that the row is of, too.
+    auto* line = page.findChild<QLabel*>("coinJoinState");
+    QVERIFY(line);
+    node.cj_ctx->walletman->DoForClient("", [](CCoinJoinClientManager& manager) { manager.StartMixing(); });
+    fixture.wallet->m_mixing_activity = interfaces::CoinJoin::Activity::WAITING;
+    fixture.wallet->m_no_mix_since = start - 60 * 60;
+    SetMockTime(start + 2 * 60);
+    look();
+    QVERIFY2(line->text().contains("Waiting for other participants"), qPrintable(line->text()));
     SetMockTime(start + 60 + 5 * 60);
     look(); // the row comes with it, and moves on with it alone
     QVERIFY(!words->isHidden() && !mixes->parentWidget()->isHidden() && !mixes->isHidden());
@@ -14269,6 +14299,12 @@ void AbyssTests::coinJoinCardLastMix()
     SetMockTime(start + 60 + 10 * 60);
     look();
     QCOMPARE(age->text(), minutes(10));
+    QVERIFY2(line->text().contains("No mix for " + GUIUtil::formatNiceTimeOffset(10 * 60)), qPrintable(line->text()));
+    page.setPrivacy(true); // hides the row, and with it when that mix was
+    QVERIFY2(line->text().contains("No mix for " + GUIUtil::formatNiceTimeOffset(71 * 60)), qPrintable(line->text()));
+    page.setPrivacy(false);
+    QVERIFY2(line->text().contains("No mix for " + GUIUtil::formatNiceTimeOffset(10 * 60)), qPrintable(line->text()));
+    node.cj_ctx->walletman->DoForClient("", [](CCoinJoinClientManager& manager) { manager.StopMixing(); });
     page.setPrivacy(true);
     QVERIFY(words->isHidden() && age->parentWidget()->isHidden());
     page.setPrivacy(false);

@@ -284,11 +284,16 @@ void CCoinJoinClientManager::UpdateActivity()
         if (wallet_lock) m_seen_locked = m_wallet->IsLocked(/*fForMixing=*/true);
     }
     Activity activity{m_attempt_end};
+    std::optional<COutPoint> helps_with;
     AssertLockNotHeld(cs_deqsessions);
     LOCK(cs_deqsessions);
     for (const auto& session : deqSessions) {
         const int state{session.GetState()};
-        if (state == POOL_STATE_IDLE || session.HelpsOthers()) continue;
+        if (state == POOL_STATE_IDLE) continue;
+        if (session.HelpsOthers()) {
+            if (state != POOL_STATE_ERROR) helps_with = session.HeldHelpCoin(m_seen_help);
+            continue;
+        }
         if (state == POOL_STATE_ACCEPTING_ENTRIES || state == POOL_STATE_SIGNING) {
             activity = Activity::MIXING;
             break;
@@ -299,6 +304,9 @@ void CCoinJoinClientManager::UpdateActivity()
             activity = Activity::SEARCHING;
         }
     }
+    m_seen_help = helps_with;
+    // What the wallet's own coins do comes first: that it helps is said where there is nothing to say about them.
+    if (helps_with && (activity == Activity::TARGET_REACHED || activity == Activity::NO_FUNDS)) activity = Activity::HELPING;
     m_wallet->m_mixing_activity = m_seen_locked ? Activity::LOCKED : activity;
 }
 
@@ -332,6 +340,7 @@ void CCoinJoinClientSession::SetNull()
     if (m_helps_others) m_clientman.HelpEnds();
     m_helps_others = m_began_as_help = false;
     m_help_coin.reset();
+    m_help_held = false;
 
     CCoinJoinBaseSession::SetNull();
 }
@@ -350,6 +359,7 @@ void CCoinJoinClientSession::UnlockCoins()
         }
         for (const auto& [outpoint, id] : m_locked_coins)
             m_wallet->UnlockCoinForMixing(outpoint, id);
+        m_help_held = false;
         break;
     }
 
@@ -380,6 +390,15 @@ bool CCoinJoinClientSession::CanPutIn(const COutPoint& outpoint) const
     std::map<COutPoint, bool> usable{{outpoint, false}};
     m_wallet->chain().findMixingInputs(usable);
     return usable.at(outpoint);
+}
+
+std::optional<COutPoint> CCoinJoinClientSession::HeldHelpCoin(const std::optional<COutPoint>& seen) const
+{
+    const auto coin{WITH_LOCK(cs_coinjoin, return m_help_coin)};
+    if (!coin || !m_help_held) return std::nullopt;
+    TRY_LOCK(m_wallet->cs_wallet, wallet_lock);
+    if (wallet_lock ? HoldsCoin(coin->prevout) : seen == coin->prevout) return coin->prevout;
+    return std::nullopt;
 }
 
 bool CCoinJoinClientSession::HoldsCollateral() const
@@ -1840,7 +1859,7 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
         pendingDsaRequest = CPendingDsaRequest();
         // From now on the masternode can wait for an entry, and charge the collateral if none comes. So the coin is set aside for that, still under the
         // lock of the look at it: it goes in whatever settings the user changes meanwhile, and nothing else takes it.
-        if (help_coin && LockCoin(help_coin->prevout)) WITH_LOCK(cs_coinjoin, m_help_coin = help_coin);
+        if (help_coin && LockCoin(help_coin->prevout)) WITH_LOCK(cs_coinjoin, m_help_coin = help_coin; m_help_held = true);
     } else if (pendingDsaRequest.IsExpired()) {
         WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- failed to connect to %s\n", __func__,
                          pendingDsaRequest.GetAddr().ToStringAddrPort());
@@ -2002,6 +2021,7 @@ bool CCoinJoinClientSession::SelectDenominate(std::string& strErrorRet, std::vec
         for (const auto& [outpoint, id] : m_locked_coins) {
             if (outpoint == coin->prevout) m_wallet->UnlockCoinForMixing(outpoint, id);
         }
+        m_help_held = false;
         m_session_budget = CoinJoin::DenominationToAmount(nSessionDenom);
     }
 

@@ -23,6 +23,7 @@
 #include <qt/utilitydialog.h>
 #include <util/system.h>
 #ifdef ENABLE_WALLET
+#include <coinjoin/client.h>
 #include <wallet/wallet.h>
 #endif
 
@@ -246,6 +247,9 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
         QVERIFY2(added.contains(expected), qPrintable(expected));
     }
 #ifdef ENABLE_WALLET
+    // How often the wallet lends a coin to a mix of others
+    const QString limit = QString("It starts this at most %1 times a day while it stays open").arg(CCoinJoinClientManager::MAX_HELPS_PER_DAY);
+    QVERIFY2(text.contains(limit), qPrintable(limit));
     // The fee limit the text names is the wallet's default: the network's part, and what the coins hold more.
     QCOMPARE(Typed(DEFAULT_TRANSACTION_MAXFEE + DEFAULT_MAX_MIXED_SURPLUS), QString("1.1"));
 #endif

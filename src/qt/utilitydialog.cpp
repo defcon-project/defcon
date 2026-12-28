@@ -180,6 +180,14 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "%1 needs automatic wallet backups to be switched on; they are on by default.</li>"
             "</ul>"
         ).arg(strCoinJoinName).arg(Params().PoolMinParticipants())
+        // the limit is CCoinJoinClientManager::MAX_HELPS_PER_DAY
+        + tr(
+            "<p><b>Helping others:</b> once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. "
+            "It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it "
+            "last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend "
+            "it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and "
+            "normally still counts as mixed.</p>"
+        )
         //: %1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.
         + tr(
             "<hr><b>Larger amounts</b>"

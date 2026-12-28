@@ -560,6 +560,7 @@ void OverviewPage::setPrivacy(bool privacy)
         m_classic_rows.goal_help.clear();
     }
     showCoinJoinRows();
+    updateCoinJoinState();
     updateBlankLine();
     if (m_balances.balance != -1) {
         setBalance(m_balances);
@@ -2112,7 +2113,9 @@ OverviewPage::CoinJoinState OverviewPage::coinJoinState() const
     // in the client's own words
     const QString in_progress{QString::fromStdString(_("Mixing in progress…").translated)};
     const QString help{tr("A mix needs several participants at the same time, so it can take a while.")};
-    const int64_t without_mix{GetTime() - no_mix_since};
+    // The client's time leaves out the mixes that the wallet only helped, the list of transactions does not, whose last mix the card shows. Discreet mode hides
+    // that row, and its time with it.
+    const int64_t without_mix{GetTime() - (m_privacy ? no_mix_since : std::max<int64_t>(no_mix_since, m_last_mix))};
     switch (activity) {
     case Activity::LOCKED: return {tr("Paused: wallet locked"), "", Color::ORANGE};
     case Activity::NONE: return {};
@@ -2121,6 +2124,10 @@ OverviewPage::CoinJoinState OverviewPage::coinJoinState() const
         if (without_mix < 5 * 60) return {}; // the wallet can have its backup by now
         break;
     case Activity::MIXING: return {in_progress, "", Color::GREEN};
+    case Activity::HELPING:
+        // Discreet mode does not show whether there are mixed coins.
+        if (!m_privacy) return {tr("Helping others to mix"), tr("The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile."), Color::GREEN};
+        [[fallthrough]];
     case Activity::TARGET_REACHED: return {tr("Nothing to mix now"), "", Color::GREEN};
     case Activity::NO_FUNDS: return {QString::fromStdString(_("Not enough funds to mix.").translated), "", Color::ORANGE};
     case Activity::WAITING:
@@ -2148,8 +2155,10 @@ void OverviewPage::tellMixingDone()
     const auto [activity, last_mix] = *mixing;
     if (!m_told_mix) m_told_mix = last_mix; // the time of the start, before the first mix
     // While CoinJoin is off or the node is behind the client does not look for work, and what it said before stays.
-    const bool nothing_to_mix{activity == interfaces::CoinJoin::Activity::TARGET_REACHED && last_mix == m_seen_mix &&
-                              clientModel->coinJoinOptions().isEnabled() && clientModel->masternodeSync().isBlockchainSynced()};
+    const bool looks{last_mix == m_seen_mix && clientModel->coinJoinOptions().isEnabled() && clientModel->masternodeSync().isBlockchainSynced()};
+    // While the wallet helps others the client does not tell what it found for the wallet's own coins: such a look does not count.
+    if (looks && activity == interfaces::CoinJoin::Activity::HELPING) return;
+    const bool nothing_to_mix{looks && activity == interfaces::CoinJoin::Activity::TARGET_REACHED};
     m_looks_without_work = nothing_to_mix ? m_looks_without_work + 1 : 0;
     m_seen_mix = last_mix;
     if (m_looks_without_work < LOOKS_WITHOUT_WORK || last_mix == *m_told_mix) return;

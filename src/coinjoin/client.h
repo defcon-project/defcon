@@ -207,6 +207,7 @@ private:
     bool m_began_as_help GUARDED_BY(cs_coinjoin){false}; // it did when it joined its queue, whatever it put in later
     int64_t m_help_until GUARDED_BY(cs_coinjoin){0}; // when it is too late to ask for that, as the queue can end
     std::optional<CTxDSIn> m_help_coin GUARDED_BY(cs_coinjoin); // what it puts in: set aside when the masternode was asked
+    std::atomic<bool> m_help_held{false}; // whether the session has not let go of it yet, for HeldHelpCoin only
 
     // Test seams (wallet/test/coinjoin_tests.cpp): the ready step's selection and the whole ready step with a given
     // session budget, one dry PrepareDenominate over a range of round counts, the collateral maker and the creator.
@@ -335,6 +336,9 @@ public:
 
     /// Whether the session has joined the mixing of others with a coin that is fully mixed already
     bool HelpsOthers() const EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin) { return WITH_LOCK(cs_coinjoin, return m_helps_others); }
+    /// That coin, while it is set aside for the mix: from the request to the masternode on, unless the user has unlocked it or it could not be put in. A busy
+    /// wallet cannot be asked: then it still is, if it was at the last look, which found `seen`.
+    std::optional<COutPoint> HeldHelpCoin(const std::optional<COutPoint>& seen) const EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
 
     /// As a client, submit part of a future mixing transaction to a Masternode to start the process
     bool SubmitDenominate(CConnman& connman);
@@ -418,6 +422,7 @@ private:
 
     std::atomic<interfaces::CoinJoin::Activity> m_attempt_end{interfaces::CoinJoin::Activity::SEARCHING};
     std::atomic<bool> m_seen_locked{false}; // whether the wallet was locked when UpdateActivity last could look
+    std::optional<COutPoint> m_seen_help GUARDED_BY(cs_deqsessions); // likewise, the coin that a session held to help others with
     std::atomic<bool> m_alone{false}; // see SetAlone
     std::atomic<bool> m_session_at_work{false}; // see IsSessionAtWork
     std::atomic<int> m_denoms_at_work{0}; // see DenomsAtWork

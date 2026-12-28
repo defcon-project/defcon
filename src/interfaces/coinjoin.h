@@ -23,6 +23,7 @@ enum class Activity {
     MIXING,         //!< a masternode has a mix with the wallet's coins under way
     TARGET_REACHED, //!< the last attempt found nothing to mix: the target is reached, or the user has locked what is missing
     NO_FUNDS,       //!< the last attempt found too little to mix
+    HELPING,        //!< one of these two, and a mixed coin of the wallet takes part in the mixing of others
     NO_BACKUP,      //!< the last attempt ended for want of a backup: the wallet needed one first, or no wallet gets one now
 };
 //! Interface for the wallet constrained src/coinjoin part of a dash node (dashd process).
