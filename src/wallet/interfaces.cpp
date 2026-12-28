@@ -307,6 +307,7 @@ public:
                 fail_reason, coin_control, fee_calc_out, sign)) {
             return {};
         }
+        m_wallet->PromiseCoins(tx->vin);
         return tx;
     }
     void commitTransaction(CTransactionRef tx,

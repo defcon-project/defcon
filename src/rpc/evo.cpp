@@ -313,6 +313,7 @@ static void FundSpecialTx(CWallet& wallet, CMutableTransaction& tx, const Specia
 
     tx.vin = newTx->vin;
     tx.vout = newTx->vout;
+    wallet.PromiseCoins(tx.vin); // `protx register_prepare` only makes it
 
     if (dummyTxOutAdded && tx.vout.size() > 1) {
         // CreateTransaction added a change output, so we don't need the dummy txout anymore.

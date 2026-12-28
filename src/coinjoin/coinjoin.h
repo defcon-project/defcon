@@ -377,6 +377,12 @@ public:
      *  bits only (CJ4-B2b3). */
     bool GetQueueItemAndTry(CCoinJoinQueue& dsqRet, int dfcn_bits = 0) EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue);
 
+    /** The queues not tried yet of one of these denominations that are open, for max_age seconds at most: for a wallet that would only help. None is
+     *  marked as tried by this. */
+    std::vector<CCoinJoinQueue> GetQueuesToHelp(int bits, int64_t max_age) const EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue);
+    //! Marks this queue as tried. False if it is gone or was tried in the meantime.
+    bool TryQueue(const CCoinJoinQueue& queue) EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue);
+
     bool HasQueue(const uint256& queueHash) EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue)
     {
         LOCK(cs_vecqueue);

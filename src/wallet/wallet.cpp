@@ -3708,6 +3708,7 @@ bool CWallet::FundTransaction(CMutableTransaction& tx, CAmount& nFeeRet, int& nC
         }
 
     }
+    PromiseCoins(tx.vin);
 
     return true;
 }
@@ -3755,7 +3756,7 @@ bool IsMixingCandidate(const CWallet& wallet, const COutput& out, const std::map
 }
 } // namespace
 
-bool CWallet::SelectTxDSInsByDenomination(int nDenom, CAmount nValueMax, std::vector<CTxDSIn>& vecTxDSInRet)
+bool CWallet::SelectTxDSInsByDenomination(int nDenom, CAmount nValueMax, std::vector<CTxDSIn>& vecTxDSInRet, bool promised)
 {
     LOCK(cs_wallet);
 
@@ -3801,6 +3802,7 @@ bool CWallet::SelectTxDSInsByDenomination(int nDenom, CAmount nValueMax, std::ve
         CAmount nValue = out.tx->tx->vout[out.i].nValue;
         if (setRecentTxIds.find(txHash) != setRecentTxIds.end()) continue; // no duplicate txids
         if (nValue != nDenomAmount) continue;
+        if (!promised && IsPromised(COutPoint(txHash, out.i))) continue;
         if (!IsMixingCandidate(*this, out, node_inputs)) continue;
 
         CTxIn txin = CTxIn(txHash, out.i);
@@ -4055,6 +4057,63 @@ bool CWallet::SelectDenominatedAmounts(CAmount nValueMax, std::set<CAmount>& set
     }
 
     return nValueTotal >= CoinJoin::GetSmallestDenomination();
+}
+
+void CWallet::PromiseCoins(const std::vector<CTxIn>& inputs)
+{
+    AssertLockHeld(cs_wallet);
+    for (const auto& txin : inputs) {
+        const auto it{mapWallet.find(txin.prevout.hash)};
+        if (it == mapWallet.end() || txin.prevout.n >= it->second.tx->vout.size()) continue;
+        // Whoever can spend it now: the key of one that the wallet only watches can come later.
+        const CAmount amount{it->second.tx->vout[txin.prevout.n].nValue};
+        if (CoinJoin::IsKnownDenominationOrCollateralAmount(amount)) PromiseCoin(txin.prevout, amount);
+    }
+}
+
+bool CWallet::IsCollateralPromised() const
+{
+    AssertLockHeld(cs_wallet);
+    return std::any_of(m_promised_coins.begin(), m_promised_coins.end(), [&](const auto& promised) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) {
+        return CoinJoin::IsCollateralAmount(promised.second) && !IsSpent(promised.first.hash, promised.first.n);
+    });
+}
+
+std::map<int, CTxDSIn> CWallet::SelectCoinsToHelpWith(int bits, int rounds) const
+{
+    LOCK(cs_wallet);
+    // A round counts by the least of all inputs that the wallet knows. If it watches the address of another's coin in the same mix, that one counts,
+    // too, and this wallet's coin could come out as less mixed than it went in. And where used addresses are avoided, all that is left at the address of the
+    // coin would be out of payments once that is spent.
+    const LegacyScriptPubKeyMan* const spk_man{GetLegacyScriptPubKeyMan()};
+    if (spk_man == nullptr || IsLocked(/*fForMixing=*/true) || spk_man->HaveWatchOnly() || IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE)) return {};
+
+    std::vector<COutput> coins, candidates;
+    AvailableCoins(coins);
+    std::set<int> to_mix; // amounts of which a coin waits for its own mixing
+    DfcnScaleRoundsMemo memo; // the histories of the coins of 100.001 and more are walked once for all of them
+    const int enough_rounds{rounds + CCoinJoinClientOptions::GetRandomRounds() - 1};
+    for (const auto& out : coins) {
+        const COutPoint outpoint{out.tx->GetHash(), static_cast<uint32_t>(out.i)};
+        const int denom{CoinJoin::AmountToDenomination(out.tx->tx->vout[out.i].nValue)};
+        if (!CoinJoin::IsValidDenomination(denom) || (denom & bits) == 0) continue;
+        if (!IsFullyMixed(outpoint, &memo, rounds)) {
+            to_mix.insert(denom);
+        } else if (out.nDepth > 0 && !IsPromised(outpoint) && GetRealOutpointCoinJoinRounds(outpoint, 0, &memo) >= enough_rounds) {
+            candidates.push_back(out);
+        }
+    }
+    const auto node_inputs{NodeMixingInputs(*this, candidates)};
+    Shuffle(candidates.begin(), candidates.end(), FastRandomContext());
+    std::map<int, CTxDSIn> found;
+    for (const auto& out : candidates) {
+        const CTxOut& txout{out.tx->tx->vout[out.i]};
+        const int denom{CoinJoin::AmountToDenomination(txout.nValue)};
+        if (to_mix.count(denom) || !IsMixingCandidate(*this, out, node_inputs)) continue;
+        const CTxIn txin{out.tx->GetHash(), static_cast<uint32_t>(out.i)};
+        found.emplace(denom, CTxDSIn(txin, txout.scriptPubKey, GetRealOutpointCoinJoinRounds(txin.prevout, 0, &memo)));
+    }
+    return found;
 }
 
 std::array<CAmount, 3> CWallet::GetDfcnScaleMixingWork() const

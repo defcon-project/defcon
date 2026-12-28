@@ -406,7 +406,7 @@ static RPCHelpMan getcoinjoininfo()
                             {RPCResult::Type::NUM, "denoms_hardcap", "Maximum limit of how many inputs of each denominated amount but the largest, 10.0001, to create"},
                             {RPCResult::Type::NUM, "queue_size", "How many queues there are currently on the network"},
                             {RPCResult::Type::BOOL, "running", "Whether mixing is currently running"},
-                            {RPCResult::Type::NUM_TIME, "no_mix_since", /* optional */ true, "Only while mixing is running: when the wallet last finished a mix, or when mixing was started if it has finished none since, in " + UNIX_EPOCH_TIME},
+                            {RPCResult::Type::NUM_TIME, "no_mix_since", /* optional */ true, "Only while mixing is running: when the wallet last finished a mix, not one that it only helped others with, or when mixing was started if it has finished none since, in " + UNIX_EPOCH_TIME},
                             {RPCResult::Type::ARR, "sessions", "",
                             {
                                 {RPCResult::Type::OBJ, "", "",

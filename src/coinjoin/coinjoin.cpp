@@ -208,6 +208,26 @@ bool CCoinJoinBaseManager::GetQueueItemAndTry(CCoinJoinQueue& dsqRet, int dfcn_b
     return false;
 }
 
+std::vector<CCoinJoinQueue> CCoinJoinBaseManager::GetQueuesToHelp(int bits, int64_t max_age) const
+{
+    std::vector<CCoinJoinQueue> queues;
+    LOCK(cs_vecqueue);
+    std::copy_if(vecCoinJoinQueue.begin(), vecCoinJoinQueue.end(), std::back_inserter(queues), [&](const CCoinJoinQueue& dsq) {
+        return !dsq.fTried && !dsq.fReady && CoinJoin::IsValidDenomination(dsq.nDenom) && (dsq.nDenom & bits) != 0 &&
+               !dsq.IsTimeOutOfBounds() && GetAdjustedTime() <= dsq.nTime + max_age;
+    });
+    return queues;
+}
+
+bool CCoinJoinBaseManager::TryQueue(const CCoinJoinQueue& queue)
+{
+    LOCK(cs_vecqueue);
+    const auto it{std::find_if(vecCoinJoinQueue.begin(), vecCoinJoinQueue.end(), [&](const CCoinJoinQueue& dsq) { return !dsq.fTried && dsq == queue; })};
+    if (it == vecCoinJoinQueue.end()) return false;
+    it->fTried = true;
+    return true;
+}
+
 std::string CCoinJoinBaseSession::GetStateString() const
 {
     switch (nState) {
