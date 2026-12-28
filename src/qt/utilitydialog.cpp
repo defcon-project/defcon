@@ -227,7 +227,7 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "<p>Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, "
             "the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. "
             "Coins that are locked, by you or as the collateral of a masternode, do not count. "
-            "You can set another target in Options, up to 100,000 DFCN. "
+            "You can set another target in Options, up to 1,000,000 DFCN. "
             "From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. "
             "Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than "
             "the smallest stake, 10,000 DFCN on the main network.</p>"

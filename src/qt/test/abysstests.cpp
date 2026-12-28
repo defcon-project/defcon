@@ -14614,7 +14614,8 @@ void AbyssTests::coinJoinCardFits()
     auto* other = page.findChild<QLabel*>("labelAmountRounds");
     auto* behind = page.findChild<QLabel*>("labelCoinJoinSyncStatus");
     auto* help = page.findChild<QPushButton*>("coinJoinHelp");
-    QVERIFY(card && mixed && other && behind && help);
+    auto* goal = page.findChild<QSpinBox*>("coinJoinGoalBox");
+    QVERIFY(card && mixed && other && behind && help && goal);
     interfaces::WalletBalances balances;
     balances.balance = balances.anonymized_balance = 5 * COIN;
     page.setBalance(balances); page.coinJoinStatus(true); Settle();
@@ -14654,6 +14655,8 @@ void AbyssTests::coinJoinCardFits()
                 check(amount, width, scale, amount);
                 if (QTest::currentTestFailed()) return;
             }
+            QVERIFY2(goal->isVisible() && goal->width() >= goal->sizeHint().width() && goal->sizeHint().width() > QFontMetrics(goal->font()).horizontalAdvance("1000000 DFCN"),
+                     qPrintable(QString("the target's field on a card of %1 px, scale %2: %3 px").arg(card->width()).arg(scale).arg(goal->width())));
             for (const auto& [note, link] : words) {
                 behind->setText(note);
                 help->setText(link);
@@ -15341,15 +15344,15 @@ void AbyssTests::coinJoinGoalOnCard()
     QTest::keyClick(box, Qt::Key_Return);
     QCOMPARE(options.getAmount(), 15000);
     // Only digits, and no more than the options take.
-    type("1x2.50000");
+    type("1x2.500000");
     QTest::keyClick(box, Qt::Key_Return);
-    QCOMPARE(options.getAmount(), 12500);
+    QCOMPARE(options.getAmount(), 125000);
     // Nothing is no target: the one before stays. The least is 2.
     box->selectAll();
     QTest::keyClick(box, Qt::Key_Delete);
     QTest::keyClick(box, Qt::Key_Return);
-    QCOMPARE(options.getAmount(), 12500);
-    QVERIFY2(in_field(12500), qPrintable(box->text()));
+    QCOMPARE(options.getAmount(), 125000);
+    QVERIFY2(in_field(125000), qPrintable(box->text()));
     type("1");
     QFocusEvent left{QEvent::FocusOut}; // it counts, too, when the field is left
     QApplication::sendEvent(box, &left);
@@ -15464,7 +15467,7 @@ void AbyssTests::coinJoinGoalOnCard()
     QVERIFY(!wheel.isAccepted());
     QCOMPARE(options.getAmount(), 1000);
 
-    // Set by a command, also over what can be typed: it is shown, with a line that fits it, and stays until the user sets another one, of at most 100000.
+    // Set by a command, also over what can be typed: it is shown, with a line that fits it, and stays until the user sets another one, of at most 1000000.
     fixture.model->withCoinJoin([&](auto& client) { client.setCachedBlocks(m_node.getNumBlocks()); }); // the start reset it, and the page waits a second then
     for (const int goal : {2, 7000, 2500000}) {
         options.setAmount(goal);
@@ -15478,20 +15481,38 @@ void AbyssTests::coinJoinGoalOnCard()
     for (const bool start : {false, true}) {
         options.setAmount(2500000);
         tick();
-        type("150000");
+        type("1500000");
         if (start) toggle->click(); else QTest::keyClick(box, Qt::Key_Return);
         Settle();
-        QCOMPARE(options.getAmount(), 100000);
-        QCOMPARE(saved(), 100000);
+        QCOMPARE(options.getAmount(), 1000000);
+        QCOMPARE(saved(), 1000000);
         QCOMPARE(is_mixing(), start);
         if (start) toggle->click();
         Settle();
-        QVERIFY2(!is_mixing() && in_field(100000), qPrintable(box->text()));
+        QVERIFY2(!is_mixing() && in_field(1000000), qPrintable(box->text()));
     }
     type("3000");
     QTest::keyClick(box, Qt::Key_Return);
     QCOMPARE(options.getAmount(), 3000);
-    QCOMPARE(box->maximum(), 100000);
+    QCOMPARE(box->maximum(), 1000000);
+    // One of 303000, which the window did not take before, and the steps around it
+    type("303000");
+    QTest::keyClick(box, Qt::Key_Return);
+    QCOMPARE(options.getAmount(), 303000);
+    for (const int goal : {500000, 1000000}) {
+        QTest::keyClick(box, Qt::Key_Up);
+        QCOMPARE(options.getAmount(), goal);
+    }
+    for (const int goal : {500000, 200000, 100000, 50000}) {
+        QTest::keyClick(box, Qt::Key_Down);
+        QCOMPARE(options.getAmount(), goal);
+    }
+    QCOMPARE(saved(), 50000);
+    if (GUIUtil::fontsLoaded()) { // the dialog of the options needs them, and has the same limit
+        QWidget owner; // the dialog gives it two validators to keep
+        OptionsDialog dialog(&owner, true);
+        QCOMPARE(dialog.findChild<QSpinBox*>("coinJoinAmount")->maximum(), box->maximum());
+    }
 
     page.setPrivacy(true); Settle();
     QVERIFY2(!box->isVisible() && line->isVisible() && line->text().contains("####"), qPrintable(line->text()));

@@ -89,7 +89,7 @@ void CoinJoinUiTests::targetFieldIsCapped()
 {
     // A target of thousands is made of the larger amounts, and only a part of
     // it of the small ones of the chain this one forked from (at most about
-    // 10 DFCN), so the field goes up to a hundred thousand and says from which
+    // 10 DFCN), so the field goes up to a million and says from which
     // target on that is so. The form is read on its own: the dialog raises the
     // cap only for a target saved above it (savedTargetKept), and it cannot be
     // built without the application fonts.
@@ -98,11 +98,11 @@ void CoinJoinUiTests::targetFieldIsCapped()
     form.setupUi(&dialog);
     QSpinBox* target = form.coinJoinAmount;
     QCOMPARE(target->minimum(), AUTOMATIC_COINJOIN_AMOUNT);
-    QCOMPARE(target->maximum(), 100000);
+    QCOMPARE(target->maximum(), 1000000);
     QCOMPARE(target->value(), 1000);
     // A larger value typed in stops at the cap.
-    target->setValue(1000000);
-    QCOMPARE(target->value(), 100000);
+    target->setValue(2000000);
+    QCOMPARE(target->value(), 1000000);
     // The lowest value is the target that the wallet chooses, and reads so.
     target->setValue(AUTOMATIC_COINJOIN_AMOUNT);
     QCOMPARE(target->text(), QString("Automatic"));
@@ -307,7 +307,7 @@ void CoinJoinUiTests::savedTargetKept()
     // A target saved when the field went higher, and a running one apart from
     // it, as -coinjoinamount and setcoinjoinamount set it. The rounds in use
     // are not the saved ones either; the other values are.
-    QSettings().setValue("nCoinJoinAmount", 500000);
+    QSettings().setValue("nCoinJoinAmount", 5000000);
     QSettings().setValue("nCoinJoinRounds", 2);
     QSettings().setValue("nCoinJoinSessions", m_node.coinJoinOptions().getSessions());
     QSettings().setValue("nCoinJoinDenomsGoal", m_node.coinJoinOptions().getDenomsGoal());
@@ -390,25 +390,25 @@ void CoinJoinUiTests::savedTargetKept()
     const Shown first = submit(std::nullopt);
     QVERIFY2(first.problem.isEmpty(), qPrintable(first.problem));
     QCOMPARE(m_node.coinJoinOptions().getAmount(), 500);
-    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 500000);
-    QCOMPARE(first.value, 500000);
-    QCOMPARE(first.maximum, 500000);
+    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 5000000);
+    QCOMPARE(first.value, 5000000);
+    QCOMPARE(first.maximum, 5000000);
     // The page says which values are in use instead of the saved ones.
     const auto line = [](const char* name, int value) -> QString { return "\n" + OptionsDialog::tr(name) + ": " + QString::number(value); };
     QVERIFY(first.running_shown);
     QVERIFY2(first.running.endsWith(line("Mixing rounds", 7) + line("Target balance", 500)), qPrintable(first.running));
     // Any change brings the cap back: a new target above it stops there, and
     // that is the running and the saved one.
-    const Shown second = submit(200000);
+    const Shown second = submit(2000000);
     QVERIFY2(second.problem.isEmpty(), qPrintable(second.problem));
-    QCOMPARE(m_node.coinJoinOptions().getAmount(), 100000);
-    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 100000);
-    QCOMPARE(second.edited, 100000);
+    QCOMPARE(m_node.coinJoinOptions().getAmount(), 1000000);
+    QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 1000000);
+    QCOMPARE(second.edited, 1000000);
     // Under the cap, the next dialog has the cap from the start.
     const Shown third = submit(8000);
     QVERIFY2(third.problem.isEmpty(), qPrintable(third.problem));
-    QCOMPARE(third.value, 100000);
-    QCOMPARE(third.maximum, 100000);
+    QCOMPARE(third.value, 1000000);
+    QCOMPARE(third.maximum, 1000000);
     QCOMPARE(m_node.coinJoinOptions().getAmount(), 8000);
     QCOMPARE(QSettings().value("nCoinJoinAmount").toInt(), 8000);
     // The target in use was the saved one by then; without the rounds the page
