@@ -406,7 +406,9 @@ UniValue SendMoney(CWallet& wallet, const CCoinControl &coin_control, std::vecto
     if (!fCreated) {
         throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, error.original);
     }
-    wallet.CommitTransaction(tx, std::move(map_value), {} /* orderForm */);
+    bilingual_str refused;
+    wallet.CommitTransaction(tx, std::move(map_value), {} /* orderForm */, &refused);
+    if (!refused.empty()) throw JSONRPCError(RPC_WALLET_ERROR, refused.original);
     if (verbose) {
         UniValue entry(UniValue::VOBJ);
         entry.pushKV("txid", tx->GetHash().GetHex());
@@ -432,7 +434,7 @@ static RPCHelpMan sendtoaddress()
             {"subtractfeefromamount", RPCArg::Type::BOOL, RPCArg::Default{false}, "The fee will be deducted from the amount being sent.\n"
                 "The recipient will receive less amount of DFCN than you enter in the amount field."},
             {"use_is", RPCArg::Type::BOOL, RPCArg::Default{false}, "Deprecated and ignored"},
-            {"use_cj", RPCArg::Type::BOOL, RPCArg::Default{false}, "Use CoinJoin funds only"},
+            {"use_cj", RPCArg::Type::BOOL, RPCArg::Default{false}, "Use CoinJoin funds only. There is no change: what the coins hold more than the amount goes to the fee, " + FormatMoney(DEFAULT_TRANSACTION_MAXFEE + DEFAULT_MAX_MIXED_SURPLUS) + " " + CURRENCY_UNIT + " at most unless -maxtxfee is given"},
             {"conf_target", RPCArg::Type::NUM, RPCArg::DefaultHint{"wallet -txconfirmtarget"}, "Confirmation target in blocks"},
             {"estimate_mode", RPCArg::Type::STR, RPCArg::Default{"unset"}, std::string() + "The fee estimate mode, must be one of (case insensitive):\n"
             "       \"" + FeeModes("\"\n\"") + "\""},
@@ -933,7 +935,7 @@ static RPCHelpMan sendmany()
                         },
                     },
                     {"use_is", RPCArg::Type::BOOL, RPCArg::Default{false}, "Deprecated and ignored"},
-                    {"use_cj", RPCArg::Type::BOOL, RPCArg::Default{false}, "Use CoinJoin funds only"},
+                    {"use_cj", RPCArg::Type::BOOL, RPCArg::Default{false}, "Use CoinJoin funds only. There is no change: what the coins hold more than the amount goes to the fee, " + FormatMoney(DEFAULT_TRANSACTION_MAXFEE + DEFAULT_MAX_MIXED_SURPLUS) + " " + CURRENCY_UNIT + " at most unless -maxtxfee is given"},
                     {"conf_target", RPCArg::Type::NUM, RPCArg::DefaultHint{"wallet -txconfirmtarget"}, "Confirmation target in blocks"},
                     {"estimate_mode", RPCArg::Type::STR, RPCArg::Default{"unset"}, std::string() + "The fee estimate mode, must be one of (case insensitive):\n"
             "       \"" + FeeModes("\"\n\"") + "\""},

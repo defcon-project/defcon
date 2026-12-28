@@ -216,7 +216,7 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
 {
     // The help says what the small amounts mean in practice and what a
     // payment from mixed coins needs, in a section of its own at the end, and
-    // names the field's cap and the wallet's default fee limit.
+    // names the field's cap and the wallet's default fee limit for one.
     QDialog dialog;
     Ui::OptionsDialog form;
     form.setupUi(&dialog);
@@ -236,18 +236,18 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
                                     QString("You can set another target in Options, up to %1 DFCN. From %2 DFCN on, your wallet makes larger coins for it, too, once mixing these has started")
                                         .arg(Written(form.coinJoinAmount->maximum()), Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
                                     QString("A payment from your CoinJoin balance normally has no change"),
-                                    QString("what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default"),
+                                    QString("what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default"),
                                     // Both ends of what a payment from larger coins can leave over, and the
                                     // setting that would take the difference from the recipient as well.
                                     QString("switch off \"Subtract fee from amount\" for every recipient and send a little less than the coins add up to"),
-                                    // The upper end is the wallet's own limit; 0.1 DFCN is only its default.
+                                    // The upper end is the wallet's own limit; 1.1 DFCN is only its default.
                                     QString("the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit"),
                                     QString("your wallet can usually pay with change, which comes back as unmixed money. It asks you first")}) {
         QVERIFY2(added.contains(expected), qPrintable(expected));
     }
 #ifdef ENABLE_WALLET
-    // The fee limit the text names is the wallet's default.
-    QCOMPARE(Typed(DEFAULT_TRANSACTION_MAXFEE), QString("0.1"));
+    // The fee limit the text names is the wallet's default: the network's part, and what the coins hold more.
+    QCOMPARE(Typed(DEFAULT_TRANSACTION_MAXFEE + DEFAULT_MAX_MIXED_SURPLUS), QString("1.1"));
 #endif
     QVERIFY2(!added.contains("%1"), qPrintable(added));
     QVERIFY2(text.endsWith("</p>"), qPrintable(added));

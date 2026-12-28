@@ -167,10 +167,12 @@ public:
         CAmount& fee,
         bilingual_str& fail_reason) = 0;
 
-    //! Commit transaction.
-    virtual void commitTransaction(CTransactionRef tx,
+    //! Commit transaction. False if it did not go out and the wallet does not send it later: `refused` is
+    //! what to tell the user (see CWallet::CommitTransaction).
+    virtual bool commitTransaction(CTransactionRef tx,
         WalletValueMap value_map,
-        WalletOrderForm order_form) = 0;
+        WalletOrderForm order_form,
+        bilingual_str& refused) = 0;
 
     //! Return whether transaction can be abandoned.
     virtual bool transactionCanBeAbandoned(const uint256& txid) = 0;
@@ -284,8 +286,8 @@ public:
     // Return whether private keys enabled.
     virtual bool privateKeysDisabled() = 0;
 
-    //! Get max tx fee.
-    virtual CAmount getDefaultMaxTxFee() = 0;
+    //! Get the most that the fee of a payment can be, of one from fully mixed coins only or of another.
+    virtual CAmount getMaxTxFee(bool mixed) = 0;
 
     // Remove wallet.
     virtual void remove() = 0;

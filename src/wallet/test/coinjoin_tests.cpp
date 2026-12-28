@@ -2250,6 +2250,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
         // and what the coin holds beyond the amount goes to the fee once, as it does without subtracting: the fee the
         // wallet reports, and holds against the ceiling, is the fee the transaction pays (its input less its output).
         BOOST_REQUIRE_EQUAL(wallet->m_default_max_tx_fee, COIN / 10);
+        wallet->m_max_mixed_surplus = 0; // as with -maxtxfee, for this and what follows
         const auto pay = [&](CAmount rest, CTransactionRef& tx, CAmount& fee) {
             std::vector<CRecipient> recipients{{p2pkh(new_key(false)), amount - rest, /*fSubtractFeeFromAmount=*/true}};
             int change_pos{-1};
@@ -2506,8 +2507,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_rounds_and_balances, CTransactionBui
 
     // The fee ceiling of a mixed-only payment on the multi-coin path (the note's one hundred 10 000.1 coins paying
     // 1 000 000 DFCN, scaled to the fixture's funds): two fully mixed DFCN-scale coins, each smaller than the payment,
-    // cover all but 0.101 DFCN of it, which without change would be the fee. Refused at the default ceiling of 0.1 DFCN;
-    // with the ceiling raised, the same payment takes two DFCN-scale coins and leaves exactly that fee.
+    // cover all but 0.101 DFCN of it, which without change would be the fee. Refused at the ceiling of 0.1 DFCN that holds
+    // for all of the fee here; with the ceiling raised, the same payment takes two DFCN-scale coins and leaves exactly that fee.
     {
         In second{coin(new_key(true), amount)};
         for (int r = 1; r <= 4; ++r) second = mix_once(second, new_key(true));
@@ -3584,7 +3585,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_dfcn_scale_attempt, CTransactionBuilderTestSetu
     BOOST_CHECK(Spent(mixed) && Spent(mixed_small));
 }
 
-// A payment from fully mixed coins has no change: what they hold more than the amount is the fee, 0.1 at most. The choice of coins tries sums at random.
+// A payment from fully mixed coins has no change: what they hold more than the amount is the fee, 0.1 at most here, as with -maxtxfee. The choice of coins
+// tries sums at random.
 // Where it fails for its coins, the wallet goes through the sums that they make, from the least up. The payments here failed before the change, whatever
 // the random numbers were.
 BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuilderTestSetup)
@@ -3630,6 +3632,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuil
         }
         return coins;
     };
+    wallet->m_max_mixed_surplus = 0;
     const CAmount tenth{CoinJoin::DenominationToAmount(1 << 2)}, hundredth{CoinJoin::DenominationToAmount(1 << 3)};
     BOOST_REQUIRE(tenth == 10000100 && hundredth == 1000010);
     const std::vector<COutPoint> large{new_mixed_coins(CoinJoin::DenominationToAmount(1 << 5), 1)}, one{new_mixed_coins(CoinJoin::DenominationToAmount(1 << 1), 1)},
@@ -3745,6 +3748,307 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuil
     BOOST_CHECK(!named(150 * COIN, 1000).empty());
     new_mixed_coins(hundredth, 1, /*compressed=*/false);
     BOOST_CHECK(named(150 * COIN, 1000).empty());
+}
+
+// What the coins of a payment from fully mixed coins only hold more than it needs can be 1 DFCN more than -maxtxfee, unless the user gave that. Before
+// the change it was 0.1 with what the network asks for. That has the same limit as before. Such a payment
+// goes to the node before anything else, and only then.
+BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int rounds{CCoinJoinClientOptions::GetRounds()};
+        const CFeeRate min_relay_fee{minRelayTxFee}; // which another test may have changed
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            CCoinJoinClientOptions::SetRounds(rounds);
+            minRelayTxFee = min_relay_fee;
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    CCoinJoinClientOptions::SetRounds(1);
+    minRelayTxFee = CFeeRate(DEFAULT_MIN_RELAY_TX_FEE);
+    const CAmount large{CoinJoin::DenominationToAmount(1 << 5)}, smaller{CoinJoin::DenominationToAmount(1 << 1)}; // 100.001 and 1.00001
+    const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
+    const auto foreign = [](unsigned char n) { return GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, n)))); };
+    // A coin, and mixes of it that are made up, as the wallet counts them
+    const auto new_mixed_coin = [&](CAmount amount, bool compressed = true, bool final = true) {
+        COutPoint coin;
+        for (int round{-1}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) {
+            const CScript to{GetScriptForDestination(PKHash(NewWalletKey(compressed).GetPubKey()))};
+            CMutableTransaction mtx;
+            mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0}, CScript(), final ? CTxIn::SEQUENCE_FINAL : 0);
+            mtx.vout.emplace_back(amount, to);
+            if (!final) mtx.nLockTime = 1000; // more than the height here
+            if (round >= 0) {
+                mtx.vin.emplace_back(coin, CScript() << std::vector<unsigned char>(71, SIGHASH_ALL | SIGHASH_ANYONECANPAY) << std::vector<unsigned char>(33, 2));
+                mtx.vout.emplace_back(amount, foreign(2));
+            }
+            std::sort(mtx.vin.begin(), mtx.vin.end(), CompareInputBIP69());
+            std::sort(mtx.vout.begin(), mtx.vout.end(), CompareOutputBIP69());
+            const CTransactionRef tx{MakeTransactionRef(mtx)};
+            const CBlockIndex* block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
+            BOOST_REQUIRE(wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+            coin = OutputOf(tx, to, amount);
+        }
+        BOOST_REQUIRE(wallet->IsFullyMixed(coin));
+        return coin;
+    };
+    for (int n{0}; n < 2; ++n) new_mixed_coin(large);
+    CCoinControl coin_control;
+    coin_control.UseCoinJoin(true);
+    bool sends{true}; // as without -walletbroadcast=0
+    const auto pay = [&](CAmount amount, CAmount rate = 1000, bool subtract_fee = false) -> std::pair<CAmount, std::string> { // the fee, or why there is no payment
+        CTransactionRef tx;
+        CAmount fee{0};
+        int change_pos{-1};
+        bilingual_str error;
+        coin_control.m_feerate = CFeeRate(rate);
+        FeeCalculation fee_calc;
+        wallet->SetBroadcastTransactions(sends);
+        const bool made{wallet->CreateTransaction({{foreign(1), amount, subtract_fee}}, tx, fee, change_pos, error, coin_control, fee_calc)};
+        wallet->SetBroadcastTransactions(false); // the test's own transactions go into blocks only
+        if (made) return {fee, ""};
+        return {-1, error.original};
+    };
+    const auto refused = [&](const std::pair<CAmount, std::string>& paid, const std::string& limit) {
+        return paid.first == -1 && paid.second.rfind("Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most " + limit + " DFCN. Please try another amount.", 0) == 0;
+    };
+    const std::string too_high{"Fee exceeds maximum configured by user (e.g. -maxtxfee, maxfeerate)"};
+    BOOST_CHECK(pay(2 * large - COIN / 2) == std::make_pair(COIN / 2, std::string{}));
+    const CAmount most{COIN / 10 + COIN};
+    BOOST_CHECK(pay(2 * large - most) == std::make_pair(most, std::string{}));
+    BOOST_CHECK(refused(pay(2 * large - most - 1), "1.10"));
+    // Not if the recipient pays the fee
+    BOOST_CHECK(refused(pay(large - COIN / 2, 1000, /*subtract_fee=*/true), "0.10"));
+    // What the network asks for has its limit of 0.1, though the coin would hold enough for it: 191 * 100000 = 19100000 here.
+    BOOST_CHECK(refused(pay(large - COIN / 2, 100000000), "0.10"));
+    BOOST_CHECK(refused(pay(large - COIN / 2, MAX_MONEY), "0.10"));
+    // Not for coins that the user picked
+    const COutPoint picked{new_mixed_coin(large)};
+    coin_control.Select(picked);
+    BOOST_CHECK_EQUAL(pay(large - COIN / 2).second, too_high);
+    coin_control.UnSelectAll();
+    // With -maxtxfee given, and where the wallet does not send it now: whoever does later has the limit of all payments.
+    wallet->m_max_mixed_surplus = 0;
+    BOOST_CHECK(refused(pay(2 * large - COIN / 2), "0.10"));
+    wallet->m_max_mixed_surplus = DEFAULT_MAX_MIXED_SURPLUS;
+    sends = false;
+    BOOST_CHECK(refused(pay(2 * large - COIN / 2), "0.10"));
+    sends = true;
+    BOOST_CHECK(pay(2 * large - COIN / 2) == std::make_pair(COIN / 2, std::string{}));
+
+    // Beside smaller coins, too, the payment takes those that hold the least more, and the next sum where that is not enough for the network.
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(picked));
+    for (int n{0}; n < 9; ++n) new_mixed_coin(smaller);
+    for (int n{0}; n < 10; ++n) BOOST_CHECK(pay(2 * large - COIN / 2) == std::make_pair(COIN / 2, std::string{}));
+    BOOST_CHECK(pay(2 * large - 100) == std::make_pair(smaller + 100, std::string{}));
+
+    // Two coins of 10000.1 pay 20000 with what they hold more. The message names amounts within the limit of all payments, as before.
+    std::set<COutPoint> free;
+    for (int n{0}; n < 2; ++n) free.insert(new_mixed_coin(CoinJoin::DenominationToAmount(1 << 7)));
+    LockAllBut(free);
+    const auto names = [&](const std::string& amounts) {
+        const std::string message{pay(15000 * COIN).second};
+        BOOST_CHECK_MESSAGE(message.find(" The mixed coins can make up " + amounts + " DFCN.") != std::string::npos, message);
+    };
+    BOOST_CHECK(pay(20000 * COIN) == std::make_pair(COIN / 5, std::string{}));
+    names("10000.00 or 20000.10");
+
+    // A coin of an uncompressed key is larger, and the search leaves it out. As it could cost less, the limit is what it was: below, one of these would pay with
+    // 0.02, which no search finds, and the payment is not made with 0.92 instead.
+    free.insert(new_mixed_coin(CoinJoin::DenominationToAmount(1 << 2), /*compressed=*/false));
+    LockAllBut(free);
+    BOOST_CHECK(refused(pay(20000 * COIN), "0.10"));
+    const COutPoint uncompressed{new_mixed_coin(CoinJoin::DenominationToAmount(1 << 2), /*compressed=*/false)};
+    std::set<COutPoint> hundredths;
+    while (hundredths.size() < 99) hundredths.insert(new_mixed_coin(CoinJoin::DenominationToAmount(1 << 3)));
+    const COutPoint one{new_mixed_coin(smaller)};
+    free = hundredths;
+    free.insert({one, uncompressed});
+    LockAllBut(free);
+    BOOST_CHECK_EQUAL(pay(8000080, 8000000).first, -1);
+
+    // Of nineteen coins of one size the eighteen small ones hold less, but cost a recipient who pays the fee more than the large one. The search within the
+    // limit of all payments goes on to that, as before: 0.01901 that it holds more, and 191 bytes.
+    free = {one};
+    for (int n{0}; n < 9; ++n) free.insert({*std::next(hundredths.begin(), n), new_mixed_coin(CoinJoin::DenominationToAmount(1 << 2))});
+    LockAllBut(free);
+    BOOST_CHECK(pay(98100000, 3700000, /*subtract_fee=*/true) == std::make_pair(CAmount{1901000 + 706700}, std::string{}));
+
+    // Without an estimate, and without a rate for that, there is no payment.
+    LockAllBut({one});
+    const CFeeRate fallback_fee{wallet->m_fallback_fee};
+    const bool allow_fallback_fee{wallet->m_allow_fallback_fee};
+    wallet->m_fallback_fee = CFeeRate(0);
+    wallet->m_allow_fallback_fee = false;
+    {
+        CCoinControl estimates;
+        estimates.UseCoinJoin(true);
+        CTransactionRef tx;
+        CAmount fee{0};
+        int change_pos{-1};
+        bilingual_str error;
+        FeeCalculation fee_calc;
+        wallet->SetBroadcastTransactions(true);
+        BOOST_CHECK(!wallet->CreateTransaction({{foreign(1), COIN / 2, false}}, tx, fee, change_pos, error, estimates, fee_calc)); // 1.00001 would do
+        wallet->SetBroadcastTransactions(false);
+        BOOST_CHECK_EQUAL(error.original, "Fee estimation failed. Fallbackfee is disabled. Wait a few blocks or enable -fallbackfee.");
+    }
+    wallet->m_fallback_fee = fallback_fee;
+    wallet->m_allow_fallback_fee = allow_fallback_fee;
+    // A coin that cannot be spent at this height yet could cost less, too, by the time that the payment is made.
+    BOOST_CHECK(pay(COIN / 2) == std::make_pair(smaller - COIN / 2, std::string{}));
+    new_mixed_coin(CoinJoin::DenominationToAmount(1 << 2), /*compressed=*/true, /*final=*/false);
+    BOOST_CHECK(refused(pay(COIN / 2), "0.10"));
+    WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
+
+    // Such a payment is recorded and sent once. If the node does not accept it, it stays, and whoever made it is told, and can abandon it. These are coins that the
+    // node has.
+    const CAmount ten{CoinJoin::DenominationToAmount(1 << 0)}; // 10.0001
+    const auto real_coin = [&] {
+        WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
+        const CScript script{new_script()};
+        COutPoint coin{OutputOf(PayOutputs({{script, ten}}, true), script, ten)};
+        for (int round{0}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) coin = MixOnce(coin, ten, new_script());
+        BOOST_REQUIRE(wallet->IsFullyMixed(coin));
+        return coin;
+    };
+    CScript payee{foreign(1)};
+    const auto make = [&](const COutPoint& coin, CAmount fee, bilingual_str& error) { // a payment from this coin, null if there is none
+        LockAllBut({coin});
+        CTransactionRef tx;
+        CAmount paid{0};
+        int change_pos{-1};
+        FeeCalculation fee_calc;
+        coin_control.m_feerate = CFeeRate(1000);
+        wallet->SetBroadcastTransactions(true);
+        const bool made{wallet->CreateTransaction({{payee, ten - fee, false}}, tx, paid, change_pos, error, coin_control, fee_calc)};
+        wallet->SetBroadcastTransactions(false);
+        if (!made) return CTransactionRef{};
+        BOOST_CHECK(paid == fee && tx->vin.size() == 1 && tx->vin.at(0).prevout == coin);
+        return tx;
+    };
+    const auto commit = [&](const CTransactionRef& tx, const mapValue_t& marks, bilingual_str& why) {
+        wallet->SetBroadcastTransactions(true);
+        const auto result{wallet->CommitTransaction(tx, marks, {}, &why)};
+        wallet->SetBroadcastTransactions(false);
+        return result;
+    };
+    const auto evict = [&](const CTransactionRef& tx) { WITH_LOCK(m_node.mempool->cs, m_node.mempool->removeRecursive(*tx, MemPoolRemovalReason::EXPIRY)); };
+    const auto again = [&](const CTransactionRef& tx) { // whether the wallet sends it again
+        evict(tx);
+        wallet->SetBroadcastTransactions(true);
+        const bool sent{wallet->ResendTransaction(tx->GetHash())};
+        wallet->SetBroadcastTransactions(false);
+        BOOST_CHECK_EQUAL(m_node.mempool->exists(tx->GetHash()), sent);
+        evict(tx);
+        return sent;
+    };
+    const auto known = [&](const CTransactionRef& tx) { return WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.count(tx->GetHash()) > 0); };
+    using Result = CWallet::CommitResult;
+    const mapValue_t mixed_mark{{"DS", "1"}};
+    bilingual_str error, why;
+    const COutPoint coin{real_coin()};
+    // Its lock time is chosen at random, and is mostly the same: this is the one that comes twice in a row.
+    CTransactionRef half, next{make(coin, COIN / 2, error)};
+    do {
+        half = next;
+        BOOST_REQUIRE_MESSAGE(half, error.original);
+        next = make(coin, COIN / 2, error);
+    } while (!next || next->GetHash() != half->GetHash());
+    const auto abandoned = [&](const CTransactionRef& tx) { return WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.at(tx->GetHash()).isAbandoned()); };
+    const auto spent = [&](const COutPoint& coin) { return WITH_LOCK(wallet->cs_wallet, return wallet->IsSpent(coin.hash, coin.n)); };
+    minRelayTxFee = CFeeRate(10 * COIN); // 1.91 for these 191 bytes
+    BOOST_CHECK(commit(half, mixed_mark, why) == Result::REJECTED);
+    BOOST_CHECK_MESSAGE(why.original.rfind("The node did not accept the payment: min relay fee not met", 0) == 0 &&
+                        why.original.find(". It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.") != std::string::npos, why.original);
+    BOOST_REQUIRE(known(half));
+    BOOST_CHECK(!abandoned(half) && !m_node.mempool->exists(half->GetHash()) && spent(coin));
+    minRelayTxFee = CFeeRate(DEFAULT_MIN_RELAY_TX_FEE);
+    BOOST_CHECK(!again(half)); // though the node would take it now
+    BOOST_CHECK(wallet->TransactionCanBeAbandoned(half->GetHash()) && wallet->AbandonTransaction(half->GetHash()) && abandoned(half) && !spent(coin));
+    // The wallet does not make the same one again: that would be taken for the abandoned one.
+    CTransactionRef same;
+    int tries{0};
+    do {
+        same = make(coin, COIN / 2, error);
+        BOOST_CHECK(!same || same->GetHash() != half->GetHash());
+    } while (same && ++tries < 100);
+    BOOST_CHECK(!same);
+    BOOST_CHECK_MESSAGE(error.original.find("with a fee of at most 0.10 ") != std::string::npos, error.original);
+    // One that the node takes
+    const COutPoint another{real_coin()};
+    const CTransactionRef sent{make(another, COIN / 2, error)};
+    BOOST_REQUIRE_MESSAGE(sent, error.original);
+    BOOST_CHECK(commit(sent, mixed_mark, why) == Result::SUBMITTED && m_node.mempool->exists(sent->GetHash()));
+    BOOST_REQUIRE(known(sent));
+    {
+        LOCK(wallet->cs_wallet);
+        const CWalletTx& wtx{wallet->mapWallet.at(sent->GetHash())};
+        BOOST_CHECK(wtx.InMempool() && !wtx.isAbandoned() && wtx.mapValue == mixed_mark && wtx.fFromMe && wallet->IsSpent(another.hash, another.n));
+    }
+    // Where the wallet has it by then, as a command can have made the same one while the user was asked, there is no second one, and the first stays.
+    why = {};
+    BOOST_CHECK(commit(sent, mixed_mark, why) == Result::REFUSED && m_node.mempool->exists(sent->GetHash()));
+    BOOST_CHECK_MESSAGE(why.original.rfind("The wallet has this very payment already.", 0) == 0, why.original);
+    BOOST_CHECK(WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.at(sent->GetHash()).mapValue) == mixed_mark && !abandoned(sent) && spent(another));
+    // Later it has the limit of all others.
+    BOOST_CHECK(!again(sent));
+    // One that a block has already stays, too: the wallet is told of the block later. The node says that it does not accept it if the next block has spent what
+    // it pays, by which it cannot tell it from a payment of spent coins.
+    CKey payee_key;
+    payee_key.MakeNewKey(true);
+    payee = GetScriptForDestination(PKHash(payee_key.GetPubKey()));
+    for (const bool is_spent : {false, true}) {
+        const CTransactionRef mined{make(real_coin(), COIN / 2, error)};
+        BOOST_REQUIRE_MESSAGE(mined, error.original);
+        CreateAndProcessBlock({CMutableTransaction{*mined}}, coinbaseKey);
+        if (is_spent) {
+            CMutableTransaction spend;
+            spend.vin.emplace_back(COutPoint{mined->GetHash(), 0});
+            spend.vout.emplace_back(ten - COIN, foreign(1));
+            FillableSigningProvider keystore;
+            BOOST_REQUIRE(keystore.AddKey(payee_key) && SignSignature(keystore, *mined, spend, 0, SIGHASH_ALL));
+            CreateAndProcessBlock({spend}, coinbaseKey);
+        }
+        BOOST_REQUIRE(!known(mined));
+        BOOST_REQUIRE_EQUAL(WITH_LOCK(cs_main, return m_node.chainman->ActiveChainstate().CoinsTip().HaveCoin(COutPoint{mined->GetHash(), 0})), !is_spent);
+        why = {};
+        BOOST_CHECK(commit(mined, mixed_mark, why) == (is_spent ? Result::REJECTED : Result::UNKNOWN) && why.original.empty() == !is_spent);
+        BOOST_CHECK(known(mined) && !abandoned(mined) && spent(mined->vin.at(0).prevout));
+    }
+    payee = foreign(1);
+    // Within the limit of all others a payment is recorded first and sent again, as before.
+    const CTransactionRef usual{make(real_coin(), COIN / 10, error)};
+    BOOST_REQUIRE_MESSAGE(usual, error.original);
+    minRelayTxFee = CFeeRate(COIN);
+    why = {};
+    BOOST_CHECK(commit(usual, mixed_mark, why) == Result::REJECTED && why.original.empty() && known(usual));
+    minRelayTxFee = CFeeRate(DEFAULT_MIN_RELAY_TX_FEE);
+    BOOST_CHECK(again(usual));
+    // So is every other transaction, whatever its fee is: with one of 0.5 that is not such a payment the wallet does as before, and does not send it.
+    CMutableTransaction mtx;
+    mtx.vin.emplace_back(real_coin());
+    mtx.vout.emplace_back(ten - COIN / 2, foreign(1));
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->SignTransaction(mtx)));
+    const CTransactionRef other{MakeTransactionRef(mtx)};
+    BOOST_CHECK(commit(other, {}, why) == Result::UNKNOWN && known(other) && !m_node.mempool->exists(other->GetHash())); // the limit of the fee is no reason that is given
+    BOOST_CHECK(!again(other));
+    // Nor is one sent or recorded of a coin whose transaction was removed from the wallet meanwhile.
+    const COutPoint last_coin{real_coin()};
+    const CTransactionRef orphan{make(last_coin, COIN / 2, error)};
+    BOOST_REQUIRE_MESSAGE(orphan, error.original);
+    {
+        LOCK(wallet->cs_wallet);
+        std::vector<uint256> hashes{last_coin.hash}, removed;
+        BOOST_REQUIRE(wallet->ZapSelectTx(hashes, removed) == DBErrors::LOAD_OK && wallet->mapWallet.count(last_coin.hash) == 0);
+    }
+    why = {};
+    BOOST_CHECK(commit(orphan, mixed_mark, why) == Result::REFUSED);
+    BOOST_CHECK_MESSAGE(why.original.rfind("The payment was not sent: a transaction whose coins it spends was removed", 0) == 0, why.original);
+    BOOST_CHECK(!known(orphan) && !m_node.mempool->exists(orphan->GetHash()));
 }
 
 // The mixed balance follows the number of rounds that setcoinjoinrounds sets, also right after a balance was read, and

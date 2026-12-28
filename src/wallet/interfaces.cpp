@@ -310,13 +310,15 @@ public:
         m_wallet->PromiseCoins(tx->vin);
         return tx;
     }
-    void commitTransaction(CTransactionRef tx,
+    bool commitTransaction(CTransactionRef tx,
         WalletValueMap value_map,
-        WalletOrderForm order_form) override
+        WalletOrderForm order_form,
+        bilingual_str& refused) override
     {
         LOCK(m_wallet->cs_wallet);
         ReserveDestination m_dest(m_wallet.get());
-        m_wallet->CommitTransaction(std::move(tx), std::move(value_map), std::move(order_form));
+        m_wallet->CommitTransaction(std::move(tx), std::move(value_map), std::move(order_form), &refused);
+        return refused.empty();
     }
     bool transactionCanBeAbandoned(const uint256& txid) override { return m_wallet->TransactionCanBeAbandoned(txid); }
     bool transactionCanBeResent(const uint256& txid) override { return m_wallet->TransactionCanBeResent(txid); }
@@ -536,7 +538,7 @@ public:
     bool hdEnabled() override { return m_wallet->IsHDEnabled(); }
     bool canGetAddresses() override { return m_wallet->CanGetAddresses(); }
     bool privateKeysDisabled() override { return m_wallet->IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS); }
-    CAmount getDefaultMaxTxFee() override { return m_wallet->m_default_max_tx_fee; }
+    CAmount getMaxTxFee(bool mixed) override { return m_wallet->GetMaxTxFee(mixed); }
     void remove() override
     {
         RemoveWallet(m_wallet, false /* load_on_start */);
