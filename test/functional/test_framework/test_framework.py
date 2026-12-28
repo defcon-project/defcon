@@ -1673,14 +1673,22 @@ class DashTestFramework(BitcoinTestFramework):
             raise AssertionError("waiting unexpectedly succeeded")
 
     def wait_for_chainlocked_block(self, node, block_hash, expected=True, timeout=15, *, wait_proc=None, sleep=0.1):
+        answer = "it was not asked"
+
         def check_chainlocked_block():
+            nonlocal answer
             try:
                 block = node.getblock(block_hash)
+                answer = {key: block.get(key) for key in ("height", "confirmations", "chainlock")}
                 return block["confirmations"] > 0 and block["chainlock"]
-            except:
+            except Exception as e:
+                answer = repr(e)
                 return False
-        if self.wait_until(check_chainlocked_block, timeout=timeout, sleep=sleep, do_assert=expected, wait_proc=wait_proc) and not expected:
-            raise AssertionError("waiting unexpectedly succeeded")
+        if self.wait_until(check_chainlocked_block, timeout=timeout, sleep=sleep, do_assert=False, wait_proc=wait_proc):
+            if not expected:
+                raise AssertionError("waiting unexpectedly succeeded")
+        elif expected:
+            raise AssertionError(f"timed out waiting for block {block_hash} in the active chain of node{node.index} with a ChainLock; its last answer: {answer}")
 
     def wait_for_chainlocked_block_all_nodes(self, block_hash, timeout=15, expected=True):
         for node in self.nodes:

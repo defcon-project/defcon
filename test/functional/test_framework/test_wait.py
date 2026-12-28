@@ -129,12 +129,28 @@ class TestWaitCallbacks(unittest.TestCase):
 
     def test_default_chainlock_wait_does_not_advance_mocktime(self):
         framework, state = recovery_fixture()
-        node = Mock()
-        node.getblock.return_value = {"confirmations": 1, "chainlock": False}
-        with fake_clock(), self.assertLogs("TestFramework.utils", level="ERROR"), self.assertRaisesRegex(AssertionError, "not true after"):
+        node = Mock(index=2)
+        node.getblock.return_value = {"height": 7, "confirmations": 1, "chainlock": False, "tx": ["not shown"]}
+        with fake_clock(), self.assertRaises(AssertionError) as failure:
             framework.wait_for_chainlocked_block(node, "target", timeout=1)
         self.assertEqual(state.tick, 0)
         self.assertEqual(framework.mocktime, 1000)
+        # What the node answered last is in the message, and nothing else is asked for it after the time.
+        self.assertEqual(str(failure.exception), "timed out waiting for block target in the active chain of node2 with a ChainLock; "
+                                                 "its last answer: {'height': 7, 'confirmations': 1, 'chainlock': False}")
+        self.assertEqual([name for name, _, _ in node.method_calls if name != "getblock"], [])
+
+    def test_chainlock_wait_keeps_the_error_of_the_node(self):
+        framework, _ = recovery_fixture()
+        node = Mock(index=0)
+        node.getblock.side_effect = RuntimeError("Block not found")
+        with fake_clock(), self.assertRaisesRegex(AssertionError, "last answer: .*Block not found"):
+            framework.wait_for_chainlocked_block(node, "target", timeout=1)
+        with fake_clock():
+            framework.wait_for_chainlocked_block(node, "target", timeout=1, expected=False)
+        # No time for a single question
+        with fake_clock(), self.assertRaisesRegex(AssertionError, "it was not asked"):
+            framework.wait_for_chainlocked_block(node, "target", timeout=0)
 
     def test_recovery_requires_tips_then_all_real_is_locks_then_cl(self):
         framework, state = recovery_fixture()
