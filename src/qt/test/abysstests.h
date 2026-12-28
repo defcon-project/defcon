@@ -45,7 +45,6 @@ private Q_SLOTS:
     void zebraRows();
     void transactionAmountBrackets();
     void networkBar();
-    void skySuspendClock();
     void initialWindowGeometry_data();
     void initialWindowGeometry();
     void quickControls();
@@ -77,18 +76,7 @@ private Q_SLOTS:
     void emptyStateSyncVsLoading();
     void presentationIcons();
     void iconPixelRatios();
-    void skyGeometry();
-    void skyCulling();
-    void skyMoon();
-    void skyLifecycle();
-    void skyRegionalRepaint();
-    void skyOverviewBackground();
-    void skyTiers();
-    void skyScenes();
-    void skyCatalogue();
-    void skyBadge();
-    void skyWindowTier();
-    void skyCpu();
+    void overviewBackground();
     void screenshots();
     void statusBarOnce();
     void shortcutUnderlines();
@@ -119,7 +107,7 @@ private Q_SLOTS:
     void coinJoinTargetWithLargeCoins();
     void coinJoinAsksForStakes();
     void sendBalanceKeyless();
-    void nextLevelLine();
+    void balanceBlankLine();
     void stakingWindow();
     void stakingSyncGates();
     void stakingUnlockFlow();

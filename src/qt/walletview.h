@@ -50,8 +50,6 @@ public:
     */
     void setClientModel(ClientModel *clientModel);
     WalletModel *getWalletModel() { return walletModel; }
-    /** The sky level the Overview page asks for */
-    int skyTier() const;
     /** In Abyss the view asks for what the page on show needs, not for the
      *  most any of its pages needs: the frame's scroll area then scrolls a
      *  page only when that page itself does not fit. Classic themes: as before. */
@@ -175,8 +173,6 @@ Q_SIGNALS:
     void receiveClicked();
     /** The Overview page's link to the page that pays from mixed coins only was clicked */
     void sendMixedClicked();
-    /** The Overview page's sky level changed */
-    void skyTierChanged(int tier);
 };
 
 #endif // BITCOIN_QT_WALLETVIEW_H

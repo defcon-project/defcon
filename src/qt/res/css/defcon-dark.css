@@ -23,16 +23,13 @@ QMessageBox {
 }
 
 /******************************************************
-Night sky
+Backdrop
 ******************************************************/
 
 /* The backdrop is drawn, not shipped as an image: StarfieldWidget paints the
-   stars and this rule decides the colour behind them, so the palette stays in
-   the theme file where the rest of it lives. The two layers stacked on top of
-   the central widget -- the wallet frame and the overview page -- are
-   transparent so the sky reaches the eye, while everything carrying a number
-   keeps an opaque background of its own. A balance must never be read against
-   a starfield. */
+   waves, over this colour. The two layers stacked on top of the central widget
+   -- the wallet frame and the overview page -- are transparent so that it
+   reaches the eye, while everything carrying a number has a fill of its own. */
 QWidget#walletContainer {
     background-color: #04070d;
 }
@@ -50,9 +47,9 @@ WalletFrame > QScrollArea#abyssPageScroll > QWidget {
 }
 
 /* Send and Receive are QDialog subclasses used as pages, so the flat QDialog
-   rule above would have left the sky showing on four pages out of six.
+   rule above would have left the backdrop showing on four pages out of six.
    Scoping this to the wallet frame reaches exactly the pages and leaves every
-   free-standing dialog opaque, which is where a sky behind a form would
+   free-standing dialog opaque, which is where a picture behind a form would
    actually be in the way. */
 WalletFrame QDialog {
     background-color: transparent;
@@ -682,7 +679,7 @@ QWidget#OverviewPage QFrame#frameStaking QLabel#stakingState {
 
 QWidget#OverviewPage QFrame#frameStaking QLabel#stakingDetail,
 QWidget#OverviewPage QWidget#coinJoinRow QLabel#coinJoinRowText,
-QWidget#OverviewPage QFrame#frame QLabel#nextLevelLabel {
+QWidget#OverviewPage QFrame#frame QLabel#balanceBlankLine {
     color: #91a5bc;
     margin: 0px;
     padding: 0px;
@@ -690,7 +687,7 @@ QWidget#OverviewPage QFrame#frame QLabel#nextLevelLabel {
 
 /* general.css gives every label a 60px floor; this line takes the amounts'
    column as it is and must not hold it open. */
-QWidget#OverviewPage QFrame#frame QLabel#nextLevelLabel {
+QWidget#OverviewPage QFrame#frame QLabel#balanceBlankLine {
     min-width: 0px;
 }
 
@@ -981,17 +978,6 @@ QWidget#OverviewPage QFrame#networkCard QProgressBar#networkSyncProgress {
 QWidget#OverviewPage QFrame#networkCard QProgressBar#networkSyncProgress::chunk {
     background-color: #f5b42d;
     border-radius: 3px;
-}
-
-/* The sky's level: a pill lit by the same blue as the glyphs. */
-QWidget#OverviewPage QFrame#networkCard QWidget#networkSky {
-    background-color: #10263e;
-    border: 1px solid #1d3f60;
-    border-radius: 11px;
-}
-
-QWidget#OverviewPage QFrame#networkCard QWidget#networkSky QLabel#networkText {
-    color: #cfe6ff;
 }
 
 /******************************************************

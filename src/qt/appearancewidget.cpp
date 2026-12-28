@@ -40,14 +40,8 @@ AppearanceWidget::AppearanceWidget(QWidget* parent) :
 
     updateWeightSlider();
 
-    // Written straight to the settings rather than left to the mapper, so the
-    // sky reacts while the dialog is still open. Cancelling puts it back, the
-    // same way the theme and the fonts are put back.
-    prevAnimateNightSky = QSettings().value("fAnimateNightSky", true).toBool();
-    ui->animateNightSky->setChecked(prevAnimateNightSky);
-    // The night sky rests: its option is kept, with its stored value, and not shown.
-    ui->lblNightSky->setVisible(!SkyTiers::dormant());
-    ui->animateNightSky->setVisible(!SkyTiers::dormant());
+    // The label of an option to come, in the form so that its translations are kept.
+    ui->lblNightSky->hide();
 
     mapper = new QDataWidgetMapper(this);
     mapper->setSubmitPolicy(QDataWidgetMapper::ManualSubmit);
@@ -73,11 +67,6 @@ AppearanceWidget::AppearanceWidget(QWidget* parent) :
     connect(ui->fontWeightBoldSlider, &QSlider::valueChanged, [this](auto nValue) {
         updateFontWeightBold(nValue);
         showFontWeightNormal();
-    });
-
-    connect(ui->animateNightSky, &QCheckBox::toggled, [=](bool checked) {
-        QSettings().setValue("fAnimateNightSky", checked);
-        Q_EMIT appearanceChanged();
     });
 
     connect(ui->theme, &QComboBox::currentTextChanged, [=]() { Q_EMIT appearanceChanged(); });
@@ -110,9 +99,6 @@ AppearanceWidget::~AppearanceWidget()
         if (prevWeightBold != GUIUtil::getFontWeightBold()) {
             GUIUtil::setFontWeightBold(prevWeightBold);
         }
-        if (prevAnimateNightSky != QSettings().value("fAnimateNightSky", true).toBool()) {
-            QSettings().setValue("fAnimateNightSky", prevAnimateNightSky);
-        }
     }
     delete ui;
 }
@@ -129,7 +115,6 @@ void AppearanceWidget::setModel(OptionsModel* _model)
         mapper->addMapping(ui->fontScaleSlider, OptionsModel::FontScale);
         mapper->addMapping(ui->fontWeightNormalSlider, OptionsModel::FontWeightNormal);
         mapper->addMapping(ui->fontWeightBoldSlider, OptionsModel::FontWeightBold);
-        mapper->addMapping(ui->animateNightSky, OptionsModel::AnimateNightSky);
         m_populating = true;
         mapper->toFirst();
         m_populating = false;

@@ -224,17 +224,15 @@ OverviewPage::OverviewPage(QWidget* parent) :
     for (QLabel* label : balanceLabels()) m_form_tooltips[label] = label->toolTip();
     m_form_tooltips[ui->labelAnonymized] = ui->labelAnonymized->toolTip();
 
-    // Under the total, in Abyss: where the next sky level starts. It is part
-    // of the balances card and so of the maps below; it never widens the
-    // amounts' column (applyBalanceWidths leaves it out, and its own policy
-    // lets the column decide).
-    m_next_level = new QLabel(ui->frame);
-    m_next_level->setObjectName("nextLevelLabel");
-    m_next_level->setAlignment(Qt::AlignRight | Qt::AlignTrailing | Qt::AlignVCenter);
-    m_next_level->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_next_level->hide();
-    // Across the label and the amount columns, ending where the amounts end.
-    ui->gridLayout->addWidget(m_next_level, 6, 0, 1, 2);
+    // Under the total, in Abyss: a blank line. The pages were fitted to the
+    // Overview's height with it (the Receive page's first view, U2). It never
+    // widens the amounts' column (applyBalanceWidths leaves it out, and its own
+    // policy lets the column decide).
+    m_blank_line = new QLabel(QStringLiteral(" "), ui->frame);
+    m_blank_line->setObjectName("balanceBlankLine");
+    m_blank_line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_blank_line->hide();
+    ui->gridLayout->addWidget(m_blank_line, 6, 0, 1, 2);
 
     // These are the .ui constraints, before CSS polish or measured Abyss widths.
     // The page itself has a 960px minimum in the form; restoring everything to
@@ -324,25 +322,6 @@ OverviewPage::OverviewPage(QWidget* parent) :
     m_net_peers.widget->setToolTip(tr("Connected peers"));
     m_net_masternodes.widget->setToolTip(tr("Valid masternodes"));
     m_net_mempool.widget->setToolTip(tr("Transactions in the memory pool"));
-    // The sky's level, a pill with a glowing dot, from the first level up.
-    // It is not in the bar's layout: it takes the bar's free middle when it
-    // fits there, so it can never make the window wider than it shrinks to
-    // now. Never in discreet mode: the level would give the balance away.
-    m_net_sky.widget = new QWidget(networkCard);
-    m_net_sky.widget->setObjectName("networkSky");
-    m_net_sky.widget->setAttribute(Qt::WA_StyledBackground, true);
-    auto* skyLayout = new QHBoxLayout(m_net_sky.widget);
-    skyLayout->setContentsMargins(8, 2, 10, 2);
-    skyLayout->setSpacing(6);
-    m_net_sky.icon = new QLabel(m_net_sky.widget);
-    m_net_sky.icon->setObjectName("networkIcon");
-    m_net_sky.icon->setFixedSize(18, 18);
-    skyLayout->addWidget(m_net_sky.icon);
-    m_net_sky.text = new QLabel(m_net_sky.widget);
-    m_net_sky.text->setObjectName("networkText");
-    skyLayout->addWidget(m_net_sky.text);
-    network_words.push_back(m_net_sky.text);
-    m_net_sky.widget->hide();
     ui->topLayout->insertWidget(1, networkCard);
     networkCard->installEventFilter(this);
     m_net_masternodes.text->installEventFilter(this);
@@ -525,7 +504,7 @@ OverviewPage::OverviewPage(QWidget* parent) :
     // step larger than the amounts, the rest in the running size.
     GUIUtil::setFont({stakingHeader}, GUIUtil::FontWeight::Bold, 12);
     GUIUtil::setFont({m_staking_state}, GUIUtil::FontWeight::Bold, 14);
-    GUIUtil::setFont({m_staking_detail, bannerText, coinJoinRowText, m_next_level}, GUIUtil::FontWeight::Normal);
+    GUIUtil::setFont({m_staking_detail, bannerText, coinJoinRowText, m_blank_line}, GUIUtil::FontWeight::Normal);
     updateThemePresentation();
     GUIUtil::updateFonts();
 
@@ -581,8 +560,7 @@ void OverviewPage::setPrivacy(bool privacy)
         m_classic_rows.goal_help.clear();
     }
     showCoinJoinRows();
-    updateSkyBadge();
-    updateNextLevel();
+    updateBlankLine();
     if (m_balances.balance != -1) {
         setBalance(m_balances);
         coinJoinStatus(true);
@@ -620,11 +598,8 @@ bool OverviewPage::eventFilter(QObject* watched, QEvent* event)
         watchScrollArea();
         updateColumns();
     }
-    // The bar's own layout has placed its entries by now (a layout sees its
-    // widget's events before the filters do); the badge takes the room left.
-    if (watched == networkCard && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)) placeSkyBadge();
-    // So has the CoinJoin card's: the mixed balance's letters and the help's link go by the room that they have now. A change of the
-    // label's font, as by GUIUtil::updateFonts, comes here, too.
+    // The CoinJoin card's layout has placed its entries by now (a layout sees its widget's events before the filters do): the mixed balance's
+    // letters and the help's link go by the room that they have now. A change of the label's font, as by GUIUtil::updateFonts, comes here, too.
     if (watched == ui->frameCoinJoin && m_modern_presentation && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)) {
         fitMixedFont();
         placeCoinJoinHelp();
@@ -659,7 +634,7 @@ void OverviewPage::scheduleBalanceWidths()
 
 void OverviewPage::paintEvent(QPaintEvent* event)
 {
-    // The central StarfieldWidget owns the only Abyss sky.
+    // The central StarfieldWidget owns the only backdrop of Abyss.
     QWidget::paintEvent(event);
 }
 
@@ -677,12 +652,11 @@ void OverviewPage::updateThemePresentation()
     if (networkCard) {
         networkCard->setVisible(modern);
         if (modern) paintNetworkIcons();
-        updateSkyBadge();
     }
     if (m_staking_card) {
         m_staking_card->setVisible(modern);
         updateStakingCard();
-        updateNextLevel();
+        updateBlankLine();
         showCoinJoinRows();
         updateCoinJoinCard();
         // Which rows of the card Abyss shows is of its own. A classic theme has them as coinJoinStatus() would have left them, which goes on
@@ -801,8 +775,8 @@ void OverviewPage::updateNetworkState()
 
 namespace {
 //! A dot in the given color with a soft glow, at the label's pixel ratio
-//! like the glyphs: the level's badge and the staking card draw their state
-//! with it rather than ship one bitmap per color.
+//! like the glyphs: the staking card draws its state with it rather than ship
+//! one bitmap per color.
 QPixmap GlowDot(const QLabel& label, const QColor& color)
 {
     const qreal dpr = label.devicePixelRatioF();
@@ -915,20 +889,11 @@ void OverviewPage::fitNetworkWords()
     const int others = line - advance(m_net_masternodes, m_net_masternodes.text->text()) -
                        advance(m_net_mempool, m_net_mempool.text->text());
     constexpr int ROUNDING{4};
-    // The level's badge comes first: it takes the bar's free middle, so the
-    // words are long only where both fit. While syncing, the expanding
-    // progress track takes some of that middle as well, up to its maximum.
-    // Broken into lines, the bar shows no badge and the track has its own line.
-    const int track_growth = m_net_progress->isHidden() ? 0 : std::max(0, m_net_progress->maximumWidth() - m_net_progress->sizeHint().width());
-    const int badge = m_sky_badge_wanted && !m_net_wrapped ? m_net_sky.widget->sizeHint().width() + track_growth : 0;
-    const bool room = networkCard->width() >= others + advance(m_net_masternodes, masternodes) + advance(m_net_mempool, mempool) + badge + ROUNDING;
+    const bool room = networkCard->width() >= others + advance(m_net_masternodes, masternodes) + advance(m_net_mempool, mempool) + ROUNDING;
     m_net_masternodes.text->setMinimumWidth(QFontMetrics(m_net_masternodes.text->font()).horizontalAdvance(short_masternodes));
     m_net_mempool.text->setMinimumWidth(QFontMetrics(m_net_mempool.text->font()).horizontalAdvance(short_mempool));
     m_net_masternodes.text->setText(room ? masternodes : short_masternodes);
     m_net_mempool.text->setText(room ? mempool : short_mempool);
-    // A resize placed the badge before the words were chosen; place it again
-    // now. Changed words re-run the layout, and the badge is placed once more.
-    placeSkyBadge();
 }
 
 void OverviewPage::paintNetworkIcons()
@@ -946,33 +911,6 @@ void OverviewPage::paintNetworkIcons()
     paint(m_net_peers, "plug-connected", ThemedColor::UNCONFIRMED);
     paint(m_net_masternodes, "server", ThemedColor::UNCONFIRMED);
     paint(m_net_mempool, "stack-2", ThemedColor::UNCONFIRMED);
-    // The level's glyph is drawn, not shipped: a dot in the theme's blue.
-    m_net_sky.icon->setPixmap(GlowDot(*m_net_sky.icon, GUIUtil::getThemedQColor(ThemedColor::BLUE)));
-}
-
-int OverviewPage::skyTier() const
-{
-    // A resting sky has no level to show: no badge, and the window keeps the plain backdrop.
-    return (SkyTiers::dormant() || m_privacy || walletModel == nullptr) ? 0 : m_sky_tier;
-}
-
-void OverviewPage::placeSkyBadge()
-{
-    if (networkCard == nullptr || m_net_sky.widget == nullptr) return;
-    QWidget* badge = m_net_sky.widget;
-    int left = 0;
-    for (const QWidget* entry : {m_net_block.widget, m_net_age.widget, m_net_synced.widget, m_net_chainlock.widget,
-                                 m_net_syncing.widget, static_cast<QWidget*>(m_net_progress)}) {
-        if (!entry->isHidden()) left = std::max(left, entry->geometry().right() + 1);
-    }
-    const int right = m_net_peers.widget->geometry().left();
-    const QSize size = badge->sizeHint();
-    // The bar's own spacing on both sides where there is room, a little less at a pinch.
-    const int margin = std::min(NETWORK_SPACING, (right - left - size.width()) / 2);
-    // A bar broken into lines has no free middle: the badge stays out, as on one line with no room.
-    const bool fits = m_sky_badge_wanted && !m_net_wrapped && networkCard->isVisible() && margin >= 6;
-    if (fits) badge->setGeometry(right - margin - size.width(), (networkCard->height() - size.height()) / 2, size.width(), size.height());
-    if (badge->isHidden() == fits) badge->setVisible(fits);
 }
 
 void OverviewPage::buildNetworkLayout()
@@ -1071,57 +1009,14 @@ void OverviewPage::updateNetworkWrap()
     scheduleBalanceWidths();
 }
 
-void OverviewPage::updateSkyBadge()
+void OverviewPage::updateBlankLine()
 {
-    const int tier = skyTier();
-    if (m_net_sky.widget != nullptr) {
-        m_sky_badge_wanted = tier > 0 && GUIUtil::isModernTheme();
-        m_net_sky.text->setText(SkyTiers::name(tier));
-        QString tip = tr("Night sky level: %1").arg(SkyTiers::name(tier));
-        if (tier == SkyTiers::COUNT - 1) {
-            tip += QLatin1Char('\n') + tr("The highest level.");
-        } else if (tier > 0 && walletModel != nullptr && walletModel->getOptionsModel() != nullptr) {
-            const int unit = walletModel->getOptionsModel()->getDisplayUnit();
-            const CAmount next = SkyTiers::threshold(tier + 1);
-            tip += QLatin1Char('\n') + tr("Next: %1 from %2").arg(SkyTiers::name(tier + 1),
-                GUIUtil::isModernTheme() ? AbyssUnits::format(unit, next)
-                                         : BitcoinUnits::formatWithUnit(unit, next, false, BitcoinUnits::SeparatorStyle::ALWAYS));
-        }
-        m_net_sky.widget->setToolTip(tip);
-        fitNetworkWords();
-        placeSkyBadge();
-    }
-    if (tier != m_sky_tier_shown) {
-        m_sky_tier_shown = tier;
-        Q_EMIT skyTierChanged(tier);
-    }
-}
-
-void OverviewPage::updateNextLevel()
-{
-    if (m_next_level == nullptr) return;
-    // The level is the balance's own (not skyTier(), which is 0 in discreet
-    // mode): the line goes with the amounts, which discreet mode masks, and
-    // with the level, which a wallet without keys does not have.
+    if (m_blank_line == nullptr) return;
+    // Not in discreet mode, nor for a wallet without keys: the card is a line
+    // shorter there.
     const bool shown = GUIUtil::isModernTheme() && !m_privacy && walletModel != nullptr &&
                        walletModel->getOptionsModel() != nullptr && !walletModel->wallet().privateKeysDisabled();
-    if (shown) {
-        if (SkyTiers::dormant()) {
-            // The sky rests and has no level to name. The line stays, blank,
-            // with its height: the pages were fitted to the Overview's height
-            // with it (the Receive page's first view, U2), and are not refitted.
-            m_next_level->setText(QStringLiteral(" "));
-            m_next_level->setToolTip(QString());
-        } else if (m_sky_tier >= SkyTiers::COUNT - 1) {
-            m_next_level->setText(tr("Top level"));
-        } else {
-            const int unit = walletModel->getOptionsModel()->getDisplayUnit();
-            // The thresholds are whole coins: Abyss's amounts show no decimals for them.
-            m_next_level->setText(tr("Next level at %1").arg(AbyssUnits::format(unit, SkyTiers::threshold(m_sky_tier + 1))));
-        }
-        if (!SkyTiers::dormant()) m_next_level->setToolTip(tr("The night sky behind the wallet grows with the balance: %1 now.").arg(SkyTiers::name(m_sky_tier)));
-    }
-    if (m_next_level->isHidden() == shown) m_next_level->setVisible(shown);
+    if (m_blank_line->isHidden() == shown) m_blank_line->setVisible(shown);
 }
 
 OverviewPage::StakingState OverviewPage::stakingState() const
@@ -1686,7 +1581,7 @@ void OverviewPage::applyBalanceWidths()
     std::for_each(balance_column.begin(), balance_column.end(), set_column);
     std::for_each(coinjoin_column.begin(), coinjoin_column.end(), set_column);
     for (QLabel* label : ui->frame->findChildren<QLabel*>()) {
-        if (label == m_next_level) continue; // Takes the column's width, never sets it.
+        if (label == m_blank_line) continue; // Takes the column's width, never sets it.
         label->ensurePolished();
         const int original = inherited(label);
         int wanted;
@@ -1803,13 +1698,7 @@ void OverviewPage::setBalance(const interfaces::WalletBalances& balances)
 {
     int unit = walletModel->getOptionsModel()->getDisplayUnit();
     m_balances = balances;
-    // The sky's level follows the spendable total; watch-only amounts do not
-    // count, and neither does a wallet without private keys: its descriptors
-    // report what they only watch as the wallet's own balance.
-    const bool keyless = walletModel->wallet().privateKeysDisabled();
-    m_sky_tier = SkyTiers::tierForBalance(keyless ? 0 : balances.balance + balances.unconfirmed_balance + balances.immature_balance, m_sky_tier);
-    updateSkyBadge();
-    updateNextLevel();
+    updateBlankLine();
     updateCoinJoinCard();
     if (walletModel->wallet().isLegacy()) {
         if (walletModel->wallet().privateKeysDisabled()) {
@@ -1944,11 +1833,7 @@ void OverviewPage::setClientModel(ClientModel *model)
 void OverviewPage::setWalletModel(WalletModel *model)
 {
     this->walletModel = model;
-    if (model == nullptr) {
-        m_sky_tier = 0;
-        updateSkyBadge();
-        updateNextLevel();
-    }
+    if (model == nullptr) updateBlankLine();
     if(model && model->getOptionsModel())
     {
         // update the display unit, to not use the default ("DASH")

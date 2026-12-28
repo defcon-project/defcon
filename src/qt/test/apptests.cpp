@@ -932,53 +932,19 @@ void TestAbyssSidebar(BitcoinGUI* window)
         }
     }
 
-    // Exercise the actual BitcoinGUI theme route, not only the sky setter.
-    auto* sky = qobject_cast<StarfieldWidget*>(window->centralWidget());
-    QVERIFY(sky);
-    // The frame timer; the other one is the single shot that redraws an inactive window's real sky.
-    QList<QTimer*> sky_timers;
-    for (QTimer* timer : sky->findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) {
-        if (!timer->isSingleShot()) sky_timers << timer;
-    }
-    QCOMPARE(sky_timers.size(), 1);
-    QApplication::setActiveWindow(window);
-    QApplication::processEvents();
-    // The night sky rests: the window shows the wave backdrop, which has no
-    // frames, in Abyss and after every return to it.
-    QVERIFY(SkyTiers::dormant());
-    QVERIFY(sky->waves());
-    QVERIFY(!sky_timers.front()->isActive());
-    if (!output.isEmpty()) QVERIFY(sky->grab().save(QDir(output).filePath("Abyss-central-waves.png")));
+    // The actual BitcoinGUI theme route: the backdrop is there in Abyss, after
+    // every return to it, too, and in no classic theme.
+    auto* waves_widget = qobject_cast<StarfieldWidget*>(window->centralWidget());
+    QVERIFY(waves_widget);
+    QVERIFY(waves_widget->waves());
+    if (!output.isEmpty()) QVERIFY(waves_widget->grab().save(QDir(output).filePath("Abyss-central-waves.png")));
     if (!output.isEmpty()) QVERIFY(window->grab().save(QDir(output).filePath("Abyss-window.png")));
     for (const char* classic : {"Light", "Dark", "Traditional"}) {
         theme(classic);
-        QVERIFY(!sky_timers.front()->isActive());
-        theme("Abyss");
-        QApplication::setActiveWindow(window);
-        QApplication::processEvents();
-        QVERIFY(sky->waves());
-        QVERIFY(!sky_timers.front()->isActive());
-    }
-    // Woken (only a test can), the same theme route starts and stops the sky's frames.
-    struct WakeSky {
-        WakeSky() { SkyTiers::setDormantForTests(false); }
-        ~WakeSky() { SkyTiers::setDormantForTests(true); }
-    } wake;
-    theme("Light");
-    theme("Abyss");
-    QApplication::setActiveWindow(window);
-    QApplication::processEvents();
-    QVERIFY(!sky->waves());
-    QVERIFY(sky_timers.front()->isActive());
-    if (!output.isEmpty()) QVERIFY(sky->grab().save(QDir(output).filePath("Abyss-central-sky.png")));
-    for (const char* classic : {"Light", "Dark", "Traditional"}) {
-        theme(classic);
-        QVERIFY(!sky_timers.front()->isActive());
+        QVERIFY(!waves_widget->waves());
         for (QAbstractButton* button : buttons) QVERIFY(button->icon().isNull());
         theme("Abyss");
-        QApplication::setActiveWindow(window);
-        QApplication::processEvents();
-        QVERIFY(sky_timers.front()->isActive());
+        QVERIFY(waves_widget->waves());
     }
 
     // Leaving Abyss takes the glyphs away again: the classic bars are text only.

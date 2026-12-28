@@ -1305,13 +1305,8 @@ void BitcoinGUI::applyThemeLayout()
     m_theme_layout_applied = true;
     m_theme_layout_modern = modern;
 
-    // Abyss is the only theme that asks for a backdrop behind the wallet:
-    // the waves while the night sky rests, else the sky.
-    if (auto* sky = qobject_cast<StarfieldWidget*>(centralWidget())) {
-        sky->setWaves(SkyTiers::dormant());
-        sky->setSkyVisible(modern);
-        sky->setAnimated(QSettings().value("fAnimateNightSky", true).toBool());
-    }
+    // Abyss is the only theme that asks for a backdrop behind the wallet.
+    if (auto* backdrop = qobject_cast<StarfieldWidget*>(centralWidget())) backdrop->setWaves(modern);
 
     if (abyssQuickControls) {
         if (abyssQuickControlsBar) {
@@ -1816,11 +1811,9 @@ void BitcoinGUI::addWallet(WalletModel* walletModel)
     connect(wallet_view, &WalletView::encryptionStatusChanged, this, &BitcoinGUI::updateWalletStatus);
     connect(wallet_view, &WalletView::incomingTransaction, this, &BitcoinGUI::incomingTransaction);
     connect(this, &BitcoinGUI::setPrivacy, wallet_view, &WalletView::setPrivacy);
-    connect(wallet_view, &WalletView::skyTierChanged, this, &BitcoinGUI::updateSkyTier);
     wallet_view->setPrivacy(isPrivacyModeActivated());
     const QString display_name = walletModel->getDisplayName();
     m_wallet_selector->addItem(display_name, QVariant::fromValue(walletModel));
-    updateSkyTier();
 }
 
 void BitcoinGUI::removeWallet(WalletModel* walletModel)
@@ -1840,7 +1833,6 @@ void BitcoinGUI::removeWallet(WalletModel* walletModel)
     }
     rpcConsole->removeWallet(walletModel);
     walletFrame->removeWallet(walletModel);
-    updateSkyTier();
     updateWindowTitle();
 }
 
@@ -1848,7 +1840,6 @@ void BitcoinGUI::setCurrentWallet(WalletModel* wallet_model)
 {
     if (!walletFrame) return;
     walletFrame->setCurrentWallet(wallet_model);
-    updateSkyTier();
     for (int index = 0; index < m_wallet_selector->count(); ++index) {
         if (m_wallet_selector->itemData(index).value<WalletModel*>() == wallet_model) {
             m_wallet_selector->setCurrentIndex(index);
@@ -1870,17 +1861,6 @@ void BitcoinGUI::removeAllWallets()
         return;
     setWalletActionsEnabled(false);
     walletFrame->removeAllWallets();
-    updateSkyTier();
-}
-
-void BitcoinGUI::updateSkyTier()
-{
-    // The sky shows the level of the wallet on screen. Another wallet's
-    // level is not its business, and no wallet means the plain field.
-    auto* sky = qobject_cast<StarfieldWidget*>(centralWidget());
-    if (sky == nullptr) return;
-    const WalletView* view = walletFrame ? walletFrame->currentWalletView() : nullptr;
-    sky->setSkyTier(view ? view->skyTier() : 0);
 }
 #endif // ENABLE_WALLET
 
