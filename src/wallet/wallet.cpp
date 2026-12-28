@@ -2668,7 +2668,7 @@ CAmount CWalletTx::GetAnonymizedCredit(const CCoinControl* coinControl) const
     // either, and a later change in what the wallet knows of its history is never hidden behind a cached answer
     // (CJ4-B note § 5).
     if (coinControl == nullptr && m_amounts[ANON_CREDIT].m_cached[ISMINE_SPENDABLE])
-        return m_amounts[ANON_CREDIT].m_value[ISMINE_SPENDABLE];
+        return isAbandoned() ? 0 : m_amounts[ANON_CREDIT].m_value[ISMINE_SPENDABLE];
 
     CAmount nCredit = 0;
     uint256 hashTx = GetHash();
@@ -2694,7 +2694,9 @@ CAmount CWalletTx::GetAnonymizedCredit(const CCoinControl* coinControl) const
         m_amounts[ANON_CREDIT].Set(ISMINE_SPENDABLE, nCredit);
     }
 
-    return nCredit;
+    // What an abandoned one spends is the wallet's again, so it adds nothing. Its coins were asked for all the same: how many rounds the wallet counts for
+    // a coin of an old amount depends on which ones were asked for before.
+    return isAbandoned() ? 0 : nCredit;
 }
 
 bool CWalletTx::HasDfcnScaleOutput() const
@@ -2712,8 +2714,9 @@ CAmount CWalletTx::GetDfcnScaleCredit(bool fFullyMixedOnly, const CCoinControl* 
 
     AssertLockHeld(pwallet->cs_wallet);
 
-    // Generated coins count once mature (a coinstake too), as GetDenominatedCredit holds them; conflicted txes never
-    if (GetBlocksToMaturity() > 0 || GetDepthInMainChain() < 0)
+    // Generated coins count once mature (a coinstake too), as GetDenominatedCredit holds them; conflicted and abandoned
+    // txes never
+    if (GetBlocksToMaturity() > 0 || GetDepthInMainChain() < 0 || isAbandoned())
         return 0;
 
     CAmount nCredit = 0;
@@ -2749,7 +2752,7 @@ CAmount CWalletTx::GetDenominatedCredit(bool unconfirmed, bool fUseCache) const
         return 0;
 
     int nDepth = GetDepthInMainChain();
-    if (nDepth < 0) return 0;
+    if (nDepth < 0 || isAbandoned()) return 0;
 
     bool isUnconfirmed = IsTrusted() && nDepth == 0;
     if (unconfirmed != isUnconfirmed) return 0;
