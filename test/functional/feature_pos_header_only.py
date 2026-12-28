@@ -122,12 +122,12 @@ class PosHeaderOnlyTest(BitcoinTestFramework):
             self.generatetoaddress(node, todo, address, sync_fun=self.no_op)
         assert_equal(node.getblockcount(), LAST_POW_BLOCK)
 
-    def stake_one_block(self, node, timeout=STAKE_TIMEOUT):
-        target_height = node.getblockcount() + 1
+    def stake_to_height(self, node, target_height, timeout=STAKE_TIMEOUT):
+        """The height is read before staking is on: a block can be staked at once."""
         deadline = time.time() + timeout * self.options.timeout_factor
         while time.time() < deadline:
             if node.getblockcount() >= target_height:
-                return target_height
+                return
             self.advance_clock(STAKE_CLOCK_STEP)
             time.sleep(1)
         raise AssertionError("no block staked at height %d within %ds" % (target_height, timeout))
@@ -246,10 +246,10 @@ class PosHeaderOnlyTest(BitcoinTestFramework):
         self.mocktime = tip_time + STAKE_MIN_AGE + STAKE_CLOCK_STEP
         set_node_times(self.nodes, self.mocktime)
 
-        wallet_id = self.enable_staking(node)
         first_stake_height = node.getblockcount() + 1
+        wallet_id = self.enable_staking(node)
         self.log.info("Staking one real block at height %d before the header-only part", first_stake_height)
-        assert_equal(self.stake_one_block(node), first_stake_height)
+        self.stake_to_height(node, first_stake_height)
         self.disable_staking(node, wallet_id)
         self.settled_height(node)
 
@@ -268,13 +268,13 @@ class PosHeaderOnlyTest(BitcoinTestFramework):
         assert_equal(control_sync["IsBlockchainSynced"], True)
         assert_equal(control_sync["IsSynced"], True)
 
+        control_stake_height = node.getblockcount() + 1
         wallet_id = self.enable_staking(node)
         tip_time = node.getblockheader(node.getbestblockhash())["time"]
         self.mocktime = max(self.mocktime, tip_time + STAKE_MIN_AGE + STAKE_CLOCK_STEP)
         set_node_times(self.nodes, self.mocktime)
-        control_stake_height = node.getblockcount() + 1
         self.log.info("Control staking resumes at height %d", control_stake_height)
-        assert_equal(self.stake_one_block(node), control_stake_height)
+        self.stake_to_height(node, control_stake_height)
         self.disable_staking(node, wallet_id)
         blocks_before = self.settled_height(node)
 
@@ -349,7 +349,7 @@ class PosHeaderOnlyTest(BitcoinTestFramework):
         set_node_times(self.nodes, self.mocktime)
         staked_height = blocks_before + 1
         self.log.info("Staking observation: the wallet stakes height %d on the real tip", staked_height)
-        assert_equal(self.stake_one_block(node), staked_height)
+        self.stake_to_height(node, staked_height)
         self.disable_staking(node, wallet_id)
         assert_equal(node.getblockheader(node.getblockhash(staked_height))["previousblockhash"], tip)
         assert_equal(node.mnsync("status")["IsSynced"], True)
@@ -388,9 +388,9 @@ class PosHeaderOnlyTest(BitcoinTestFramework):
         # held by the old tip, which is the case just shown; it is forced here only
         # to let the wallet stake.
         force_finish_mnsync(node)
-        wallet_id = self.enable_staking(node)
         late_height = node.getblockcount() + 1
-        assert_equal(self.stake_one_block(node), late_height)
+        wallet_id = self.enable_staking(node)
+        self.stake_to_height(node, late_height)
         self.disable_staking(node, wallet_id)
         self.settled_height(node)
         late_tip = node.getbestblockhash()
