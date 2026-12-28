@@ -1846,14 +1846,14 @@ void OverviewPage::setWalletModel(WalletModel *model)
         setBalance(balances);
         connect(model, &WalletModel::balanceChanged, this, &OverviewPage::setBalance);
         if (TransactionTableModel* table = model->getTransactionTableModel()) {
-            m_last_mix = table->lastMixTime();
-            connect(table, &TransactionTableModel::rowsInserted, this, [this, table](const QModelIndex&, int first, int last) {
-                m_last_mix = std::max(m_last_mix, table->lastMixTime(first, last));
-            });
-            // Many can go one by one: the list is looked through once for all of them, with the timer of the state line.
-            const auto removed = [this, table] { m_mixes_removed = table; };
-            connect(table, &TransactionTableModel::rowsRemoved, this, removed);
-            connect(table, &TransactionTableModel::modelReset, this, removed);
+            m_mixes_changed = table;
+            updateLastMix();
+            // Many can come, go or be abandoned one by one: the list is looked through once for all of them, with the timer of the state line.
+            const auto changed = [this, table] { m_mixes_changed = table; };
+            connect(table, &TransactionTableModel::rowsInserted, this, changed);
+            connect(table, &TransactionTableModel::rowsRemoved, this, changed);
+            connect(table, &TransactionTableModel::modelReset, this, changed);
+            connect(table, &TransactionTableModel::dataChanged, this, changed);
         }
 
         connect(model->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &OverviewPage::updateDisplayUnit);
@@ -2197,8 +2197,12 @@ void OverviewPage::updateCoinJoinState()
 
 void OverviewPage::updateLastMix()
 {
-    if (m_mixes_removed) m_last_mix = m_mixes_removed->lastMixTime();
-    m_mixes_removed = nullptr;
+    if (m_mixes_changed) {
+        if (const auto time = m_mixes_changed->lastMixTime()) {
+            m_last_mix = *time;
+            m_mixes_changed = nullptr;
+        }
+    }
     if (m_last_mix != m_last_mix_shown) {
         m_last_mix_shown = m_last_mix;
         updateCoinJoinCard(); // the row comes or goes

@@ -369,6 +369,14 @@ public:
         }
         return result;
     }
+    std::optional<bool> tryIsTxVoid(const uint256& txid) override
+    {
+        TRY_LOCK(m_wallet->cs_wallet, locked_wallet);
+        if (!locked_wallet) return std::nullopt;
+        const auto it = m_wallet->mapWallet.find(txid);
+        if (it == m_wallet->mapWallet.end()) return std::nullopt;
+        return it->second.isAbandoned() || it->second.GetDepthInMainChain() < 0;
+    }
     bool tryGetTxStatus(const uint256& txid,
         interfaces::WalletTxStatus& tx_status,
         int& num_blocks,

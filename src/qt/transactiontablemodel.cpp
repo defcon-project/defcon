@@ -19,6 +19,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include <QColor>
 #include <QDateTime>
@@ -346,16 +348,20 @@ int TransactionTableModel::getChainLockHeight() const
     return cachedChainLockHeight;
 }
 
-qint64 TransactionTableModel::lastMixTime(int first, int last) const
+std::optional<qint64> TransactionTableModel::lastMixTime() const
 {
-    // The records themselves: index() would bring the status of every row up to date.
-    qint64 time{0};
-    const int end{last < 0 ? priv->cachedWallet.size() : std::min(last + 1, priv->cachedWallet.size())};
-    for (int row{first}; row < end; ++row) {
-        const TransactionRecord& record{priv->cachedWallet.at(row)};
-        if (record.type == TransactionRecord::CoinJoinMixing) time = std::max(time, record.time);
+    // The records themselves: index() would bring the status of every row up to date. The wallet is asked for the latest first, so mostly for one.
+    std::vector<std::pair<qint64, uint256>> mixes;
+    for (const TransactionRecord& record : priv->cachedWallet) {
+        if (record.type == TransactionRecord::CoinJoinMixing) mixes.emplace_back(record.time, record.hash);
     }
-    return time;
+    std::sort(mixes.rbegin(), mixes.rend());
+    for (const auto& [time, hash] : mixes) {
+        const std::optional<bool> is_void{walletModel->wallet().tryIsTxVoid(hash)};
+        if (!is_void) return std::nullopt;
+        if (!*is_void) return time;
+    }
+    return 0;
 }
 
 int TransactionTableModel::rowCount(const QModelIndex &parent) const

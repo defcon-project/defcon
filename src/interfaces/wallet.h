@@ -199,6 +199,10 @@ public:
     //! Get list of all wallet transactions.
     virtual std::vector<WalletTx> getWalletTxs() = 0;
 
+    //! Whether a transaction was abandoned, or its coins went to another one. Nothing is asked of the chain. No value while the wallet is busy, or if it
+    //! does not have the transaction.
+    virtual std::optional<bool> tryIsTxVoid(const uint256& txid) = 0;
+
     //! Try to get updated status for a particular transaction, if possible without blocking.
     virtual bool tryGetTxStatus(const uint256& txid,
         WalletTxStatus& tx_status,
