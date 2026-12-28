@@ -18,6 +18,7 @@
 #include <vector>
 
 class ClientModel;
+class CoinJoinGoalBox;
 class EmptyStateWidget;
 class TransactionFilterProxy;
 class TransactionTableModel;
@@ -263,6 +264,8 @@ private:
     struct CoinJoinRows {
         QString goal;
         QString goal_help;
+        bool more{false}; //!< whether the line of the goal says more than the settings: what the wallet has chosen, or that it has less than the goal
+        int of{-1};       //!< the goal as it was set when that was worked out
         int progress{0};
         QString progress_help;
     };
@@ -272,6 +275,19 @@ private:
     QString maskedGoal() const;
     void workOutCoinJoinRows(bool classic);
     void showCoinJoinRows();
+    //! Abyss's row of the goal. While nothing is mixed, the goal is a field to type in, with the rounds beside it, or with the line under it where that
+    //! says more. While mixing is on, or in discreet mode, there is the line alone.
+    QWidget* m_goal_field{nullptr};
+    QWidget* m_goal_row{nullptr};
+    CoinJoinGoalBox* m_goal_box{nullptr};
+    QLabel* m_goal_rounds{nullptr};
+    QString m_goal_help; //!< the field's hint
+    void showCoinJoinGoal(const CoinJoinRows& rows);
+    //! The rounds stand beside the field where there is room for them, and do not hold the card open.
+    void placeCoinJoinRounds();
+    //! Sets and saves the target balance, as the options do.
+    void setCoinJoinGoal(int goal);
+    std::optional<int> m_goal_shown; //!< the target of the line; none in discreet mode, which hides it, nor in the classic themes
     bool m_coinjoin_card_pinned{false};
     void updateCoinJoinCard();
     //! Abyss has the card's rows in an order of its own, the balance in larger letters, and these two links.
