@@ -39,6 +39,7 @@
 #include <vector>
 
 extern RecursiveMutex stakable_mutex;
+extern RecursiveMutex cs_wallets;
 
 RPCHelpMan listdescriptors();
 
@@ -240,6 +241,29 @@ BOOST_AUTO_TEST_CASE(staking_rpc_skips_expired_registry_entries)
 // in the miner silently ended staking for the life of the process: the thread
 // survived, getstakinginfo kept answering staking:true, and no block was ever
 // staked again. The rebuild has to preserve the switch, in both positions.
+// The thread that loads a wallet has the lock of all wallets and waits for the window, which asks the staking list for a
+// wallet's switch. So the staking thread does not keep the list while it waits for the wallets.
+BOOST_AUTO_TEST_CASE(the_staking_list_can_be_read_while_a_wallet_loads)
+{
+    for (void (*const rebuild)() : {&MultiwalletInitialize, &MultiwalletMaintenance}) {
+        std::promise<void> locked, release;
+        auto loading = std::async(std::launch::async, [&] {
+            LOCK(cs_wallets);
+            locked.set_value();
+            release.get_future().wait_for(std::chrono::seconds{20});
+        });
+        locked.get_future().wait();
+        auto rebuilding = std::async(std::launch::async, rebuild);
+        BOOST_CHECK(rebuilding.wait_for(std::chrono::milliseconds{300}) == std::future_status::timeout); // it waits for the wallets
+        auto asking = std::async(std::launch::async, [] { return IsWalletStaking("no such wallet"); });
+        BOOST_CHECK(asking.wait_for(std::chrono::seconds{10}) == std::future_status::ready);
+        release.set_value();
+        loading.get();
+        rebuilding.get();
+        BOOST_CHECK(!asking.get());
+    }
+}
+
 BOOST_AUTO_TEST_CASE(reinitialize_preserves_staking_switch)
 {
     std::shared_ptr<CWallet> wallet = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(),

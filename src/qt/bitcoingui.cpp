@@ -2521,9 +2521,11 @@ void BitcoinGUI::setNumBlocks(int count, const QDateTime& blockDate, const QStri
     // Disabling macOS App Nap on initial sync, disk, reindex operations and mixing.
     bool disableAppNap = !m_node.masternodeSync().isSynced() || sync_state != SynchronizationState::POST_INIT;
 #ifdef ENABLE_WALLET
-    if (enableWallet) {
-        for (const auto& wallet : m_node.walletLoader().getWallets()) {
-            m_node.coinJoinLoader()->WithClient(wallet->getWalletName(), [&](auto& client) { disableAppNap |= client.isMixing(); });
+    if (m_wallet_selector) {
+        // The wallets that the window has, as in showIncomingTransactions
+        for (int i = 0; i < m_wallet_selector->count(); ++i) {
+            const auto* wallet_model = m_wallet_selector->itemData(i).value<WalletModel*>();
+            m_node.coinJoinLoader()->WithClient(wallet_model->wallet().getWalletName(), [&](auto& client) { disableAppNap |= client.isMixing(); });
         }
     }
 #endif // ENABLE_WALLET
@@ -2913,11 +2915,14 @@ void BitcoinGUI::showIncomingTransactions()
 
         message(title, msg, CClientUIInterface::MSG_INFORMATION);
     } else {
+        // Of the wallets that the window has. To ask the node for all of them would wait for one that is being loaded, whose
+        // thread waits for the window.
+        const bool several_wallets{m_wallet_selector && m_wallet_selector->count() > 1};
         for (auto& itx : txs) {
             // On new transaction, make an info balloon
             QString msg = tr("Date: %1\n").arg(itx.date) +
                           tr("Amount: %1\n").arg(BitcoinUnits::formatWithUnit(itx.unit, itx.amount, true));
-            if (m_node.walletLoader().getWallets().size() > 1 && !itx.walletName.isEmpty()) {
+            if (several_wallets && !itx.walletName.isEmpty()) {
                 msg += tr("Wallet: %1\n").arg(itx.walletName);
             }
             msg += tr("Type: %1\n").arg(itx.type);

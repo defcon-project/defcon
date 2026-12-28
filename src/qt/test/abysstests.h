@@ -118,6 +118,7 @@ private Q_SLOTS:
     void stakingStartRefused();
     void stakingTipTime();
     void stakingTickNoChainWait();
+    void stakingTickWhileAWalletLoads();
     void stakingTickNoWalletFrame();
     void overviewColumnsAligned();
     void overviewLockedFits();
