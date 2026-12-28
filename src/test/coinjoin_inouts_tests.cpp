@@ -6,6 +6,8 @@
 #include <coinjoin/context.h>
 #include <bls/bls.h>
 #include <chain.h>
+#include <chainparams.h>
+#include <chainparamsbase.h>
 #include <coins.h>
 #include <coinjoin/coinjoin.h>
 #include <coinjoin/common.h>
@@ -31,6 +33,7 @@
 #include <txmempool.h>
 #include <uint256.h>
 #include <util/check.h>
+#include <util/system.h>
 #include <util/time.h>
 #include <validation.h>
 
@@ -749,6 +752,40 @@ BOOST_FIXTURE_TEST_CASE(collateral_has_one_input_and_one_output, TestChain100Set
     BOOST_CHECK(!is_valid(make_collateral(2, 1)));
     BOOST_CHECK(!is_valid(make_collateral(1, 2)));
     BOOST_CHECK(!is_valid(make_collateral(3, 1)));
+}
+
+//! A mix of so many coins, as a masternode announces it
+static CCoinJoinBroadcastTx MixOf(int coins)
+{
+    CMutableTransaction mtx;
+    for (int i{0}; i < coins; ++i) {
+        mtx.vin.emplace_back(COutPoint(uint256::ONE, static_cast<uint32_t>(i)));
+        mtx.vout.emplace_back(CoinJoin::GetSmallestDenomination(), P2PKHScript(static_cast<uint8_t>(i)));
+    }
+    CCoinJoinBroadcastTx dstx;
+    dstx.tx = MakeTransactionRef(mtx);
+    dstx.m_protxHash = uint256::ONE;
+    return dstx;
+}
+
+struct DevNetSetup : public BasicTestingSetup {
+    DevNetSetup() : BasicTestingSetup(CBaseChainParams::DEVNET, {"-devnet=coinjoin-tests", "-listen=0"}) {}
+};
+
+BOOST_FIXTURE_TEST_CASE(a_mix_takes_as_many_participants_on_a_devnet_as_on_mainnet, DevNetSetup)
+{
+    const auto main{CreateChainParams(gArgs, CBaseChainParams::MAIN)};
+    BOOST_CHECK_EQUAL(main->PoolMinParticipants(), 3);
+    BOOST_CHECK_EQUAL(CoinJoin::GetMinPoolParticipants(), main->PoolMinParticipants());
+    BOOST_CHECK_EQUAL(CoinJoin::GetMaxPoolParticipants(), main->PoolMaxParticipants());
+    // A masternode of an earlier version still lets two mix there. Its mix is relayed: a peer would be punished for one that is not valid.
+    BOOST_CHECK(MixOf(2).IsValidStructure() && !MixOf(1).IsValidStructure());
+}
+
+BOOST_AUTO_TEST_CASE(a_mix_of_two_is_not_valid_on_mainnet)
+{
+    BOOST_REQUIRE_EQUAL(Params().NetworkIDString(), CBaseChainParams::MAIN);
+    BOOST_CHECK(MixOf(3).IsValidStructure() && !MixOf(2).IsValidStructure());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
