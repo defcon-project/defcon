@@ -14169,6 +14169,7 @@ void AbyssTests::coinJoinCardStays()
         QWidget* const row{findChild<QWidget*>("coinJoinRow")};
         QProgressBar* const progress{findChild<QProgressBar*>("coinJoinProgress")};
         QLabel* const line{findChild<QLabel*>("labelAmountRounds")};
+        QWidget* const goal{findChild<QWidget*>("coinJoinGoal")}; // the row that has it, and the field to type in while nothing is mixed (coinJoinGoalOnCard)
         QLabel* const denoms{findChild<QLabel*>("labelSubmittedDenom")};
         QLabel* const state{findChild<QLabel*>("coinJoinState")};
         QPushButton* const toggle{findChild<QPushButton*>("toggleCoinJoin")};
@@ -14185,7 +14186,7 @@ void AbyssTests::coinJoinCardStays()
         QVERIFY(page.card->isHidden() && page.row->isVisible());
         const QString rounds = OverviewPage::tr("%n Rounds", "", fixture.client->coinJoinOptions().getRounds());
         const QString from_settings = page.line->text();
-        QVERIFY2(!page.line->isHidden() && from_settings.contains(rounds) && !from_settings.startsWith("0 "), qPrintable(from_settings));
+        QVERIFY2(page.goal && !page.goal->isHidden() && from_settings.contains(rounds) && !from_settings.startsWith("0 "), qPrintable(from_settings));
         QVERIFY(page.progress->isHidden() && page.denoms->isHidden());
         interfaces::WalletBalances little;
         little.balance = little.anonymized_balance = 5 * COIN;
@@ -14304,7 +14305,7 @@ void AbyssTests::coinJoinCardStays()
         synced(true);
         page.tick();
         QVERIFY(page.card->isHidden() && page.row->isVisible());
-        QVERIFY(!page.line->isHidden() && page.progress->isHidden());
+        QVERIFY(!page.goal->isHidden() && page.progress->isHidden());
 
         // Stopped, and not with the button: the card stays, and mixing can be started again there.
         mixing(true);
@@ -14486,9 +14487,10 @@ void AbyssTests::coinJoinCardLayout()
         return names.join(' ');
     };
     const QString status{"labelCoinJoinEnabledText labelCoinJoinEnabled"}, completion{"labelCompletitionText coinJoinProgress"},
-        balance{"labelAnonymizedText labelAnonymized"}, goal{"labelAmountAndRoundsText labelAmountRounds"}, submitted{"labelSubmittedDenomText labelSubmittedDenom"};
+        balance{"labelAnonymizedText labelAnonymized"}, goal{"labelAmountAndRoundsText labelAmountRounds"}, submitted{"labelSubmittedDenomText labelSubmittedDenom"},
+        goal_row{"labelAmountAndRoundsText coinJoinGoal"};
     const QString last{"labelLastMixText -"}; // the field has no name
-    const QString abyss{QStringList{balance, completion, goal, status, last, submitted}.join(' ')};
+    const QString abyss{QStringList{balance, completion, goal_row, status, last, submitted}.join(' ')};
     const QString classic{QStringList{status, completion, balance, goal, submitted}.join(' ')};
     const auto manager = [&node](const std::function<void(CCoinJoinClientManager&)>& func) {
         node.cj_ctx->walletman->DoForClient("", [&func](CCoinJoinClientManager& manager) { func(manager); });
@@ -15255,6 +15257,250 @@ void AbyssTests::coinJoinAsksForTarget()
     QVERIFY2(three.size() == 3 && three[0].contains("of 10000" + unit) && three[1].contains("out of staking") && three[2].contains("of 100000" + unit), qPrintable(three.join('|')));
     QVERIFY(!wallet.mixing);
     QCOMPARE(QSettings().value(key).toInt(), 10000);
+}
+
+void AbyssTests::coinJoinGoalOnCard()
+{
+    // While nothing is mixed, the card of Abyss has the target as a field to
+    // type in, in whole DFCN, or to step through: what is set there is used and
+    // saved as in the options, at Enter, or when the Start button is pressed.
+    // Where the wallet has less than that to mix, the line under it says so.
+    // While mixing is on, in discreet mode and in a classic theme there is the
+    // line alone, as before.
+    const auto restore_backups = interfaces::MakeHandler([backups = nWalletBackups.load()] { nWalletBackups = backups; });
+    nWalletBackups = 10;
+    RestoreAppearance restore;
+    Theme("Abyss");
+    struct PutBack {
+        interfaces::Node& node;
+        const int amount{node.coinJoinOptions().getAmount()};
+        const bool enabled{node.coinJoinOptions().isEnabled()};
+        std::map<QString, QVariant> settings{};
+        ~PutBack()
+        {
+            node.coinJoinOptions().setAmount(amount);
+            node.coinJoinOptions().setEnabled(enabled);
+            for (const auto& [key, value] : settings) {
+                if (value.isValid()) QSettings().setValue(key, value); else QSettings().remove(key);
+            }
+        }
+    } put_back{m_node};
+    for (const char* key : {"nCoinJoinAmount", "fCoinJoinAmountSet", "hasMixed"}) put_back.settings[key] = QSettings().value(key);
+    auto& options = m_node.coinJoinOptions();
+    options.setEnabled(true);
+    QSettings().setValue("hasMixed", "hasMixed"); // no words on the first start
+
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    NodeContext& node = fixture.chain.m_node;
+    QVERIFY(node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    if (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+    fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+    const QModelIndex setting = fixture.options->index(OptionsModel::CoinJoinAmount, 0);
+    const auto saved = [&] { return fixture.options->data(setting, Qt::EditRole).toInt(); };
+    fixture.options->setData(setting, 1000);
+    options.setAmount(1000);
+
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    page.resize(1280, 850);
+    auto* field = page.findChild<QWidget*>("coinJoinGoal");
+    auto* box = page.findChild<QSpinBox*>("coinJoinGoalBox");
+    auto* rounds = page.findChild<QLabel*>("coinJoinGoalRounds");
+    auto* line = page.findChild<QLabel*>("labelAmountRounds");
+    auto* toggle = page.findChild<QPushButton*>("toggleCoinJoin");
+    QVERIFY(field && box && rounds && line && toggle);
+    interfaces::WalletBalances balances;
+    balances.balance = 5000 * COIN;
+    balances.anonymized_balance = 5 * COIN;
+    page.setBalance(balances);
+    page.show();
+    const auto tick = [&page] { page.coinJoinStatus(true); Settle(); }; // the page's timer
+    tick();
+    const auto text = [box] { return box->text().simplified().remove(' ').remove(QChar(0x2009)); }; // the groups are set apart with a thin space
+    const QString unit{BitcoinUnits::name(BitcoinUnits::DASH)};
+    const auto in_field = [&](int goal) { return text() == QString::number(goal) + unit && box->value() == goal; };
+    QVERIFY2(box->isVisible() && in_field(1000), qPrintable(box->text()));
+    QVERIFY2(line->isVisible() && line->text().contains("5 " + unit), qPrintable(line->text())); // that is all it has
+    QVERIFY(!rounds->isVisible()); // the line has them
+
+    // Typed, it counts at Enter. What the page does each second leaves it alone.
+    const auto type = [box](const char* keys) { box->selectAll(); QTest::keyClicks(box, keys); };
+    type("5000");
+    tick();
+    QVERIFY2(text() == "5000" + unit, qPrintable(box->text()));
+    QCOMPARE(options.getAmount(), 1000);
+    QTest::keyClick(box, Qt::Key_Return);
+    QCOMPARE(options.getAmount(), 5000);
+    QCOMPARE(saved(), 5000);
+    tick();
+    QVERIFY2(in_field(5000), qPrintable(box->text()));
+    // A digit more in the number as it is shown, with its groups
+    QTest::keyClick(box, Qt::Key_Home);
+    QTest::keyClicks(box, "1");
+    QTest::keyClick(box, Qt::Key_Return);
+    QCOMPARE(options.getAmount(), 15000);
+    // Only digits, and no more than the options take.
+    type("1x2.50000");
+    QTest::keyClick(box, Qt::Key_Return);
+    QCOMPARE(options.getAmount(), 12500);
+    // Nothing is no target: the one before stays. The least is 2.
+    box->selectAll();
+    QTest::keyClick(box, Qt::Key_Delete);
+    QTest::keyClick(box, Qt::Key_Return);
+    QCOMPARE(options.getAmount(), 12500);
+    QVERIFY2(in_field(12500), qPrintable(box->text()));
+    type("1");
+    QFocusEvent left{QEvent::FocusOut}; // it counts, too, when the field is left
+    QApplication::sendEvent(box, &left);
+    QCOMPARE(options.getAmount(), MIN_COINJOIN_AMOUNT);
+    QCOMPARE(saved(), MIN_COINJOIN_AMOUNT);
+    tick();
+    QVERIFY2(in_field(MIN_COINJOIN_AMOUNT), qPrintable(box->text()));
+    QVERIFY(line->isHidden() && (rounds->isVisible() || !GUIUtil::fontsLoaded())); // it has 5
+    QCOMPARE(rounds->text(), QString("/ " + OverviewPage::tr("%n Rounds", "", options.getRounds())));
+    QVERIFY(rounds->toolTip().startsWith("Found enough compatible inputs") && box->toolTip().contains("Found enough compatible inputs"));
+    // Its steps, down to the wallet's own choice
+    for (const int goal : {1000, 2000, 5000}) {
+        QTest::keyClick(box, Qt::Key_Up);
+        QCOMPARE(options.getAmount(), goal);
+    }
+    for (const int goal : {2000, 1000, AUTOMATIC_COINJOIN_AMOUNT, AUTOMATIC_COINJOIN_AMOUNT}) {
+        QTest::keyClick(box, Qt::Key_Down);
+        QCOMPARE(options.getAmount(), goal);
+        QCOMPARE(saved(), goal);
+    }
+    QCOMPARE(box->text(), OverviewPage::tr("Automatic"));
+    QVERIFY(line->isVisible() && !rounds->isVisible()); // it says how much that is
+    // A step from what was typed sets one target, not both: another wallet that mixes would make coins for the one between them.
+    type("1000");
+    QTest::keyClick(box, Qt::Key_Return);
+    QSignalSpy changes(fixture.options.get(), &OptionsModel::coinJoinAmountChanged);
+    type("2000");
+    QTest::keyClick(box, Qt::Key_Down);
+    QCOMPARE(options.getAmount(), 1000);
+    QCOMPARE(changes.count(), 0);
+
+    // Typed, and then the Start button: that amount is mixed, and the line says it while mixing is on. Also if it is what the field had before, and a
+    // command has set another one meanwhile.
+    bool mixing{false};
+    const auto is_mixing = [&] { fixture.model->withCoinJoin([&](auto& client) { mixing = client.isMixing(); }); return mixing; };
+    for (const char* typed : {"3000", "1000", "1000"}) {
+        type(typed);
+        QTest::keyClick(box, Qt::Key_Backspace);
+        options.setAmount(2000);
+        tick();
+        QTest::keyClicks(box, "0");
+        QCOMPARE(options.getAmount(), 2000);
+        toggle->click(); Settle();
+        QCOMPARE(options.getAmount(), QString(typed).toInt());
+        QCOMPARE(saved(), QString(typed).toInt());
+        QVERIFY(is_mixing() && !box->isVisible() && line->isVisible());
+        toggle->click(); Settle();
+        QVERIFY(box->isVisible() && !is_mixing());
+    }
+    // What was typed and not finished is dropped when a command starts the mixing, also where the field is left before the page has seen that.
+    for (const bool seen : {true, false}) {
+        type("30");
+        fixture.model->withCoinJoin([](auto& client) { client.startMixing(); });
+        if (seen) tick(); else QApplication::sendEvent(box, &left);
+        QVERIFY(!box->isVisible());
+        fixture.model->withCoinJoin([](auto& client) { client.stopMixing(); });
+        tick();
+        QVERIFY2(box->isVisible() && in_field(1000), qPrintable(box->text()));
+        QCOMPARE(options.getAmount(), 1000);
+    }
+
+    // A command sets another target after the card was shown: the click does not start with that one, but shows it, and the next click starts.
+    options.setAmount(21);
+    toggle->click(); Settle();
+    QVERIFY2(!is_mixing() && box->isVisible() && in_field(21), qPrintable(box->text()));
+    toggle->click(); Settle();
+    QVERIFY(is_mixing() && options.getAmount() == 21);
+    toggle->click(); Settle();
+    QVERIFY(!is_mixing());
+    // Emptied, the field falls back to the target that it showed, whatever a command has set by then: again only that one starts, or the card shows the other.
+    for (const int by_command : {21, 2}) {
+        options.setAmount(2);
+        tick();
+        box->selectAll();
+        QTest::keyClick(box, Qt::Key_Delete);
+        options.setAmount(21);
+        tick();
+        QTest::keyClick(box, Qt::Key_Return);
+        QVERIFY2(in_field(2), qPrintable(box->text()));
+        options.setAmount(by_command);
+        toggle->click(); Settle();
+        QVERIFY2(is_mixing() == (by_command == 2) && (is_mixing() || in_field(21)), qPrintable(box->text()));
+        if (is_mixing()) toggle->click();
+        Settle();
+    }
+    // The card is there for the mixing alone, and a command has stopped that and set another target before the page has seen it: the card stays, and shows it.
+    balances.anonymized_balance = 0;
+    page.setBalance(balances);
+    fixture.model->withCoinJoin([](auto& client) { client.startMixing(); });
+    tick();
+    QVERIFY(toggle->isVisible());
+    fixture.model->withCoinJoin([](auto& client) { client.stopMixing(); });
+    options.setAmount(21);
+    toggle->click(); Settle();
+    QVERIFY2(!is_mixing() && toggle->isVisible() && in_field(21), qPrintable(box->text()));
+    balances.anonymized_balance = 5 * COIN;
+    page.setBalance(balances);
+    tick();
+    // Stopped before the page has seen that a command had started it: what was typed is dropped, too.
+    type("30");
+    fixture.model->withCoinJoin([](auto& client) { client.startMixing(); });
+    toggle->click(); Settle();
+    QApplication::sendEvent(box, &left);
+    QVERIFY2(!is_mixing() && in_field(21) && options.getAmount() == 21, qPrintable(box->text()));
+    type("1000");
+    QTest::keyClick(box, Qt::Key_Return);
+
+    // The wheel over it scrolls the page.
+    box->clearFocus();
+    QWheelEvent wheel{QPointF(5, 5), box->mapToGlobal(QPoint(5, 5)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false};
+    QApplication::sendEvent(box, &wheel);
+    QVERIFY(!wheel.isAccepted());
+    QCOMPARE(options.getAmount(), 1000);
+
+    // Set by a command, also over what can be typed: it is shown, with a line that fits it, and stays until the user sets another one, of at most 100000.
+    fixture.model->withCoinJoin([&](auto& client) { client.setCachedBlocks(m_node.getNumBlocks()); }); // the start reset it, and the page waits a second then
+    for (const int goal : {2, 7000, 2500000}) {
+        options.setAmount(goal);
+        tick();
+        QVERIFY2(in_field(goal), qPrintable(box->text()));
+        QCOMPARE(line->isVisible(), goal != 2); // it has 5
+        QApplication::sendEvent(box, &left);
+        QCOMPARE(options.getAmount(), goal);
+    }
+    // A number above the most counts as the most, also where the Start button is pressed at once.
+    for (const bool start : {false, true}) {
+        options.setAmount(2500000);
+        tick();
+        type("150000");
+        if (start) toggle->click(); else QTest::keyClick(box, Qt::Key_Return);
+        Settle();
+        QCOMPARE(options.getAmount(), 100000);
+        QCOMPARE(saved(), 100000);
+        QCOMPARE(is_mixing(), start);
+        if (start) toggle->click();
+        Settle();
+        QVERIFY2(!is_mixing() && in_field(100000), qPrintable(box->text()));
+    }
+    type("3000");
+    QTest::keyClick(box, Qt::Key_Return);
+    QCOMPARE(options.getAmount(), 3000);
+    QCOMPARE(box->maximum(), 100000);
+
+    page.setPrivacy(true); Settle();
+    QVERIFY2(!box->isVisible() && line->isVisible() && line->text().contains("####"), qPrintable(line->text()));
+    page.setPrivacy(false); Settle();
+    QVERIFY(box->isVisible());
+    Theme("Light"); Settle();
+    QVERIFY(field->isHidden() && line->parentWidget() == page.findChild<QFrame*>("frameCoinJoin"));
+    Theme("Abyss"); Settle(); tick();
+    QVERIFY(box->isVisible() && line->parentWidget() == field);
 }
 
 void AbyssTests::sendBalanceKeyless()

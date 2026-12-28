@@ -11,6 +11,7 @@
 #include <qt/clientmodel.h>
 #include <qt/emptystatewidget.h>
 #include <qt/guiutil.h>
+#include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/starfieldwidget.h>
 #include <qt/transactionfilterproxy.h>
@@ -51,16 +52,19 @@
 #include <QHelpEvent>
 #include <QIcon>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QRadialGradient>
 #include <QSettings>
+#include <QSpinBox>
 #include <QStatusTipEvent>
 #include <QStyle>
 #include <QTimer>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #define ITEM_HEIGHT 54
 #define NUM_ITEMS_DISABLED 5
@@ -206,6 +210,118 @@ private:
 };
 
 #include <qt/overviewpage.moc>
+
+/** The target balance of CoinJoin in whole DFCN, to type in or to step through. The lowest value is that the wallet chooses it. */
+class CoinJoinGoalBox : public QSpinBox
+{
+public:
+    static constexpr int MOST{100000}; //!< as in the options
+
+    //! `set` gets every target that the user has typed, once that is finished, or stepped to: also the one that the field had before, since a command can have
+    //! set another one meanwhile. What the page shows in the field does not come back.
+    CoinJoinGoalBox(QWidget* parent, std::function<void(int)> set) : QSpinBox(parent), m_set(std::move(set))
+    {
+        setRange(AUTOMATIC_COINJOIN_AMOUNT, MOST);
+        setSuffix(" " + BitcoinUnits::name(BitcoinUnits::DASH));
+        setKeyboardTracking(false); // the value stays the one that is shown until the typing is finished
+        setFocusPolicy(Qt::StrongFocus);
+        connect(lineEdit(), &QLineEdit::textEdited, this, [this](const QString& text) {
+            m_edited = true;
+            // A number above the most, which can be typed where such a target is shown, counts as the most: never is a larger one set than was typed.
+            bool ok{false};
+            const int typed{digits(text).toInt(&ok)};
+            m_typed.reset();
+            if (text == specialValueText() || (ok && typed == AUTOMATIC_COINJOIN_AMOUNT)) m_typed = AUTOMATIC_COINJOIN_AMOUNT;
+            else if (ok) m_typed = std::clamp<int>(typed, MIN_COINJOIN_AMOUNT, MOST);
+        });
+        connect(this, &QSpinBox::editingFinished, this, &CoinJoinGoalBox::finishEditing); // at Enter, and when the field is left
+    }
+    //! Whether something was typed that does not count yet
+    bool isEdited() const { return m_edited; }
+    //! The target that the field stands for as it is: what is typed, or else, also where it was emptied, the one that it shows
+    int seen() const { return m_typed.value_or(value()); }
+    void show(int goal)
+    {
+        m_edited = false;
+        m_typed.reset();
+        setMaximum(std::max(goal, MOST)); // a command can have set a larger one than can be typed
+        setValue(goal);
+    }
+    void finishEditing()
+    {
+        if (!m_edited) return;
+        const std::optional<int> typed{m_typed};
+        show(value());
+        if (typed) m_set(*typed);
+    }
+    void stepBy(int steps) override
+    {
+        static constexpr std::array<int, 8> STEPS{AUTOMATIC_COINJOIN_AMOUNT, 1000, 2000, 5000, 10000, 20000, 50000, MOST};
+        const int from{m_typed.value_or(value())};
+        int goal{from};
+        for (; steps > 0; --steps) {
+            const auto next{std::upper_bound(STEPS.begin(), STEPS.end(), goal)};
+            if (next != STEPS.end()) goal = *next;
+        }
+        for (; steps < 0; ++steps) {
+            const auto at{std::lower_bound(STEPS.begin(), STEPS.end(), goal)};
+            if (at != STEPS.begin()) goal = *std::prev(at);
+        }
+        if (goal != from || m_edited) {
+            show(goal);
+            m_set(goal);
+        }
+        selectAll();
+    }
+
+protected:
+    StepEnabled stepEnabled() const override
+    {
+        const int from{m_typed.value_or(value())};
+        return (from < MOST ? StepUpEnabled : StepNone) | (from > AUTOMATIC_COINJOIN_AMOUNT ? StepDownEnabled : StepNone);
+    }
+    QString textFromValue(int value) const override
+    {
+        return BitcoinUnits::format(BitcoinUnits::DASH, value * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS).section('.', 0, 0);
+    }
+    int valueFromText(const QString& text) const override { return text == specialValueText() ? minimum() : digits(text).toInt(); }
+    QValidator::State validate(QString& text, int&) const override
+    {
+        if (text == specialValueText()) return QValidator::Acceptable;
+        const QString number{digits(text)};
+        if (number.isEmpty()) return QValidator::Intermediate; // not a target yet
+        if (!std::all_of(number.begin(), number.end(), [](QChar c) { return c >= '0' && c <= '9'; })) return QValidator::Invalid;
+        bool ok{false};
+        const int typed{number.toInt(&ok)};
+        if (ok && typed <= MOST) return QValidator::Acceptable;
+        return ok && typed <= value() ? QValidator::Intermediate : QValidator::Invalid; // of a larger one that is shown, digits can be taken away
+    }
+    void focusInEvent(QFocusEvent* event) override
+    {
+        QSpinBox::focusInEvent(event);
+        // A click into the field is there to type another amount.
+        if (event->reason() == Qt::MouseFocusReason) QTimer::singleShot(0, this, &QAbstractSpinBox::selectAll);
+    }
+    void wheelEvent(QWheelEvent* event) override
+    {
+        // The wheel scrolls the page, unless the field is in use.
+        if (hasFocus()) QSpinBox::wheelEvent(event); else event->ignore();
+    }
+
+private:
+    const std::function<void(int)> m_set;
+    bool m_edited{false};
+    std::optional<int> m_typed; //!< the target that it stands for, if there is a number
+
+    QString digits(QString text) const
+    {
+        if (text.endsWith(suffix())) text.chop(suffix().size());
+        // The groups are set apart with a thin space.
+        QString kept;
+        std::copy_if(text.begin(), text.end(), std::back_inserter(kept), [](QChar c) { return !c.isSpace(); });
+        return kept;
+    }
+};
 
 OverviewPage::OverviewPage(QWidget* parent) :
     QWidget(parent),
@@ -458,6 +574,30 @@ OverviewPage::OverviewPage(QWidget* parent) :
     last_mix_layout->addStretch();
     connect(m_last_mix_show, &QPushButton::clicked, this, &OverviewPage::mixesClicked);
 
+    m_goal_field = new QWidget(ui->frameCoinJoin);
+    m_goal_field->setObjectName("coinJoinGoal");
+    m_goal_field->hide();
+    auto* goal_layout = new QVBoxLayout(m_goal_field);
+    goal_layout->setContentsMargins(0, 0, 0, 0);
+    m_goal_row = new QWidget(m_goal_field);
+    m_goal_row->hide();
+    goal_layout->addWidget(m_goal_row);
+    auto* goal_row_layout = new QHBoxLayout(m_goal_row);
+    goal_row_layout->setContentsMargins(0, 0, 0, 0);
+    m_goal_box = new CoinJoinGoalBox(m_goal_row, [this](int goal) { setCoinJoinGoal(goal); });
+    m_goal_box->setObjectName("coinJoinGoalBox");
+    m_goal_box->setAccessibleName(ui->labelAmountAndRoundsText->text());
+    m_goal_box->setSpecialValueText(tr("Automatic"));
+    goal_row_layout->addWidget(m_goal_box);
+    m_goal_rounds = new QLabel(m_goal_row);
+    m_goal_rounds->setObjectName("coinJoinGoalRounds");
+    m_goal_rounds->setMinimumWidth(1); // see placeCoinJoinRounds
+    goal_row_layout->addWidget(m_goal_rounds);
+    goal_row_layout->addStretch();
+    m_goal_row->installEventFilter(this);
+    const std::array<QWidget*, 5> in_order{m_coinjoin_help, m_goal_box, m_last_mix_show, ui->toggleCoinJoin, m_coinjoin_send};
+    for (size_t i{1}; i < in_order.size(); ++i) setTabOrder(in_order[i - 1], in_order[i]);
+
     m_total_size_policy = ui->labelTotal->sizePolicy();
     m_total_minimum_height = ui->labelTotal->minimumHeight();
     m_coinjoin_form_spacing = ui->coinJoinFormLayout->horizontalSpacing();
@@ -604,6 +744,10 @@ bool OverviewPage::eventFilter(QObject* watched, QEvent* event)
     if (watched == ui->frameCoinJoin && m_modern_presentation && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)) {
         fitMixedFont();
         placeCoinJoinHelp();
+    }
+    if (watched == m_goal_row) {
+        if (event->type() == QEvent::Resize) placeCoinJoinRounds();
+        return QWidget::eventFilter(watched, event);
     }
     // Which card of the left column is the last one shown decides which one stretches.
     if ((watched == ui->frameCoinJoin || watched == m_staking_card) &&
@@ -1361,7 +1505,7 @@ void OverviewPage::arrangeCoinJoinCard(bool modern)
     const std::array<std::pair<QLabel*, QWidget*>, 6> rows{{{ui->labelCoinJoinEnabledText, ui->labelCoinJoinEnabled},
                                                             {ui->labelCompletitionText, ui->coinJoinProgress},
                                                             {ui->labelAnonymizedText, ui->labelAnonymized},
-                                                            {ui->labelAmountAndRoundsText, ui->labelAmountRounds},
+                                                            {ui->labelAmountAndRoundsText, modern ? m_goal_field : ui->labelAmountRounds},
                                                             {ui->labelSubmittedDenomText, ui->labelSubmittedDenom},
                                                             {m_last_mix_text, m_last_mix_field}}};
     while (ui->coinJoinFormLayout->rowCount() > 0) {
@@ -1369,7 +1513,12 @@ void OverviewPage::arrangeCoinJoinCard(bool modern)
         delete taken.labelItem;
         delete taken.fieldItem;
     }
+    // The line of the goal stands in Abyss's row for it, or in the form itself. A widget that changes its parent is hidden.
+    const bool goal_hidden = ui->labelAmountRounds->isHidden();
+    if (modern) m_goal_field->layout()->addWidget(ui->labelAmountRounds); else m_goal_field->layout()->removeWidget(ui->labelAmountRounds);
     for (const size_t i : modern ? std::vector<size_t>{2, 1, 3, 0, 5, 4} : std::vector<size_t>{0, 1, 2, 3, 4}) ui->coinJoinFormLayout->addRow(rows[i].first, rows[i].second);
+    ui->labelAmountRounds->setHidden(goal_hidden);
+    m_goal_field->setVisible(modern);
     if (modern) {
         GUIUtil::setFont({ui->labelAnonymized}, GUIUtil::FontWeight::Bold, 16, /*fItalic=*/false, /*preserve_point_size=*/true);
     } else {
@@ -1427,8 +1576,8 @@ void OverviewPage::updateCoinJoinCard()
     const bool card = m_coinjoin_disabled ? open : m_coinjoin_enabled && (m_coinjoin_mixing || coins || open);
     // The goal, also before the start. While mixing is on, how far it is, but not in discreet mode, where that would tell how much of the
     // money is mixed; and what was submitted, in the advanced interface.
+    ui->labelAmountAndRoundsText->show();
     showCoinJoinRows();
-    for (QLabel* label : {ui->labelAmountAndRoundsText, ui->labelAmountRounds}) label->show();
     ui->labelCompletitionText->setVisible(m_progress_known && !m_privacy);
     ui->coinJoinProgress->setVisible(m_progress_known && !m_privacy);
     for (QLabel* label : {ui->labelSubmittedDenomText, ui->labelSubmittedDenom}) label->setVisible(m_denoms_known && fShowAdvancedCJUI);
@@ -1936,6 +2085,8 @@ void OverviewPage::showCoinJoinRows()
             rows.goal_help.clear();
         } else if (rows.goal.isEmpty() && clientModel != nullptr) {
             const int amount{clientModel->coinJoinOptions().getAmount()};
+            rows.of = amount;
+            rows.more = false;
             QString target{tr("Automatic")};
             if (amount != AUTOMATIC_COINJOIN_AMOUNT) {
                 target = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, amount * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS);
@@ -1952,6 +2103,56 @@ void OverviewPage::showCoinJoinRows()
     ui->coinJoinProgress->setValue(rows.progress);
     ui->coinJoinProgress->setToolTip(rows.progress_help);
     if (m_submitted_denoms) ui->labelSubmittedDenom->setText(m_privacy ? "####" : *m_submitted_denoms);
+    m_goal_shown.reset();
+    if (GUIUtil::isModernTheme()) showCoinJoinGoal(rows);
+}
+
+void OverviewPage::showCoinJoinGoal(const CoinJoinRows& rows)
+{
+    const bool edits = clientModel != nullptr && walletModel != nullptr && m_coinjoin_known && !m_coinjoin_disabled && !m_coinjoin_mixing && !m_privacy;
+    // The options, a command or the command line can have set another one than was worked out.
+    const int goal{clientModel != nullptr ? clientModel->coinJoinOptions().getAmount() : 0};
+    const bool known = rows.of == goal;
+    if (edits) {
+        // Also here, for a card that has no room for the rounds.
+        const QString help{OptionsDialog::tr("Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.") +
+                           (known && !rows.goal_help.isEmpty() ? "<br><br>" + rows.goal_help : QString())};
+        if (m_goal_help != help) m_goal_box->setToolTip(m_goal_help = help);
+        if (!m_goal_box->isEdited()) m_goal_box->show(goal);
+        const QString rounds{"/ " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds())};
+        if (m_goal_rounds->text() != rounds) m_goal_rounds->setText(rounds);
+        m_goal_rounds->setToolTip(known ? rows.goal_help : QString());
+    } else if (m_goal_box->isEdited()) {
+        m_goal_box->show(goal); // what was typed and not finished is dropped: a command has started the mixing, say
+    }
+    if (!m_privacy) m_goal_shown = rows.of;
+    if (m_goal_row->isHidden() == edits) m_goal_row->setVisible(edits);
+    const bool line = !edits || (rows.more && known);
+    if (ui->labelAmountRounds->isHidden() == line) ui->labelAmountRounds->setVisible(line);
+    placeCoinJoinRounds();
+}
+
+void OverviewPage::placeCoinJoinRounds()
+{
+    const int needed = m_goal_box->sizeHint().width() + m_goal_row->layout()->spacing() + m_goal_rounds->sizeHint().width();
+    const bool shows = ui->labelAmountRounds->isHidden() && needed <= m_goal_row->width(); // the line has them, too
+    if (m_goal_rounds->isHidden() == shows) m_goal_rounds->setVisible(shows);
+}
+
+void OverviewPage::setCoinJoinGoal(int goal)
+{
+    if (walletModel == nullptr || clientModel == nullptr) return;
+    // A command can have started the mixing since the page looked. What was typed is dropped then.
+    walletModel->withCoinJoin([&](auto& client) { m_coinjoin_mixing = client.isMixing(); });
+    if (m_coinjoin_mixing) return updateCoinJoinCard();
+    OptionsModel* options = walletModel->getOptionsModel();
+    options->setData(options->index(OptionsModel::CoinJoinAmount, 0), goal);
+    clientModel->coinJoinOptions().setAmount(goal); // where a command had set another one than the saved one, which is this
+    // What the settings say, until it is worked out again
+    m_abyss_rows.goal.clear();
+    m_abyss_rows.goal_help.clear();
+    m_abyss_rows.of = -1;
+    updateCoinJoinProgress();
 }
 
 void OverviewPage::updateCoinJoinProgress()
@@ -2009,6 +2210,8 @@ void OverviewPage::workOutCoinJoinRows(bool classic)
     }
     m_abyss_rows.goal = strAmountAndRounds;
     m_abyss_rows.goal_help = help;
+    m_abyss_rows.of = mixing.automatic_target ? AUTOMATIC_COINJOIN_AMOUNT : int(mixing.target / COIN);
+    m_abyss_rows.more = (mixing.automatic_target && mixing.target != 0) || (nMaxToAnonymize + nLargePart != 0 && nMaxToAnonymize + nLargePart < mixing.target);
     if (classic) {
         // An automatic target tells how much the wallet has, about.
         m_shows_automatic_target = mixing.automatic_target;
@@ -2334,7 +2537,9 @@ void OverviewPage::coinJoinStatus(bool fForce)
     // What Abyss shows more than a classic theme: the goal, as soon as the chain is in, and the progress from the start of mixing on.
     const auto work_out_abyss_rows = [&] {
         if (!GUIUtil::isModernTheme()) return;
-        if (m_abyss_rows.goal.isEmpty() || (m_coinjoin_mixing && !m_progress_known && !m_privacy)) workOutCoinJoinRows(/*classic=*/false);
+        if (m_abyss_rows.goal.isEmpty() || m_abyss_rows.of != clientModel->coinJoinOptions().getAmount() || (m_coinjoin_mixing && !m_progress_known && !m_privacy)) {
+            workOutCoinJoinRows(/*classic=*/false);
+        }
     };
     if (refreshProgress) updateCoinJoinProgress();
     if (notMixing) {
@@ -2452,7 +2657,12 @@ void OverviewPage::toggleCoinJoin(){
     QString strCoinJoinName = QString::fromStdString(gCoinJoinName);
     bool mixing{false};
     walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); });
-    if (!mixing) {
+    // The mixing starts for the target that the card showed at the click, or not at all: a command can set another one until then.
+    const std::optional<int> shown{m_goal_row->isVisibleTo(this) ? std::make_optional(m_goal_box->seen()) : m_goal_shown};
+    if (mixing) {
+        if (m_goal_box->isEdited()) m_goal_box->show(clientModel->coinJoinOptions().getAmount()); // a command started it: what was typed is dropped
+    } else {
+        m_goal_box->finishEditing(); // a click on the button need not take the focus from the field
         auto& options = walletModel->node().coinJoinOptions();
         const CAmount nMinAmount = options.getSmallestDenomination() + options.getMaxCollateralAmount();
         if(m_balances.balance < nMinAmount) {
@@ -2469,8 +2679,13 @@ void OverviewPage::toggleCoinJoin(){
             if (!details.isEmpty()) box.setDetailedText(details);
             return box.exec() == QMessageBox::Yes;
         };
-        // A command can have started the mixing while a question was open, or unloaded the wallet: nothing is started then.
-        const auto still_off = [&] { return walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); }) && !mixing; };
+        // A command can have started the mixing while a question was open, or unloaded the wallet, or set another target: nothing is started then.
+        const auto still_off = [&] {
+            if (!walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); }) || mixing) return false;
+            if (!shown || *shown == options.getAmount()) return true;
+            coinJoinStatus(/*fForce=*/true); // the card shows it now, also while the node syncs
+            return false;
+        };
 
         // A target that the wallet has chosen is asked for once, and again when it is a larger one. The default needs no question: it is what a
         // version that chooses none has saved by itself.
