@@ -1380,9 +1380,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
         # A target leaves this list with the fix of its tracked cause; none joins it unnoticed.
         script = (ROOT / 'ci/dash/fuzz_regression.sh').read_text()
         listed = re.search(r'(?ms)^EXCLUDED_TARGETS=\((.*?)^\)$', script).group(1).split()
-        self.assertEqual(sorted(listed), sorted([
-            'rpc',  # its RPC command lists know none of the Dash and DeFCoN commands
-        ]))
+        self.assertEqual(listed, [])
         self.assertIn('--exclude "$excluded"', script)
 
     def test_fuzz_regression_lets_no_saved_input_miss_its_target(self):
