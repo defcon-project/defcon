@@ -198,6 +198,7 @@ BITCOIN_QT_H = \
   qt/walletmodel.h \
   qt/walletmodeltransaction.h \
   qt/walletview.h \
+  qt/wholenumberspinbox.h \
   qt/winframetheme.h \
   qt/winshutdownmonitor.h
 

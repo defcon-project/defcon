@@ -261,6 +261,7 @@ void OptionsDialog::setModel(OptionsModel *_model)
         // and changes nothing, neither the saved target nor one set with
         // -coinjoinamount or setcoinjoinamount. Any change brings the cap back
         // (below, once the field is loaded).
+        ui->coinJoinAmount->setLeast(MIN_COINJOIN_AMOUNT); // as it is saved
         const int coinjoin_cap = ui->coinJoinAmount->maximum();
         const int coinjoin_amount = _model->data(_model->index(OptionsModel::CoinJoinAmount, 0), Qt::EditRole).toInt();
         if (coinjoin_amount > coinjoin_cap) ui->coinJoinAmount->setMaximum(coinjoin_amount);
