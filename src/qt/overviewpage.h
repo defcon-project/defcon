@@ -6,6 +6,7 @@
 #define BITCOIN_QT_OVERVIEWPAGE_H
 
 #include <interfaces/wallet.h>
+#include <qt/guiutil.h>
 
 #include <QDateTime>
 #include <QPointer>
@@ -128,6 +129,8 @@ Q_SIGNALS:
     void mixingDone(const QString& title, const QString& message, bool& told);
     //! The empty transaction list's Receive button was clicked.
     void receiveClicked();
+    //! The CoinJoin card's link to the page that pays from mixed coins only was clicked.
+    void sendMixedClicked();
     //! The level in skyTier() changed; the window hands it to the sky.
     void skyTierChanged(int tier);
     //! The staking card's button: put this wallet's staking switch into the
@@ -162,9 +165,15 @@ private:
     bool m_cj_widgets_last_visible{false};
     bool m_cj_widgets_last_show_advanced{false};
     int64_t m_cj_last_progress_time{0};
-    //! What mixing does now, in a line of its own on Abyss's card, and its help. Empty while it is off
+    //! What mixing does now, in a line of its own on Abyss's card, behind a dot in its colour as on the staking card, and its help under
+    //! it. Empty while it is off. While it says something, the card's row of the status is left out, but for the advanced interface, and its tooltip is the line's.
     QLabel* m_cj_state{nullptr};
-    std::pair<QString, QString> coinJoinState() const;
+    struct CoinJoinState {
+        QString text;
+        QString help;
+        GUIUtil::ThemedColor color{GUIUtil::ThemedColor::UNCONFIRMED};
+    };
+    CoinJoinState coinJoinState() const;
     //! Waits for no lock of the wallet or of its CoinJoin client, so it runs each second whatever they do
     Q_INVOKABLE void updateCoinJoinState();
     //! What a click on the card's button does now, whoever has started or stopped the mixing. As above, it waits for no lock
@@ -275,6 +284,15 @@ private:
     void showCoinJoinRows();
     bool m_coinjoin_card_pinned{false};
     void updateCoinJoinCard();
+    //! Abyss has the card's rows in an order of its own, the balance in larger letters, and these two links.
+    void arrangeCoinJoinCard(bool modern);
+    QPushButton* m_coinjoin_help{nullptr};
+    QPushButton* m_coinjoin_send{nullptr};
+    int m_coinjoin_progress_width{0}; //!< the form's own maximum, for the classic themes
+    //! The help's link stands in the title's row, where there is room for it beside the note that the node is behind.
+    void placeCoinJoinHelp();
+    //! The mixed balance's letters, as large as the card's width lets them.
+    void fitMixedFont();
     QProgressBar* m_net_progress{nullptr};
     int m_block_height{0};
     QDateTime m_block_time;

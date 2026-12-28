@@ -1859,6 +1859,13 @@ void setFont(const std::vector<QWidget*>& vecWidgets, FontWeight weight, int nPo
     }
 }
 
+void unsetFont(const QWidget* widget)
+{
+    for (auto it = mapFontUpdates.begin(); it != mapFontUpdates.end();) {
+        it = it->first.isNull() || it->first == widget ? mapFontUpdates.erase(it) : std::next(it);
+    }
+}
+
 
 //! Return the font's size in points, converting from pixels when a stylesheet
 //! sized it that way: `font-size: Npx` leaves pointSize() at -1, and QFont
