@@ -5040,7 +5040,9 @@ bool CWallet::CreateTransaction(
     bool for_its_coins;
     bool res = CreateTransactionInternal(vecSend, tx, nFeeRet, nChangePosInOut, error, coin_control, fee_calc_out, sign, nExtraPayloadSize, for_its_coins, m_default_max_tx_fee);
     if (!res && for_its_coins && coin_control.nCoinType == CoinType::ONLY_FULLY_MIXED) {
-        const CAmount surplus{GetMaxTxFee(/*mixed=*/true) - m_default_max_tx_fee};
+        CAmount paid{0};
+        for (const CRecipient& recipient : vecSend) paid += std::min(recipient.nAmount, MAX_MONEY - paid);
+        const CAmount surplus{GetMaxMixedFee(paid) - m_default_max_tx_fee};
         LOCK(cs_wallet); // for both searches, as the coins are listed once
         std::vector<COutput> listed;
         res = CreateMixedTransaction(vecSend, tx, nFeeRet, nChangePosInOut = nChangePosIn, error, coin_control, fee_calc_out, sign, nExtraPayloadSize, /*surplus=*/0, &listed) ||
@@ -5050,7 +5052,7 @@ bool CWallet::CreateTransaction(
     // Only where the amount is the reason, and not for coins that the user picked
     if (!res && coin_control.nCoinType == CoinType::ONLY_FULLY_MIXED && !coin_control.HasSelected() && vecSend.size() == 1 && vecSend.front().nAmount > 0 &&
         (error.original == MixedCoinsDoNotFit(/*network_fee=*/0, m_default_max_tx_fee).original ||
-         error.original == MixedCoinsDoNotFit(/*network_fee=*/0, GetMaxTxFee(/*mixed=*/true)).original ||
+         error.original == MixedCoinsDoNotFit(/*network_fee=*/0, GetMaxMixedFee(vecSend.front().nAmount)).original ||
          error.original.rfind(_("Unable to locate enough mixed funds for this transaction.").original, 0) == 0)) {
         error = error + SuggestMixedAmounts(vecSend.front(), coin_control, nExtraPayloadSize);
     }
@@ -5152,7 +5154,7 @@ std::pair<CAmount, CAmount> CWallet::MixedAmountsInstead(const CRecipient& recip
     const CAmount least{recipient.nAmount + (recipient.fSubtractFeeFromAmount ? 0 : 1)};
     const CAmount sum{NearestDenominationSums(every, least).second}; // the least one that is enough: if it is over the limit, all others are
     // Where the recipient pays the fee, such a payment has the limit of all others (CreateMixedTransaction).
-    if (sum == 0 || sum - recipient.nAmount <= GetMaxTxFee(/*mixed=*/!recipient.fSubtractFeeFromAmount)) return {0, 0};
+    if (sum == 0 || sum - recipient.nAmount <= (recipient.fSubtractFeeFromAmount ? GetMaxTxFee(/*mixed=*/false) : GetMaxMixedFee(recipient.nAmount))) return {0, 0};
     return NearestMixedAmounts(recipient, coins, *input_bytes, rate, /*nExtraPayloadSize=*/0, [&](CAmount amount, CAmount asked) {
         // What the recipient gets has to be enough, as in the payment. It is something also where this node has no limit for it.
         const CAmount paid{amount - (recipient.fSubtractFeeFromAmount ? asked : 0)};

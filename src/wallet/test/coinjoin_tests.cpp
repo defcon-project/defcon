@@ -3883,7 +3883,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuil
     BOOST_CHECK(named(150 * COIN, 1000).empty());
 }
 
-// What the coins of a payment from fully mixed coins only hold more than it needs can be 1 DFCN more than -maxtxfee, unless the user gave that. Before
+// What the coins of a payment from fully mixed coins only hold more than it needs can be 1 DFCN more than -maxtxfee, unless the user gave that, but no more
+// than a hundredth of the payment. Before
 // the change it was 0.1 with what the network asks for. That has the same limit as before. Such a payment
 // goes to the node before anything else, and only then.
 BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuilderTestSetup)
@@ -3993,6 +3994,15 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     BOOST_CHECK(typed(150 * COIN, 100000000) == none);
     // A coin that is locked, or not confirmed, is in no amount that is named. But one that would pay lets nobody say that the amount cannot be paid: it can be free soon.
     const COutPoint locked{new_mixed_coin(smaller)};
+    // A small payment has the limit of all others and a hundredth of itself: the coin of 1.00001 pays no 0.01, for a fee of 0.99. The wallet has no other
+    // amount near it to name, but the one that the coin is made for.
+    BOOST_CHECK(refused(pay(COIN / 100), "0.1001") && typed(COIN / 100) == std::make_pair(CAmount{0}, COIN));
+    BOOST_CHECK(refused(pay(COIN / 2), "0.105") && typed(COIN / 2) == std::make_pair(CAmount{0}, COIN));
+    const CAmount enough{smaller - (COIN / 10 + COIN * 89 / 10000)}; // 0.89111: the coin holds 0.1089 more, and the limit is 0.1089111
+    BOOST_CHECK(pay(enough) == std::make_pair(smaller - enough, std::string{}) && typed(enough) == none);
+    BOOST_CHECK(pay(enough - COIN / 1000).first == -1 && typed(enough - COIN / 1000) == std::make_pair(CAmount{0}, COIN));
+    for (const CAmount more : {COIN / 2, COIN * 1089 / 1000}) BOOST_CHECK(pay(large - more) == std::make_pair(more, std::string{}));
+    BOOST_CHECK(refused(pay(large - COIN * 109 / 100), "1.08911") && typed(large - COIN * 109 / 100) == std::make_pair(COIN, 100 * COIN));
     WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(locked));
     BOOST_CHECK(typed(50 * COIN) == std::make_pair(CAmount{0}, 100 * COIN) && typed(COIN) == none);
     WITH_LOCK(wallet->cs_wallet, wallet->UnlockCoin(locked));
@@ -4109,16 +4119,16 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
         bilingual_str error;
         FeeCalculation fee_calc;
         wallet->SetBroadcastTransactions(true);
-        BOOST_CHECK(!wallet->CreateTransaction({{foreign(1), COIN / 2, false}}, tx, fee, change_pos, error, estimates, fee_calc)); // 1.00001 would do
+        BOOST_CHECK(!wallet->CreateTransaction({{foreign(1), COIN * 895 / 1000, false}}, tx, fee, change_pos, error, estimates, fee_calc)); // 1.00001 would do
         wallet->SetBroadcastTransactions(false);
         BOOST_CHECK_EQUAL(error.original, "Fee estimation failed. Fallbackfee is disabled. Wait a few blocks or enable -fallbackfee.");
     }
     wallet->m_fallback_fee = fallback_fee;
     wallet->m_allow_fallback_fee = allow_fallback_fee;
     // A coin that cannot be spent at this height yet could cost less, too, by the time that the payment is made.
-    BOOST_CHECK(pay(COIN / 2) == std::make_pair(smaller - COIN / 2, std::string{}));
+    BOOST_CHECK(pay(COIN * 895 / 1000) == std::make_pair(smaller - COIN * 895 / 1000, std::string{}));
     new_mixed_coin(CoinJoin::DenominationToAmount(1 << 2), /*compressed=*/true, /*final=*/false);
-    BOOST_CHECK(refused(pay(COIN / 2), "0.10"));
+    BOOST_CHECK(refused(pay(COIN * 895 / 1000), "0.10"));
     WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
 
     // Such a payment is recorded and sent once. If the node does not accept it, it stays, and whoever made it is told, and can abandon it. These are coins that the
@@ -4133,6 +4143,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
         return coin;
     };
     CScript payee{foreign(1)};
+    const CAmount high_fee{COIN * 15 / 100}; // over the 0.1 of all payments, and within the hundredth more of one of ten
     const auto make = [&](const COutPoint& coin, CAmount fee, bilingual_str& error) { // a payment from this coin, null if there is none
         LockAllBut({coin});
         CTransactionRef tx;
@@ -4169,11 +4180,11 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     bilingual_str error, why;
     const COutPoint coin{real_coin()};
     // Its lock time is chosen at random, and is mostly the same: this is the one that comes twice in a row.
-    CTransactionRef half, next{make(coin, COIN / 2, error)};
+    CTransactionRef half, next{make(coin, high_fee, error)};
     do {
         half = next;
         BOOST_REQUIRE_MESSAGE(half, error.original);
-        next = make(coin, COIN / 2, error);
+        next = make(coin, high_fee, error);
     } while (!next || next->GetHash() != half->GetHash());
     const auto abandoned = [&](const CTransactionRef& tx) { return WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.at(tx->GetHash()).isAbandoned()); };
     const auto spent = [&](const COutPoint& coin) { return WITH_LOCK(wallet->cs_wallet, return wallet->IsSpent(coin.hash, coin.n)); };
@@ -4190,14 +4201,14 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     CTransactionRef same;
     int tries{0};
     do {
-        same = make(coin, COIN / 2, error);
+        same = make(coin, high_fee, error);
         BOOST_CHECK(!same || same->GetHash() != half->GetHash());
     } while (same && ++tries < 100);
     BOOST_CHECK(!same);
     BOOST_CHECK_MESSAGE(error.original.find("with a fee of at most 0.10 ") != std::string::npos, error.original);
     // One that the node takes
     const COutPoint another{real_coin()};
-    const CTransactionRef sent{make(another, COIN / 2, error)};
+    const CTransactionRef sent{make(another, high_fee, error)};
     BOOST_REQUIRE_MESSAGE(sent, error.original);
     BOOST_CHECK(commit(sent, mixed_mark, why) == Result::SUBMITTED && m_node.mempool->exists(sent->GetHash()));
     BOOST_REQUIRE(known(sent));
@@ -4219,7 +4230,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     payee_key.MakeNewKey(true);
     payee = GetScriptForDestination(PKHash(payee_key.GetPubKey()));
     for (const bool is_spent : {false, true}) {
-        const CTransactionRef mined{make(real_coin(), COIN / 2, error)};
+        const CTransactionRef mined{make(real_coin(), high_fee, error)};
         BOOST_REQUIRE_MESSAGE(mined, error.original);
         CreateAndProcessBlock({CMutableTransaction{*mined}}, coinbaseKey);
         if (is_spent) {
@@ -4245,17 +4256,17 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     BOOST_CHECK(commit(usual, mixed_mark, why) == Result::REJECTED && why.original.empty() && known(usual));
     minRelayTxFee = CFeeRate(DEFAULT_MIN_RELAY_TX_FEE);
     BOOST_CHECK(again(usual));
-    // So is every other transaction, whatever its fee is: with one of 0.5 that is not such a payment the wallet does as before, and does not send it.
+    // So is every other transaction, whatever its fee is: with one of 0.15 that is not such a payment the wallet does as before, and does not send it.
     CMutableTransaction mtx;
     mtx.vin.emplace_back(real_coin());
-    mtx.vout.emplace_back(ten - COIN / 2, foreign(1));
+    mtx.vout.emplace_back(ten - high_fee, foreign(1));
     BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->SignTransaction(mtx)));
     const CTransactionRef other{MakeTransactionRef(mtx)};
     BOOST_CHECK(commit(other, {}, why) == Result::UNKNOWN && known(other) && !m_node.mempool->exists(other->GetHash())); // the limit of the fee is no reason that is given
     BOOST_CHECK(!again(other));
     // Nor is one sent or recorded of a coin whose transaction was removed from the wallet meanwhile.
     const COutPoint last_coin{real_coin()};
-    const CTransactionRef orphan{make(last_coin, COIN / 2, error)};
+    const CTransactionRef orphan{make(last_coin, high_fee, error)};
     BOOST_REQUIRE_MESSAGE(orphan, error.original);
     {
         LOCK(wallet->cs_wallet);
