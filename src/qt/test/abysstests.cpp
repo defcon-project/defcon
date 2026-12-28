@@ -91,6 +91,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#include <QAbstractEventDispatcher>
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -2839,6 +2840,90 @@ void AbyssTests::styleSheetImages()
     }
     QVERIFY(named > 0);
     QVERIFY2(missing.isEmpty(), qPrintable(missing.join("; ")));
+}
+
+void AbyssTests::longHintsWrap()
+{
+    // A hint with a very long line is wrapped when it is shown, and keeps its
+    // own line breaks. Before, that line went over the whole screen and beyond:
+    // the hint of the mixing target in the options. The others are shown as
+    // they were, and what a widget says is its hint does not change.
+    const auto uninstall = [](GUIUtil::ToolTipToRichTextFilter* filter) { qApp->removeEventFilter(filter); delete filter; };
+    const std::unique_ptr<GUIUtil::ToolTipToRichTextFilter, decltype(uninstall)> filter{new GUIUtil::ToolTipToRichTextFilter{80}, uninstall};
+    qApp->installEventFilter(filter.get()); // as the program has it, before any widget is made
+    const auto letters = [] { return QFontMetrics(QToolTip::font()).horizontalAdvance('x'); };
+    // Asks for it as the mouse does, and gives the bubble with it.
+    const auto hover = [](QWidget& widget) -> const QWidget* {
+        QHelpEvent help(QEvent::ToolTip, QPoint(1, 1), QPoint(1, 1));
+        QApplication::sendEvent(&widget, &help);
+        for (const QWidget* window : QApplication::topLevelWidgets()) if (window->inherits("QTipLabel")) return window;
+        return nullptr;
+    };
+    const auto words = [](const QString& hint) {
+        QTextDocument document;
+        document.setHtml(Qt::mightBeRichText(hint) ? hint : hint.toHtmlEscaped().replace("\n", "<br>"));
+        return document.toPlainText();
+    };
+    QLabel label;
+    const QString lines{"The first line of a hint that breaks its lines itself,<br>and the second one, which has more letters than the first."};
+    for (const QString& hint : QStringList{"Short, and <plain>", "Not <b>plain</b>", lines}) {
+        label.setToolTip(hint);
+        const QString kept{label.toolTip()};
+        QVERIFY(hover(label));
+        QCOMPARE(QToolTip::text(), kept);
+        QCOMPARE(kept, hint == lines ? "<qt style='white-space:pre'>" + lines + "</qt>" : hint);
+    }
+    const QString one{QString("A line with <b>many</b> words. ").repeated(20)}, plain{QString("Words & \"signs\" < in a line. ").repeated(20) + "\nand another one"};
+    QStringList wide{one, lines + "<br>" + one, plain};
+    if (GUIUtil::fontsLoaded()) wide << QString("WWW ").repeated(20).left(79); // few letters, but as wide as Chinese ones. Without fonts all are equal.
+    for (const QString& hint : wide) {
+        label.setToolTip(hint);
+        const QString kept{label.toolTip()};
+        const QWidget* shown{hover(label)};
+        QVERIFY(shown);
+        const QString what{QString("%1 letters wide: %2").arg(shown->width() / letters()).arg(QToolTip::text())};
+        QVERIFY2(QToolTip::text().contains(QString("<table width='%1'").arg(80 * letters())), qPrintable(what));
+        QVERIFY2(shown->width() < 100 * letters() + 40, qPrintable(what));
+        QCOMPARE(words(QToolTip::text()).trimmed(), words(kept).trimmed()); // with its own line breaks
+        QCOMPARE(label.toolTip(), kept);
+        // It goes away when Qt would have taken it away. (Its timer keeps a long time in whole seconds.)
+        const auto timers = QAbstractEventDispatcher::instance()->registeredTimers(const_cast<QWidget*>(shown));
+        const int expected{10000 + 40 * std::max(0, kept.size() - 100)};
+        QStringList intervals;
+        for (const auto& timer : timers) intervals << QString::number(timer.interval);
+        QVERIFY2(std::any_of(timers.begin(), timers.end(), [&](const auto& timer) { return std::abs(timer.interval - expected) <= 500; }),
+                 qPrintable(QString("%1, expected about %2").arg(intervals.join(", ")).arg(expected)));
+    }
+    // More words are put after a long one, or before it, and it is set again: they are all there, and it is still wrapped.
+    label.setToolTip(one);
+    label.setToolTip(label.toolTip() + "<br/>and more");
+    QVERIFY(hover(label));
+    QVERIFY(QToolTip::text().startsWith("<table") && words(QToolTip::text()).contains("many words") && words(QToolTip::text()).trimmed().endsWith("and more"));
+
+    // An amount before an explanation that is long, as the Overview has them in some languages. Before, the markup of the explanation was shown.
+    label.setToolTip("An explanation of more than eighty letters, so that it was put in an envelope by the time the page reads it.");
+    label.setToolTip("0.50000000 DFCN <\n" + label.toolTip());
+    QVERIFY2(words(label.toolTip()).startsWith("0.50000000 DFCN <") && words(label.toolTip()).trimmed().endsWith("reads it.") && !words(label.toolTip()).contains("qt"), qPrintable(label.toolTip()));
+
+    // All of the options, also in larger letters
+    if (!GUIUtil::fontsLoaded()) return; // the dialog needs them
+    RestoreAppearance restore;
+    OptionsDialog dialog(nullptr, true);
+    const QList<QWidget*> widgets{dialog.findChildren<QWidget*>()}; // before the first bubble, which is a child of the widget, too
+    for (const int scale : {0, 25}) {
+        GUIUtil::setFontScale(scale);
+        GUIUtil::updateFonts();
+        int wrapped{0};
+        for (QWidget* widget : widgets) {
+            if (widget->toolTip().isEmpty()) continue;
+            const QWidget* shown{hover(*widget)};
+            QVERIFY2(shown && words(QToolTip::text()).trimmed() == words(widget->toolTip()).trimmed(), qPrintable(widget->objectName()));
+            QVERIFY2(shown->width() < 100 * letters() + 40, qPrintable(QString("%1: %2 letters").arg(widget->objectName()).arg(shown->width() / letters())));
+            wrapped += QToolTip::text().startsWith("<table");
+        }
+        QVERIFY(wrapped > 0);
+    }
+    QToolTip::hideText();
 }
 
 void AbyssTests::calendarIconsAfterPreview()

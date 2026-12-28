@@ -312,8 +312,10 @@ namespace GUIUtil
     void showBackups();
 
     /** Qt event filter that intercepts ToolTipChange events, and replaces the tooltip with a rich text
-      representation if needed. This assures that Qt can word-wrap long tooltip messages.
-      Tooltips longer than the provided size threshold (in characters) are wrapped.
+      representation if needed: one longer than the provided size threshold (in characters). Its own
+      line breaks stay as they are, and Qt adds none.
+      A widget's tooltip with a line wider than about a hundred letters is wrapped at about eighty when
+      it is shown. What toolTip() gives stays as it is: some of the program reads it, and adds to it.
      */
     class ToolTipToRichTextFilter : public QObject
     {
