@@ -288,7 +288,7 @@ void CCoinJoinClientManager::UpdateActivity()
     LOCK(cs_deqsessions);
     for (const auto& session : deqSessions) {
         const int state{session.GetState()};
-        if (state == POOL_STATE_IDLE) continue;
+        if (state == POOL_STATE_IDLE || session.HelpsOthers()) continue;
         if (state == POOL_STATE_ACCEPTING_ENTRIES || state == POOL_STATE_SIGNING) {
             activity = Activity::MIXING;
             break;
@@ -329,6 +329,9 @@ void CCoinJoinClientSession::SetNull()
     mixingMasternode = nullptr;
     pendingDsaRequest = CPendingDsaRequest();
     m_session_budget = 0;
+    if (m_helps_others) m_clientman.HelpEnds();
+    m_helps_others = m_began_as_help = false;
+    m_help_coin.reset();
 
     CCoinJoinBaseSession::SetNull();
 }
@@ -361,14 +364,29 @@ bool CCoinJoinClientSession::LockCoin(const COutPoint& outpoint)
     return id.has_value();
 }
 
+bool CCoinJoinClientSession::HoldsCoin(const COutPoint& outpoint) const
+{
+    AssertLockHeld(m_wallet->cs_wallet);
+    return std::any_of(m_locked_coins.begin(), m_locked_coins.end(), [&](const auto& locked) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
+        return locked.first == outpoint && m_wallet->IsLockedForMixing(locked.first, locked.second);
+    });
+}
+
+bool CCoinJoinClientSession::CanPutIn(const COutPoint& outpoint) const
+{
+    AssertLockHeld(m_wallet->cs_wallet);
+    if (!HoldsCoin(outpoint) || m_wallet->IsPromised(outpoint) || m_wallet->IsSpent(outpoint.hash, outpoint.n) ||
+        m_wallet->GetWalletTx(outpoint.hash) == nullptr) return false;
+    std::map<COutPoint, bool> usable{{outpoint, false}};
+    m_wallet->chain().findMixingInputs(usable);
+    return usable.at(outpoint);
+}
+
 bool CCoinJoinClientSession::HoldsCollateral() const
 {
     AssertLockHeld(m_wallet->cs_wallet);
     return std::all_of(txMyCollateral.vin.begin(), txMyCollateral.vin.end(), [&](const CTxIn& txin) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
-        return !m_wallet->IsSpent(txin.prevout.hash, txin.prevout.n) &&
-               std::any_of(m_locked_coins.begin(), m_locked_coins.end(), [&](const auto& locked) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
-                   return locked.first == txin.prevout && m_wallet->IsLockedForMixing(locked.first, locked.second);
-               });
+        return !m_wallet->IsSpent(txin.prevout.hash, txin.prevout.n) && HoldsCoin(txin.prevout);
     });
 }
 
@@ -496,15 +514,18 @@ bool CCoinJoinClientSession::CheckTimeout()
 //
 // Check all queues and sessions for timeouts
 //
-void CCoinJoinClientManager::CheckTimeout()
+void CCoinJoinClientManager::CheckTimeout(bool help)
 {
     AssertLockNotHeld(cs_deqsessions);
     if (m_is_masternode) return;
 
-    if (!CCoinJoinClientOptions::IsEnabled() || !IsMixing()) return;
+    // A session that helps others holds a mixed coin, which the user may want to spend: its time goes on whatever else has stopped.
+    if (help ? !IsHelping() : (!CCoinJoinClientOptions::IsEnabled() || !IsMixing())) return;
 
     LOCK(cs_deqsessions);
     for (auto& session : deqSessions) {
+        if (session.HelpsOthers() != help) continue;
+        if (help && !HelpGoesOn() && session.DropRequest()) continue; // also if CoinJoin is on again when the masternode is connected
         if (session.CheckTimeout()) {
             strAutoDenomResult = _("Session timed out.");
         }
@@ -761,8 +782,10 @@ void CCoinJoinClientSession::CompletedTransaction(PoolMessage nMessageID)
     if (m_is_masternode) return;
 
     if (nMessageID == MSG_SUCCESS) {
-        m_clientman.UpdatedSuccessBlock();
-        m_wallet->m_no_mix_since = GetTime();
+        if (!HelpsOthers()) { // a help counts as no mix of the wallet's own coins
+            m_clientman.UpdatedSuccessBlock();
+            m_wallet->m_no_mix_since = GetTime();
+        }
         HandOverSpentInputs();
         keyHolderStorage.KeepAll();
         WalletCJLogPrint(m_wallet, "CompletedTransaction -- success\n");
@@ -836,6 +859,33 @@ void CCoinJoinClientManager::ReleaseUnspentInputs()
     LOCK(m_spent_inputs_mutex);
     m_spent_inputs.insert(m_spent_inputs.end(), still_locked.begin(), still_locked.end());
 }
+
+bool CCoinJoinClientManager::MayHelp()
+{
+    if (!m_alone) return false; // the wallets of a node share the queues, and another one may need them for its own coins
+    const auto now{GetTime<std::chrono::seconds>()};
+    LOCK(m_help_mutex);
+    while (!m_helped_at.empty() && now - m_helped_at.front() >= std::chrono::hours{24}) m_helped_at.pop_front();
+    return !m_helping && m_helped_at.size() < MAX_HELPS_PER_DAY && m_own_session_at && now - *m_own_session_at < HELP_AFTER_OWN;
+}
+
+bool CCoinJoinClientManager::HelpGoesOn() const
+{
+    return CCoinJoinClientOptions::IsEnabled() && IsMixing() && m_wallet->MixingStops() == m_stops_at_help && !m_company_since_help && m_alone;
+}
+
+void CCoinJoinClientManager::HelpBegins(uint64_t stops)
+{
+    m_stops_at_help = stops;
+    m_company_since_help = false;
+    if (!m_alone) m_company_since_help = true; // one that was loaded just now
+    LOCK(m_help_mutex);
+    m_helping = true;
+    m_helped_at.push_back(GetTime<std::chrono::seconds>());
+}
+
+void CCoinJoinClientManager::HelpEnds() { WITH_LOCK(m_help_mutex, m_helping = false); }
+void CCoinJoinClientManager::OwnSessionBegins() { WITH_LOCK(m_help_mutex, m_own_session_at = GetTime<std::chrono::seconds>()); }
 
 void CCoinJoinClientManager::UpdatedSuccessBlock()
 {
@@ -987,7 +1037,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
                                                                     const CTxMemPool& mempool, bool fDryRun,
                                                                     bool fDfcnOpen, const std::function<bool()>& toss,
                                                                     CAmount& nBalanceNeedsAnonymized,
-                                                                    std::optional<std::array<CAmount, 3>>& dfcn_work)
+                                                                    std::optional<std::array<CAmount, 3>>& dfcn_work, bool& nothing_to_mix)
 {
     {
         LOCK(m_wallet->cs_wallet);
@@ -1070,6 +1120,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
                 WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- Nothing to do\n");
                 // nothing to do, just keep it in idle mode
                 if (!fDryRun) m_clientman.SetAttemptEnd(Activity::TARGET_REACHED);
+                nothing_to_mix = true;
                 return false;
             }
             nBalanceNeedsAnonymized = MAX_MONEY; // all of them, those too that become coins to mix while the queues are looked at
@@ -1100,6 +1151,7 @@ std::optional<bool> CCoinJoinClientSession::ChooseAndPrepareAttempt(ChainstateMa
                 return PrepareAttempt(chainman, mempool, bal.m_denominated_untrusted_pending, /*fOrdinaryCollateralOnly=*/true);
             }
             if (!fDryRun) m_clientman.SetAttemptEnd(nBalanceNeedsAnonymized == 0 ? Activity::TARGET_REACHED : Activity::NO_FUNDS);
+            nothing_to_mix = true;
             strAutoDenomResult = _("Not enough funds to mix.");
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::DoAutomaticDenominating -- %s\n", strAutoDenomResult.original);
             return false;
@@ -1232,23 +1284,36 @@ bool CCoinJoinClientSession::DoAttempt(ChainstateManager& chainman, CConnman& co
 {
     CAmount nBalanceNeedsAnonymized{0};
     std::optional<std::array<CAmount, 3>> dfcn_work;
+    bool nothing_to_mix{false};
     if (const auto result{ChooseAndPrepareAttempt(chainman, mempool, fDryRun, fDfcnOpen, toss, nBalanceNeedsAnonymized,
-                                                  dfcn_work)}) {
+                                                  dfcn_work, nothing_to_mix)}) {
+        // With nothing of its own to mix the wallet can still be the partner that others lack.
+        if (nothing_to_mix && !fDryRun && HelpOthers(chainman, mempool, connman, /*of_others=*/{}, /*large=*/fDfcnOpen, /*prepared=*/false)) return true;
         return *result;
     }
 
     if (dfcn_work) {
         // The DFCN-scale attempt: a queue of a bit it has work for, else a new one for such a bit (CJ4-B2b3).
-        if (JoinExistingDfcnScaleQueue(*dfcn_work, connman)) return true;
-        if (StartNewDfcnScaleQueue(*dfcn_work, connman)) return true;
+        if (JoinExistingDfcnScaleQueue(*dfcn_work, connman) || StartNewDfcnScaleQueue(*dfcn_work, connman)) {
+            m_clientman.OwnSessionBegins();
+            return true;
+        }
     } else {
         // Always attempt to join an existing queue
-        if (JoinExistingQueue(nBalanceNeedsAnonymized, connman)) {
+        std::vector<CCoinJoinQueue> of_others;
+        if (JoinExistingQueue(nBalanceNeedsAnonymized, connman, of_others)) {
+            m_clientman.OwnSessionBegins();
             return true;
         }
 
+        // Where others wait for a partner with an amount that this wallet has none of to mix, a mixed coin will do, before it lets others wait, too.
+        if (HelpOthers(chainman, mempool, connman, of_others, /*large=*/fDfcnOpen, /*prepared=*/true)) return true;
+
         // If we were unable to find/join an existing queue then start a new one.
-        if (StartNewQueue(nBalanceNeedsAnonymized, connman)) return true;
+        if (StartNewQueue(nBalanceNeedsAnonymized, connman)) {
+            m_clientman.OwnSessionBegins();
+            return true;
+        }
     }
 
     // no session: the collateral is free for the next attempt
@@ -1262,7 +1327,8 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
 {
     if (m_is_masternode) return false; // no client-side mixing on masternodes
     if (!CCoinJoinClientOptions::IsEnabled() || !IsMixing()) return false;
-    if (!fDryRun) m_attempt_end = Activity::SEARCHING; // what an earlier attempt found is over, wherever this one ends
+    // What an earlier attempt found is over, wherever this one ends. But while a session helps others there is no other attempt (below).
+    if (!fDryRun && !IsHelping()) m_attempt_end = Activity::SEARCHING;
 
     if (!m_mn_sync.IsBlockchainSynced()) {
         strAutoDenomResult = _("Can't mix while sync in progress.");
@@ -1299,6 +1365,10 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
             return false;
         }
 
+        // The session that helps others can hold the only collateral. It is free again soon, so none is made for the rest of the sessions, which could break
+        // up a mixed coin: they wait.
+        if (!fDryRun && IsHelping()) break;
+
         if (WaitForAnotherBlock()) {
             strAutoDenomResult = _("Last successful action was too recent.");
             WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::DoAutomaticDenominating -- %s\n", strAutoDenomResult.original);
@@ -1307,9 +1377,9 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
 
         // Only an idle session makes an attempt, so this is about the other ones, those that began in this round, too. One that has ended with an
         // error holds nothing any more.
-        m_session_at_work = std::any_of(deqSessions.begin(), deqSessions.end(), [](const auto& s) {
-            return s.GetState() != POOL_STATE_IDLE && s.GetState() != POOL_STATE_ERROR;
-        });
+        const auto at_work = [](const auto& s) { return s.GetState() != POOL_STATE_IDLE && s.GetState() != POOL_STATE_ERROR; };
+        m_session_at_work = std::any_of(deqSessions.begin(), deqSessions.end(), at_work);
+        m_denoms_at_work = std::accumulate(deqSessions.begin(), deqSessions.end(), 0, [&](int bits, const auto& s) { return at_work(s) ? bits | s.nSessionDenom : bits; });
         fResult &= session.DoAutomaticDenominating(chainman, connman, mempool, fDryRun);
     }
 
@@ -1360,7 +1430,87 @@ static size_t DfcnScaleWorkIndex(int nDenom)
     return i;
 }
 
-bool CCoinJoinClientSession::JoinExistingQueue(CAmount nBalanceNeedsAnonymized, CConnman& connman)
+bool CCoinJoinClientSession::HelpOthers(ChainstateManager& chainman, const CTxMemPool& mempool, CConnman& connman,
+                                        const std::vector<CCoinJoinQueue>& of_others, bool large, bool prepared)
+{
+    // The request must not come when the queue has ended: it would start a new one then.
+    static constexpr int64_t MAX_AGE{10}, LAST_REQUEST{25};
+    static_assert(MAX_AGE < LAST_REQUEST && LAST_REQUEST < COINJOIN_QUEUE_TIMEOUT);
+
+    // A help takes two keys, for the collateral's change and for the mixed coin. There have to be so many since the last backup that no backup is due either
+    // when all the sessions that a wallet can have at once have taken theirs, each for the coins of an entry and the change of a collateral.
+    static constexpr int KEYS{COINJOIN_KEYS_THRESHOLD_WARNING + MAX_COINJOIN_SESSIONS * (static_cast<int>(COINJOIN_ENTRY_MAX_SIZE) + 1)};
+
+    // Mixing can be stopped and started again at any time, also by a new key pool. None of its keys is in a backup then: this comes before the look at those.
+    const uint64_t stops{m_wallet->MixingStops()};
+    if (!CCoinJoinClientOptions::IsEnabled() || m_queueman == nullptr || m_queueman->GetQueueSize() == 0 || !m_clientman.MayHelp()) return false;
+    // The five small amounts, and the three others. Not those of the sessions at work: one may still need the coin, if the user has changed the rounds since.
+    const int asked{(((1 << 5) - 1) | (large ? CoinJoin::DfcnScaleWorkBits({1, 1, 1}) : 0)) & ~m_clientman.DenomsAtWork()};
+    const auto coins{m_wallet->SelectCoinsToHelpWith(asked, CCoinJoinClientOptions::GetRounds())};
+    int bits{0};
+    for (const auto& [denom, _] : coins) bits |= denom;
+    if (bits == 0) return false;
+
+    // Those that the walk for its own coins has tried and passed in this attempt, then the others
+    std::vector<CCoinJoinQueue> queues;
+    std::copy_if(of_others.begin(), of_others.end(), std::back_inserter(queues), [&](const CCoinJoinQueue& dsq) {
+        return coins.count(dsq.nDenom) > 0 && !dsq.fReady && GetAdjustedTime() <= dsq.nTime + MAX_AGE;
+    });
+    const size_t tried{queues.size()};
+    const auto untried{m_queueman->GetQueuesToHelp(bits, MAX_AGE)};
+    queues.insert(queues.end(), untried.begin(), untried.end());
+
+    // As JoinExistingQueue: at a masternode of the list that is not one of the next payments' winners
+    const auto mnList = m_dmnman.GetListAtChainTip();
+    const int nWeightedMnCount = mnList.GetValidPaymentWeightedMNsCount();
+    CDeterministicMNCPtr dmn;
+    const auto it{std::find_if(queues.begin(), queues.end(), [&](const CCoinJoinQueue& dsq) {
+        dmn = mnList.GetValidMNByCollateral(dsq.masternodeOutpoint);
+        return dmn && dmn->pdmnState->nLastPaidHeight + nWeightedMnCount >= mnList.GetHeight() + WinnersToSkip();
+    })};
+    if (it == queues.end()) return false;
+    const CCoinJoinQueue dsq{*it};
+
+    {
+        LOCK2(m_wallet->cs_wallet, cs_coinjoin);
+        if (m_wallet->nKeysLeftSinceAutoBackup < KEYS || m_wallet->IsCollateralPromised()) return false; // the masternode could spend what is in a payment
+        // A masternode can charge the collateral, so there has to be one more: else the wallet's own mixing could end for want of one, or a mixed coin be
+        // broken up for a new one. A session that is prepared has locked its own already. For the others none is taken, and no key, before this is known.
+        CCoinControl coin_control;
+        coin_control.nCoinType = CoinType::ONLY_COINJOIN_COLLATERAL;
+        coin_control.m_min_depth = 1;
+        std::vector<COutput> collaterals;
+        m_wallet->AvailableCoins(collaterals, &coin_control);
+        if (collaterals.size() < (prepared ? 1 : 2)) return false;
+        if (!prepared && PrepareAttempt(chainman, mempool, m_wallet->GetBalance().m_denominated_untrusted_pending, /*fOrdinaryCollateralOnly=*/true,
+                                        /*past_target=*/true)) return false;
+    }
+    if (static_cast<size_t>(it - queues.begin()) >= tried && !m_queueman->TryQueue(dsq)) {
+        if (!prepared) UnlockCoins();
+        return false;
+    }
+    m_clientman.HelpBegins(stops);
+    m_clientman.AddUsedMasternode(dsq.masternodeOutpoint);
+    {
+        LOCK(cs_coinjoin);
+        m_helps_others = m_began_as_help = true;
+        m_help_until = dsq.nTime + LAST_REQUEST;
+    }
+
+    nSessionDenom = dsq.nDenom;
+    m_session_budget = 0;
+    mixingMasternode = dmn;
+    pendingDsaRequest = CPendingDsaRequest(dmn->pdmnState->addr, CCoinJoinAccept(nSessionDenom, txMyCollateral));
+    connman.AddPendingMasternode(dmn->proTxHash);
+    SetState(POOL_STATE_QUEUE);
+    nTimeLastSuccessfulStep = GetTime();
+    WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::HelpOthers -- pending connection, to help others with a mixed coin: nSessionDenom: %d (%s), addr=%s\n",
+                     nSessionDenom, CoinJoin::DenominationToString(nSessionDenom), dmn->pdmnState->addr.ToStringAddrPort());
+    strAutoDenomResult = _("Trying to connect…");
+    return true;
+}
+
+bool CCoinJoinClientSession::JoinExistingQueue(CAmount nBalanceNeedsAnonymized, CConnman& connman, std::vector<CCoinJoinQueue>& of_others)
 {
     if (!CCoinJoinClientOptions::IsEnabled()) return false;
     if (m_queueman == nullptr) return false;
@@ -1395,6 +1545,7 @@ bool CCoinJoinClientSession::JoinExistingQueue(CAmount nBalanceNeedsAnonymized, 
         // Try to match their denominations if possible, select exact number of denominations
         if (!m_wallet->SelectTxDSInsByDenomination(dsq.nDenom, nBalanceNeedsAnonymized, vecTxDSInTmp)) {
             WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::JoinExistingQueue -- Couldn't match denomination %d (%s)\n", dsq.nDenom, CoinJoin::DenominationToString(dsq.nDenom));
+            of_others.push_back(dsq);
             continue;
         }
 
@@ -1634,6 +1785,14 @@ bool CCoinJoinClientSession::StartNewDfcnScaleQueue(const std::array<CAmount, 3>
     return false;
 }
 
+bool CCoinJoinClientSession::DropRequest()
+{
+    if (!pendingDsaRequest) return false;
+    UnlockCoins();
+    WITH_LOCK(cs_coinjoin, SetNull());
+    return true;
+}
+
 bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
 {
     if (!pendingDsaRequest) return false;
@@ -1642,15 +1801,34 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
     // between. While it is busy the request waits for the next round of the maintenance.
     TRY_LOCK(m_wallet->cs_wallet, lockWallet);
     if (!lockWallet) return false;
-    if (!HoldsCollateral()) {
-        WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- the coin of the collateral was taken, the request to %s is dropped\n",
-                         __func__, pendingDsaRequest.GetAddr().ToStringAddrPort());
+    // A wallet that would only help asks for that no more once the mixing was stopped, when the queue can have ended, or if it has no coin for that any more:
+    // the user can have changed the rounds, the wallet's flags and what it watches since the queue was chosen.
+    const bool helps{HelpsOthers()};
+    const int rounds{CCoinJoinClientOptions::GetRounds()};
+    std::optional<CTxDSIn> help_coin;
+    if (helps) {
+        const auto coins{m_wallet->SelectCoinsToHelpWith(nSessionDenom, rounds)}; // first, as it can take time
+        if (!coins.empty() && !m_queue_ready && m_clientman.HelpGoesOn() && !m_wallet->IsCollateralPromised() && !pendingDsaRequest.IsExpired() &&
+            GetAdjustedTime() <= WITH_LOCK(cs_coinjoin, return m_help_until)) {
+            help_coin = coins.begin()->second;
+        }
+    }
+    const bool no_help{helps && !help_coin};
+    if (no_help || !HoldsCollateral()) {
+        WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- %s, the request to %s is dropped\n", __func__,
+                         no_help ? "it cannot help any more" : "the coin of the collateral was taken", pendingDsaRequest.GetAddr().ToStringAddrPort());
         UnlockCoins();
         WITH_LOCK(cs_coinjoin, SetNull());
         return false;
     }
 
-    bool fDone = connman.ForNode(pendingDsaRequest.GetAddr(), [this, &connman](CNode* pnode) {
+    bool fDone = connman.ForNode(pendingDsaRequest.GetAddr(), [&](CNode* pnode) {
+        // The rounds are set without the wallet's lock: from this look on nobody sets others until the request is on its way.
+        std::unique_lock<std::mutex> same_rounds;
+        if (help_coin) {
+            same_rounds = CCoinJoinClientOptions::HoldTarget();
+            if (CCoinJoinClientOptions::GetRounds() != rounds) return false; // the coin is chosen anew the next time
+        }
         WalletCJLogPrint(m_wallet, "-- processing dsa queue for addr=%s\n", pnode->addr.ToStringAddrPort());
         nTimeLastSuccessfulStep = GetTime();
         CNetMsgMaker msgMaker(pnode->GetCommonVersion());
@@ -1660,6 +1838,9 @@ bool CCoinJoinClientSession::ProcessPendingDsaRequest(CConnman& connman)
 
     if (fDone) {
         pendingDsaRequest = CPendingDsaRequest();
+        // From now on the masternode can wait for an entry, and charge the collateral if none comes. So the coin is set aside for that, still under the
+        // lock of the look at it: it goes in whatever settings the user changes meanwhile, and nothing else takes it.
+        if (help_coin && LockCoin(help_coin->prevout)) WITH_LOCK(cs_coinjoin, m_help_coin = help_coin);
     } else if (pendingDsaRequest.IsExpired()) {
         WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- failed to connect to %s\n", __func__,
                          pendingDsaRequest.GetAddr().ToStringAddrPort());
@@ -1733,6 +1914,12 @@ bool CCoinJoinClientSession::SubmitDenominate(CConnman& connman)
         return false;
     }
 
+    if (HelpsOthers()) {
+        // one coin, with more rounds than those that are gone through below
+        const int rounds{vecTxDSIn.front().nRounds};
+        return PrepareDenominate(rounds, rounds, strError, vecTxDSIn, vecPSInOutPairsTmp) && SendDenominate(vecPSInOutPairsTmp, connman);
+    }
+
     std::vector<std::pair<int, size_t> > vecInputsByRounds;
 
     for (const auto i : irange::range(CCoinJoinClientOptions::GetRounds() + CCoinJoinClientOptions::GetRandomRounds())) {
@@ -1796,15 +1983,42 @@ bool CCoinJoinClientSession::SelectDenominate(std::string& strErrorRet, std::vec
 
     vecTxDSInRet.clear();
 
+    const bool helps{HelpsOthers()};
+    if (helps) {
+        const auto coin{WITH_LOCK(cs_coinjoin, return m_help_coin)};
+        if (!coin) {
+            strErrorRet = "No coin was set aside to help others with";
+            return false;
+        }
+        if (CanPutIn(coin->prevout)) { // it was set aside with the request
+            vecTxDSInRet.push_back(*coin);
+            return true;
+        }
+        // The user has unlocked it, a payment was made of it, the wallet has lost it, or the node does not take it any more, as after a reorganization. It is
+        // left for the user then.
+        // Without an entry the masternode could charge the collateral. So it is one coin of those that the wallet mixes itself, if there is any of that amount
+        // by now that no payment was made of.
+        m_wallet->PromiseCoin(coin->prevout, CoinJoin::DenominationToAmount(nSessionDenom));
+        for (const auto& [outpoint, id] : m_locked_coins) {
+            if (outpoint == coin->prevout) m_wallet->UnlockCoinForMixing(outpoint, id);
+        }
+        m_session_budget = CoinJoin::DenominationToAmount(nSessionDenom);
+    }
+
     // The budget the session chose its queue with (JoinExistingQueue, StartNewQueue), at most what one session of its
     // bit mixes: the ready step does not take more than the queue was joined or started for (none without a budget).
     const CAmount nBudget{std::min<CAmount>(m_session_budget, CoinJoin::GetMaxPoolAmount(nSessionDenom))};
-    bool fSelected = m_wallet->SelectTxDSInsByDenomination(nSessionDenom, nBudget, vecTxDSInRet);
+    bool fSelected = m_wallet->SelectTxDSInsByDenomination(nSessionDenom, nBudget, vecTxDSInRet, /*promised=*/!WITH_LOCK(cs_coinjoin, return m_began_as_help));
     if (!fSelected) {
         strErrorRet = "Can't select current denominated inputs";
         return false;
     }
 
+    if (helps) { // from here on it is a session for a coin of the wallet's own, but still for none that a payment was made of
+        WITH_LOCK(cs_coinjoin, m_helps_others = false; m_help_coin.reset());
+        m_clientman.HelpEnds();
+        m_clientman.OwnSessionBegins();
+    }
     return true;
 }
 
@@ -2535,6 +2749,7 @@ void CCoinJoinClientQueueManager::DoMaintenance()
 void CCoinJoinClientManager::DoMaintenance(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool)
 {
     ReleaseUnspentInputs(); // also while CoinJoin is off
+    CheckTimeout(/*help=*/true); // this, too, and while the node is not synced
 
     if (!CCoinJoinClientOptions::IsEnabled()) return;
     if (m_is_masternode) return; // no client-side mixing on masternodes
@@ -2542,7 +2757,7 @@ void CCoinJoinClientManager::DoMaintenance(ChainstateManager& chainman, CConnman
     if (!m_mn_sync.IsBlockchainSynced() || ShutdownRequested()) return;
 
     m_tick++;
-    CheckTimeout();
+    CheckTimeout(/*help=*/false);
     ProcessPendingDsaRequest(connman);
     if (m_do_auto_next_run == m_tick) {
         DoAutomaticDenominating(chainman, connman, mempool);

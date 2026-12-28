@@ -15,6 +15,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -182,6 +183,12 @@ private:
 
     /// Locks a coin for the session; false if it is locked already
     bool LockCoin(const COutPoint& outpoint) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
+    /// Whether the session still has its lock of this coin: nobody else locked or released it
+    bool HoldsCoin(const COutPoint& outpoint) const EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
+    /// Whether this coin, which the session has set aside, can be an input of its entry now: it is still held and not spent, no payment was made of it, the
+    /// wallet still has it, and the node takes it. The user can have unlocked it, a command have made a payment of it that names its inputs, or have
+    /// removed the transaction that made it.
+    bool CanPutIn(const COutPoint& outpoint) const EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
     /// Whether the session still holds the coins of its collateral: nobody else locked, released or spent them
     bool HoldsCollateral() const EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
     /// After a success: hands the locks of the inputs it signed over to the client manager, which keeps them (HoldSpentInputs)
@@ -196,6 +203,10 @@ private:
     std::atomic<CAmount> m_session_budget{0}; // the budget the session joined or started its queue with
 
     std::atomic<bool> m_queue_ready{false}; // the masternode has said that its queue is complete
+    bool m_helps_others GUARDED_BY(cs_coinjoin){false}; // see HelpsOthers
+    bool m_began_as_help GUARDED_BY(cs_coinjoin){false}; // it did when it joined its queue, whatever it put in later
+    int64_t m_help_until GUARDED_BY(cs_coinjoin){0}; // when it is too late to ask for that, as the queue can end
+    std::optional<CTxDSIn> m_help_coin GUARDED_BY(cs_coinjoin); // what it puts in: set aside when the masternode was asked
 
     // Test seams (wallet/test/coinjoin_tests.cpp): the ready step's selection and the whole ready step with a given
     // session budget, one dry PrepareDenominate over a range of round counts, the collateral maker and the creator.
@@ -215,6 +226,8 @@ private:
     friend bool StartNewDfcnScaleQueueForTest(CCoinJoinClientSession& session, const std::array<CAmount, 3>& work,
                                               CConnman& connman);
     friend void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, int session_id, const CDeterministicMNCPtr& masternode);
+    friend void AcceptedByMasternodeForTest(CCoinJoinClientSession& session, int session_id);
+    friend void SignedMixIsDoneForTest(CCoinJoinClientSession& session, const COutPoint& input);
     friend uint256 CollateralTxHashForTest(const CCoinJoinClientSession& session);
     friend COutPoint CollateralCoinForTest(const CCoinJoinClientSession& session);
     // The end of a mix with the given input, signed or not, and another locked coin, the collateral's.
@@ -249,11 +262,12 @@ private:
     bool DoAttempt(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool, bool fDryRun,
                    bool fDfcnOpen, const std::function<bool()>& toss) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
     /// The attempt's part under the wallet's lock: its result when it ends there; nullopt when the queue search follows,
-    /// the DFCN-scale attempt's with dfcn_work set, otherwise the old one's with nBalanceNeedsAnonymized
+    /// the DFCN-scale attempt's with dfcn_work set, otherwise the old one's with nBalanceNeedsAnonymized. nothing_to_mix is
+    /// set where it ends for want of something to mix
     std::optional<bool> ChooseAndPrepareAttempt(ChainstateManager& chainman, const CTxMemPool& mempool, bool fDryRun,
                                                 bool fDfcnOpen, const std::function<bool()>& toss,
                                                 CAmount& nBalanceNeedsAnonymized,
-                                                std::optional<std::array<CAmount, 3>>& dfcn_work)
+                                                std::optional<std::array<CAmount, 3>>& dfcn_work, bool& nothing_to_mix)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
     /// Both attempts' collateral step, v23.0.0's: the collateral inputs, the session's cleanup, the wait for unconfirmed
     /// old denominations, the collateral transaction; its result when the attempt ends there, nullopt when it goes on.
@@ -263,7 +277,12 @@ private:
                                        bool past_target = false)
         EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet, cs_coinjoin);
 
-    bool JoinExistingQueue(CAmount nBalanceNeedsAnonymized, CConnman& connman);
+    /// of_others: the queues that it goes past because the wallet has no coin of their amount to mix
+    bool JoinExistingQueue(CAmount nBalanceNeedsAnonymized, CConnman& connman, std::vector<CCoinJoinQueue>& of_others);
+    /// Joins a queue of an amount that the wallet has only fully mixed coins of, one of these or another one that was not tried, so that others find
+    /// a partner. `large`: the DFCN-scale amounts, too. `prepared`: the session has its collateral; if not, nothing is made for one
+    bool HelpOthers(ChainstateManager& chainman, const CTxMemPool& mempool, CConnman& connman,
+                    const std::vector<CCoinJoinQueue>& of_others, bool large, bool prepared) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
     bool StartNewQueue(CAmount nBalanceNeedsAnonymized, CConnman& connman);
     /// The DFCN-scale attempt's queues: a queue of a bit it has work for, or a new one for such a bit; the bit's work is
     /// the session's budget
@@ -271,7 +290,7 @@ private:
     bool StartNewDfcnScaleQueue(const std::array<CAmount, 3>& work, CConnman& connman);
 
     /// step 0: select denominated inputs and txouts
-    bool SelectDenominate(std::string& strErrorRet, std::vector<CTxDSIn>& vecTxDSInRet);
+    bool SelectDenominate(std::string& strErrorRet, std::vector<CTxDSIn>& vecTxDSInRet) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet);
     /// step 1: prepare denominated inputs and outputs
     bool PrepareDenominate(int nMinRounds, int nMaxRounds, std::string& strErrorRet, const std::vector<CTxDSIn>& vecTxDSIn,
                            std::vector<std::pair<CTxDSIn, CTxOut>>& vecPSInOutPairsRet, bool fDryRun = false)
@@ -314,10 +333,15 @@ public:
     bool DoAutomaticDenominating(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool,
                                  bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
 
+    /// Whether the session has joined the mixing of others with a coin that is fully mixed already
+    bool HelpsOthers() const EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin) { return WITH_LOCK(cs_coinjoin, return m_helps_others); }
+
     /// As a client, submit part of a future mixing transaction to a Masternode to start the process
     bool SubmitDenominate(CConnman& connman);
 
     bool ProcessPendingDsaRequest(CConnman& connman);
+    /// Ends the session if its masternode was not asked yet. False if it was.
+    bool DropRequest() EXCLUSIVE_LOCKS_REQUIRED(!cs_coinjoin);
 
     bool CheckTimeout();
 
@@ -396,6 +420,15 @@ private:
     std::atomic<bool> m_seen_locked{false}; // whether the wallet was locked when UpdateActivity last could look
     std::atomic<bool> m_alone{false}; // see SetAlone
     std::atomic<bool> m_session_at_work{false}; // see IsSessionAtWork
+    std::atomic<int> m_denoms_at_work{0}; // see DenomsAtWork
+
+    //! The help for others (MayHelp), since the wallet was loaded
+    mutable Mutex m_help_mutex;
+    bool m_helping GUARDED_BY(m_help_mutex){false};
+    std::atomic<uint64_t> m_stops_at_help{0};
+    std::atomic<bool> m_company_since_help{false};
+    std::deque<std::chrono::seconds> m_helped_at GUARDED_BY(m_help_mutex); // the last day's
+    std::optional<std::chrono::seconds> m_own_session_at GUARDED_BY(m_help_mutex); // the last session for coins of its own
     friend void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, int session_id, const CDeterministicMNCPtr& masternode);
 
     bool WaitForAnotherBlock() const;
@@ -453,10 +486,28 @@ public:
     void ResetPool() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 
     //! Whether the node has no other wallet's client. The wallet manager says it, under the lock of its clients, which it also has during an attempt.
-    void SetAlone(bool alone) { m_alone = alone; }
+    void SetAlone(bool alone)
+    {
+        m_alone = alone;
+        if (!alone) m_company_since_help = true;
+    }
     bool IsAlone() const { return m_alone; }
     //! Whether another session of the wallet was at work when the attempt that runs now began. An attempt runs under the lock of all sessions.
     bool IsSessionAtWork() const { return m_session_at_work; }
+    //! The amounts (bits) of those other sessions
+    int DenomsAtWork() const { return m_denoms_at_work; }
+    //! How often in 24 hours a wallet joins the mixing of others only to help, and for how long after the last session for its own coins
+    static constexpr size_t MAX_HELPS_PER_DAY{20};
+    static constexpr std::chrono::hours HELP_AFTER_OWN{48};
+    //! Whether a session may do that now: within these limits, one at a time, after a session for coins of its own since the wallet was loaded, and only
+    //! in the node's only wallet
+    bool MayHelp() EXCLUSIVE_LOCKS_REQUIRED(!m_help_mutex);
+    bool IsHelping() const EXCLUSIVE_LOCKS_REQUIRED(!m_help_mutex) { return WITH_LOCK(m_help_mutex, return m_helping); }
+    //! Whether the help that has begun can still be asked for: CoinJoin is on, mixing was not stopped since, and no other wallet was loaded.
+    bool HelpGoesOn() const;
+    void HelpBegins(uint64_t stops) EXCLUSIVE_LOCKS_REQUIRED(!m_help_mutex); // `stops`: the wallet's MixingStops() before it was looked for one
+    void HelpEnds() EXCLUSIVE_LOCKS_REQUIRED(!m_help_mutex);
+    void OwnSessionBegins() EXCLUSIVE_LOCKS_REQUIRED(!m_help_mutex);
     //! What the last attempt of a session found: SEARCHING if it had something to do.
     void SetAttemptEnd(interfaces::CoinJoin::Activity end) { m_attempt_end = end; }
     //! Tell the wallet what its mixing does now. What a session does at a masternode comes before what the last attempt found.
@@ -471,12 +522,13 @@ public:
 
     /// Passively run mixing in the background according to the configuration in settings
     bool DoAutomaticDenominating(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool,
-                                 bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+                                 bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_help_mutex);
 
     bool TrySubmitDenominate(const CService& mnAddr, CConnman& connman) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
     bool MarkAlreadyJoinedQueueAsTried(CCoinJoinQueue& dsq) const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 
-    void CheckTimeout() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+    /// Ends the sessions that wait too long: the one that helps others, or those for coins of the wallet's own
+    void CheckTimeout(bool help) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_help_mutex);
 
     void ProcessPendingDsaRequest(CConnman& connman) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 
@@ -494,7 +546,7 @@ public:
     void UpdatedBlockTip(const CBlockIndex* pindex);
 
     void DoMaintenance(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_spent_inputs_mutex);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_spent_inputs_mutex, !m_help_mutex);
 
     void GetJsonInfo(UniValue& obj) const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 };

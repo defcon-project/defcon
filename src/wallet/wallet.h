@@ -884,8 +884,13 @@ private:
     //! Whatever processes one of them again writes it again, changed or not (AddToWallet, MarkConflicted), so
     //! that a repeated rescan or import does not report a success the database does not hold.
     std::set<uint256> m_unsaved_txs GUARDED_BY(cs_wallet);
+    //! The coins of CoinJoin amounts and collaterals that PromiseCoins was told of, and those that a help left for the user (PromiseCoin), with these amounts:
+    //! the wallet can lose the transaction that made one. One that is spent stays among them, too: where the transaction that spends it is abandoned, the
+    //! payment can still be sent.
+    std::map<COutPoint, CAmount> m_promised_coins GUARDED_BY(cs_wallet);
     //! Transient CoinJoin state; stopping from NewKeyPool must not lock the client map.
     std::atomic<bool> m_mixing{false};
+    std::atomic<uint64_t> m_mixing_stops{0};
     std::atomic<int64_t> m_scanning_start{0};
     std::atomic<double> m_scanning_progress{0};
     friend class WalletRescanReserver;
@@ -1116,7 +1121,13 @@ public:
 
     //! Return false if already mixing or locked for mixing.
     bool StartMixing();
-    void StopMixing() { m_mixing = false; }
+    void StopMixing()
+    {
+        m_mixing = false;
+        ++m_mixing_stops;
+    }
+    //! How often it was stopped, by whomever: the client, or the wallet itself for a new key pool
+    uint64_t MixingStops() const { return m_mixing_stops; }
     bool IsMixing() const { return m_mixing; }
 
     //! What mixing does, and since when the wallet has finished no mix: its last one, or the start of mixing. The CoinJoin client
@@ -1226,8 +1237,21 @@ public:
     bool SelectCoinsMinConf(const CAmount& nTargetValue, const CoinEligibilityFilter& eligibility_filter, std::vector<COutput> coins, std::set<CInputCoin>& setCoinsRet, CAmount& nValueRet, const CoinSelectionParams& coin_selection_params, bool& bnb_used, CoinType nCoinType = CoinType::ALL_COINS) const;
 
     // Coin selection
-    bool SelectTxDSInsByDenomination(int nDenom, CAmount nValueMax, std::vector<CTxDSIn>& vecTxDSInRet);
+    //! `promised`: also of the coins of a payment that is not sent yet (PromiseCoins)
+    bool SelectTxDSInsByDenomination(int nDenom, CAmount nValueMax, std::vector<CTxDSIn>& vecTxDSInRet, bool promised = true);
     bool SelectDenominatedAmounts(CAmount nValueMax, std::set<CAmount>& setAmountsRet) const;
+    /** A fully mixed coin of each of these denominations (bits) that can go into a mix of others: it is confirmed, and fully mixed after one more round,
+     *  too, whatever its new outpoint is. Only of amounts of which the wallet has no coin to mix, and never one that was promised to a payment, nor any with
+     *  descriptors, in a wallet that watches addresses, or in one that avoids used ones. `rounds`: how many the user asks for */
+    std::map<int, CTxDSIn> SelectCoinsToHelpWith(int bits, int rounds) const;
+    //! A payment was made of these inputs that is not sent yet: the user is asked first, or a command gives it to whoever signs and sends it. No lock is on
+    //! them meanwhile. The wallet helps nobody with these coins from then on, until it is loaded again, for it is not told if the payment is dropped.
+    void PromiseCoins(const std::vector<CTxIn>& inputs) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    //! The same for one coin, also for one that was set aside to help others with but could not go in: it is left for the user
+    void PromiseCoin(const COutPoint& coin, CAmount amount) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) { m_promised_coins.emplace(coin, amount); }
+    bool IsPromised(const COutPoint& coin) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet) { return m_promised_coins.count(coin) > 0; }
+    //! Whether one of them would do as a collateral, and is not spent now
+    bool IsCollateralPromised() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /** The DFCN-scale mixing work (CJ4-B2b): for bits 5, 6 and 7, the sum of the wallet's coins of that amount that are
      *  not fully mixed and are durable mixing candidates (P2PKH, own key, spendable, not locked, an input the node takes
      *  now). No cut: a session's budget is cut where it chooses its queue and at the ready step. */

@@ -67,6 +67,8 @@ public:
     static int GetAmount() { return CCoinJoinClientOptions::Get().nCoinJoinAmount; }
     //! The target and the number of rounds as they were at one time
     static std::pair<int, int> GetAmountAndRounds();
+    //! While this is held, nobody sets another target or number of rounds.
+    static std::unique_lock<std::mutex> HoldTarget() { return std::unique_lock<std::mutex>{CCoinJoinClientOptions::Get().m_target_mutex}; }
     static int GetDenomsGoal() { return CCoinJoinClientOptions::Get().nCoinJoinDenomsGoal; }
     static int GetDenomsHardCap() { return CCoinJoinClientOptions::Get().nCoinJoinDenomsHardCap; }
 
