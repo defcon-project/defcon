@@ -10,6 +10,7 @@
 #include <validation.h>
 #include <wallet/fees.h>
 #include <wallet/wallet.h>
+#include <util/system.h>
 #include <util/translation.h>
 
 #include <algorithm>
@@ -208,10 +209,19 @@ bool CTransactionBuilder::CouldAddOutputs(const std::vector<CAmount>& vecOutputA
     return GetAmountLeft(GetAmountInitial(), GetAmountUsed() + nAmountAdditional, GetFee(nBytes)) >= 0;
 }
 
+//! So many keys are made at once for a transaction with many outputs. With more than a hundred, those for change among them, the
+//! wallet would show its progress window.
+static constexpr unsigned int KEYS_AHEAD{40};
+
 CTransactionBuilderOutput* CTransactionBuilder::AddOutput(CAmount nAmountOutput)
 {
     if (CouldAddOutput(nAmountOutput)) {
         LOCK(cs_outputs);
+        // The key pool makes up for each key that is taken, with a flush to the disk each time: for hundreds of outputs the wallet
+        // stood still for seconds. From the tenth output on the keys for the next ones are made together.
+        if (vecOutputs.size() % KEYS_AHEAD == 10) {
+            m_wallet.TopUpKeyPool(std::max<int64_t>(gArgs.GetArg("-keypool", DEFAULT_KEYPOOL_SIZE), 0) + KEYS_AHEAD);
+        }
         vecOutputs.push_back(std::make_unique<CTransactionBuilderOutput>(this, m_wallet, nAmountOutput));
         return vecOutputs.back().get();
     }
