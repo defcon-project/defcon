@@ -88,6 +88,11 @@ private:
     std::unique_ptr<WalletModelTransaction> m_current_transaction;
     bool fNewRecipientAllowed;
     bool send(const QList<SendCoinsRecipient>& recipients, QString& question_string, QString& informative_text, QString& detailed_text);
+    //! A payment that the wallet could not prepare without change, made from the fewest mixed coins that cover it and the highest fee, with
+    //! change. None if they are not enough, if the user picked the coins, or if the wallet cannot make this one either.
+    std::unique_ptr<WalletModelTransaction> prepareMixedWithChange(const QList<SendCoinsRecipient>& recipients);
+    //! Whether m_current_transaction is such a payment
+    bool m_mixed_with_change{false};
     //! Whether m_current_transaction spends fully mixed coins though others would be enough: the question offers those then
     bool m_others_enough{false};
     //! Whether the user has chosen those at the question

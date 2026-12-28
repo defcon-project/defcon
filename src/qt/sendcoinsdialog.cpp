@@ -30,9 +30,12 @@
 #include <wallet/wallet.h>
 #include <chrono>
 
+#include <algorithm>
 #include <array>
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
 
 #include <QFile>
 #include <QFontMetrics>
@@ -382,6 +385,31 @@ bool SendCoinsDialog::PrepareSendText(QString& question_string, QString& informa
     return send(recipients, question_string, informative_text, detailed_text);
 }
 
+std::unique_ptr<WalletModelTransaction> SendCoinsDialog::prepareMixedWithChange(const QList<SendCoinsRecipient>& recipients)
+{
+    // Not for coins that the user picked, nor where all coins of an address have to go together (-avoidpartialspends)
+    if (m_coin_control->HasSelected() || m_coin_control->m_avoid_partial_spends || model->wallet().privateKeysDisabled()) return nullptr;
+
+    // An ordinary payment of a few mixed coins only, as if the user had picked them. Its change goes to a change address of the wallet,
+    // as the question says, and not to the one that the user set for the change of ordinary payments.
+    CCoinControl coin_control{*m_coin_control};
+    coin_control.UseCoinJoin(false);
+    coin_control.destChange = CNoDestination();
+    coin_control.m_mixed_with_change = true;
+    auto payment = std::make_unique<WalletModelTransaction>(recipients);
+    QString reason; // not shown: the one that counts is why the payment without change could not be made
+    if (model->prepareTransaction(*payment, coin_control, &reason).status != WalletModel::OK) return nullptr;
+    // What the question says has to be true of this payment. The coins are fully mixed as the wallet counts them now, and there is a change that the
+    // wallet can spend. There is none if the fee took it, and the wallet may not know one at an address that it made for a descriptor of public keys.
+    const CTransactionRef& tx = payment->getWtx();
+    if (model->wallet().countFullyMixed(tx->vin) != static_cast<int>(tx->vin.size())) return nullptr;
+    std::set<CScript> paid;
+    for (const SendCoinsRecipient& recipient : recipients) paid.insert(GetScriptForDestination(DecodeDestination(recipient.address.toStdString())));
+    const auto change = std::find_if(tx->vout.begin(), tx->vout.end(), [&](const CTxOut& out) { return !paid.count(out.scriptPubKey); });
+    if (change == tx->vout.end() || !(model->wallet().txoutIsMine(*change) & ISMINE_SPENDABLE)) return nullptr;
+    return payment;
+}
+
 bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString& question_string, QString& informative_text, QString& detailed_text)
 {
     // prepare transaction for getting txFee earlier
@@ -393,7 +421,20 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
     CCoinControl other_coins{*m_coin_control}; // without the amounts that CoinJoin makes, so without mixed coins
     other_coins.nCoinType = CoinType::ONLY_NONDENOMINATED;
 
-    prepareStatus = model->prepareTransaction(*m_current_transaction, m_not_from_mixed ? other_coins : *m_coin_control);
+    // Mixed coins are spent without change. If they cannot make the payment so, the question is whether to make it with
+    // change, and it says why. Only without that question the reason is a message.
+    QString reason;
+    prepareStatus = model->prepareTransaction(*m_current_transaction, m_not_from_mixed ? other_coins : *m_coin_control, m_coin_control->IsUsingCoinJoin() ? &reason : nullptr);
+    m_mixed_with_change = false;
+    if (!reason.isEmpty()) {
+        if (auto payment = prepareMixedWithChange(recipients)) {
+            m_current_transaction = std::move(payment);
+            m_mixed_with_change = true;
+            prepareStatus = WalletModel::OK;
+        } else {
+            Q_EMIT message(tr("Send Coins"), reason, CClientUIInterface::MSG_ERROR);
+        }
+    }
 
     // process prepareStatus and on error generate message shown to user
     processSendCoinsReturn(prepareStatus,
@@ -465,6 +506,15 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
 
     if(m_coin_control->IsUsingCoinJoin()) {
         question_string.append(tr("using") + " <b>" + tr("%1 funds only").arg(strCoinJoinName) + "</b>");
+        if (m_mixed_with_change) {
+            const CTransactionRef& tx = m_current_transaction->getWtx();
+            const CAmount change{tx->GetValueOut() - m_current_transaction->getTotalTransactionAmount()};
+            question_string.append("<br /><br />" + tr("The wallet could not prepare this payment without change: %1").arg(GUIUtil::HtmlEscape(reason)) + "<br />");
+            question_string.append("<span style='" + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_WARNING) + "'>");
+            question_string.append(tr("If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.", "", tx->vin.size())
+                .arg(BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), change)));
+            question_string.append("</span>");
+        }
     } else {
         question_string.append(tr("using") + " <b>" + (m_not_from_mixed ? tr("coins that are not mixed") : tr("any available funds")) + "</b>");
         // Mixed coins are among them, which the user may want to keep for payments of their own.
@@ -500,7 +550,7 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
             .arg(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR))
             .arg(BitcoinUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), txFee)));
 
-        if (m_coin_control->IsUsingCoinJoin()) {
+        if (m_coin_control->IsUsingCoinJoin() && !m_mixed_with_change) {
             question_string.append(QString("<br /><span style='font-size:10pt; font-weight:normal;'>%1</span>")
                 .arg(tr("(%1 transactions have higher fees usually due to no change output being allowed)").arg(strCoinJoinName)));
         }
@@ -634,7 +684,7 @@ void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
         }
     } else {
         // now send the prepared transaction
-        WalletModel::SendCoinsReturn sendStatus = model->sendCoins(*m_current_transaction, m_coin_control->IsUsingCoinJoin());
+        WalletModel::SendCoinsReturn sendStatus = model->sendCoins(*m_current_transaction, m_coin_control->IsUsingCoinJoin() && !m_mixed_with_change);
         // process sendStatus and on error generate message shown to user
         processSendCoinsReturn(sendStatus);
 

@@ -4850,6 +4850,53 @@ bool CWallet::CreateMixedTransaction(const std::vector<CRecipient>& vecSend, CTr
     return false;
 }
 
+bool CWallet::PickMixedCoins(CAmount needed, CCoinControl& coin_control) const
+{
+    AssertLockHeld(cs_wallet);
+    const auto key_of = [](const CTxOut& txout) -> std::optional<PKHash> { // that of its address, as a mix makes one. Another output can have no address at all.
+        CTxDestination address;
+        const PKHash* const key{ExtractDestination(txout.scriptPubKey, address) ? std::get_if<PKHash>(&address) : nullptr};
+        return key ? std::make_optional(*key) : std::nullopt;
+    };
+    std::vector<COutput> listed;
+    AvailableCoins(listed, &coin_control);
+    std::map<PKHash, int> coins_at;
+    for (const COutput& out : listed) {
+        const CTxOut& txout{out.tx->tx->vout[out.i]};
+        if (!out.fSpendable || out.nDepth <= 0 || !CoinJoin::IsKnownDenominationAmount(txout.nValue)) continue;
+        if (const auto key{key_of(txout)}) coins_at.emplace(*key, 0);
+    }
+    if (coins_at.empty()) return false;
+    // All that the wallet has not spent at these addresses, by its own records. What is listed as available depends on the chain's tip, the mempool and
+    // InstantSend locks, too, which can change before the payment is made.
+    for (const auto& [hash, wtx] : mapWallet) {
+        for (uint32_t i{0}; i < wtx.tx->vout.size(); ++i) {
+            const auto key{key_of(wtx.tx->vout[i])};
+            const auto it{key ? coins_at.find(*key) : coins_at.end()};
+            if (it != coins_at.end() && !IsSpent(hash, i)) ++it->second;
+        }
+    }
+    std::set<std::pair<CAmount, COutPoint>> coins;
+    const int rounds{CCoinJoinClientOptions::GetRounds()}; // read once: the user can change it meanwhile
+    DfcnScaleRoundsMemo memo;
+    for (const COutput& out : listed) {
+        const CTxOut& txout{out.tx->tx->vout[out.i]};
+        const COutPoint outpoint{out.tx->GetHash(), static_cast<uint32_t>(out.i)};
+        if (!out.fSpendable || out.nDepth <= 0 || !CoinJoin::IsKnownDenominationAmount(txout.nValue)) continue;
+        if (const auto key{key_of(txout)}; key && coins_at.at(*key) == 1 && IsFullyMixed(outpoint, &memo, rounds)) coins.emplace(txout.nValue, outpoint);
+    }
+    while (needed > 0) {
+        if (coins.empty()) return false;
+        // The smallest coin that is enough, else the largest one: so they are as few as possible
+        auto coin = coins.lower_bound({needed, COutPoint{}});
+        if (coin == coins.end()) --coin;
+        coin_control.Select(coin->second);
+        needed -= coin->first;
+        coins.erase(coin);
+    }
+    return true;
+}
+
 bool CWallet::CreateTransaction(
         const std::vector<CRecipient>& vecSend,
         CTransactionRef& tx,
@@ -4861,6 +4908,19 @@ bool CWallet::CreateTransaction(
         bool sign,
         int nExtraPayloadSize)
 {
+    if (coin_control.m_mixed_with_change) {
+        LOCK(cs_wallet); // until the payment is made, so that it is made of the coins as they were looked at
+        CCoinControl picked{coin_control};
+        picked.m_mixed_with_change = false;
+        CAmount needed{m_default_max_tx_fee};
+        for (const CRecipient& recipient : vecSend) needed += recipient.nAmount;
+        if (coin_control.HasSelected() || !MoneyRange(needed) || !PickMixedCoins(needed, picked)) {
+            error = _("Unable to locate enough mixed funds for this transaction.");
+            return false;
+        }
+        return CreateTransaction(vecSend, tx, nFeeRet, nChangePosInOut, error, picked, fee_calc_out, sign, nExtraPayloadSize);
+    }
+
     int nChangePosIn = nChangePosInOut;
     Assert(!tx); // tx is an out-param. TODO change the return type from bool to tx (or nullptr)
     bool for_its_coins;

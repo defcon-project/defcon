@@ -223,13 +223,14 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. "
             "Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than "
             "the smallest stake, 10,000 DFCN on the main network.</p>"
-            "<p>A payment from your %1 balance has no change. "
+            "<p>A payment from your %1 balance normally has no change. "
             "The mixed coins have to add up to the amount you send; what is left over goes to the fee, "
             "and the fee can be at most 0.1 DFCN by default. "
             "With coins of the larger amounts, switch off \"Subtract fee from amount\" for every recipient "
             "and send a little less than the coins add up to: the difference is the fee, "
             "so it has to cover the normal network fee and stay within the wallet's fee limit. "
-            "Or keep coins of the standard amounts to make up the rest.</p>"
+            "Or keep coins of the standard amounts to make up the rest. "
+            "If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.</p>"
         ).arg(strCoinJoinName);
 }
 

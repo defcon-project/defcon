@@ -198,7 +198,7 @@ bool WalletModel::validateAddress(const QString &address)
     return IsValidDestinationString(address.toStdString());
 }
 
-WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransaction &transaction, const CCoinControl& coinControl)
+WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransaction &transaction, const CCoinControl& coinControl, QString* reason)
 {
     CAmount total = 0;
     bool fSubtractFeeFromAmount = false;
@@ -270,8 +270,12 @@ WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransact
         {
             return SendCoinsReturn(AmountWithFeeExceedsBalance);
         }
-        Q_EMIT message(tr("Send Coins"), QString::fromStdString(error.translated),
-                     CClientUIInterface::MSG_ERROR);
+        if (reason != nullptr) {
+            *reason = QString::fromStdString(error.translated);
+        } else {
+            Q_EMIT message(tr("Send Coins"), QString::fromStdString(error.translated),
+                         CClientUIInterface::MSG_ERROR);
+        }
         return TransactionCreationFailed;
     }
 

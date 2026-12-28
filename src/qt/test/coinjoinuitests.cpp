@@ -235,13 +235,14 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
                                             "a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count"),
                                     QString("You can set another target in Options, up to %1 DFCN. From %2 DFCN on, your wallet makes larger coins for it, too, once mixing these has started")
                                         .arg(Written(form.coinJoinAmount->maximum()), Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
-                                    QString("A payment from your CoinJoin balance has no change"),
+                                    QString("A payment from your CoinJoin balance normally has no change"),
                                     QString("what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default"),
                                     // Both ends of what a payment from larger coins can leave over, and the
                                     // setting that would take the difference from the recipient as well.
                                     QString("switch off \"Subtract fee from amount\" for every recipient and send a little less than the coins add up to"),
                                     // The upper end is the wallet's own limit; 0.1 DFCN is only its default.
-                                    QString("the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit")}) {
+                                    QString("the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit"),
+                                    QString("your wallet can usually pay with change, which comes back as unmixed money. It asks you first")}) {
         QVERIFY2(added.contains(expected), qPrintable(expected));
     }
 #ifdef ENABLE_WALLET

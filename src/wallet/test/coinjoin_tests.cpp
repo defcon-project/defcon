@@ -4593,6 +4593,84 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_large_coins_stay_known_to_the_wallet, LargeCoin
     BOOST_CHECK_EQUAL(large_coins("sh(pkh", "pkh"), 0); // it would know them, but mixing does not take them
 }
 
+// A payment with change from mixed coins takes those that are alone at the address of a key. Another coin of the same amount can have no address at all,
+// as that of a bare multisig in a wallet of descriptors: the mixed one is found beside it.
+BOOST_FIXTURE_TEST_CASE(coinjoin_payment_with_change_beside_a_multisig, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int rounds{CCoinJoinClientOptions::GetRounds()};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            CCoinJoinClientOptions::SetRounds(rounds);
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    CCoinJoinClientOptions::SetRounds(1);
+    const auto w{std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "descriptors", CreateMockWalletDatabase())};
+    w->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    CKey first, second;
+    first.MakeNewKey(/*fCompressed=*/true);
+    second.MakeNewKey(/*fCompressed=*/true);
+    const CScript multisig{GetScriptForMultisig(1, {first.GetPubKey(), second.GetPubKey()})};
+    {
+        FlatSigningProvider provider;
+        std::string error;
+        std::unique_ptr<Descriptor> desc{Parse("multi(1," + EncodeSecret(first) + "," + EncodeSecret(second) + ")", provider, error)};
+        BOOST_REQUIRE_MESSAGE(desc, error);
+        WalletDescriptor w_desc(std::move(desc), /*creation_time=*/0, /*range_start=*/0, /*range_end=*/0, /*next_index=*/0);
+        LOCK2(w->cs_wallet, ::cs_main);
+        w->SetLastBlockProcessed(m_node.chainman->ActiveChain().Height(), m_node.chainman->ActiveChain().Tip()->GetBlockHash());
+        w->SetupDescriptorScriptPubKeyMans(); // for the addresses of the mixes and of the change
+        BOOST_REQUIRE(w->AddWalletDescriptor(w_desc, provider, "", /*internal=*/false));
+        BOOST_REQUIRE_EQUAL(w->IsMine(CTxOut(COIN, multisig)), ISMINE_SPENDABLE);
+    }
+    const CBlockIndex* const block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
+    const CAmount amount{CoinJoin::DenominationToAmount(1 << 5)}; // 100.001
+    const auto receive = [&](CMutableTransaction& mtx, const CScript& to) {
+        mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0});
+        mtx.vout.emplace_back(amount, to);
+        std::sort(mtx.vin.begin(), mtx.vin.end(), CompareInputBIP69());
+        std::sort(mtx.vout.begin(), mtx.vout.end(), CompareOutputBIP69());
+        const CTransactionRef tx{MakeTransactionRef(mtx)};
+        BOOST_REQUIRE(w->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+        return OutputOf(tx, to, amount);
+    };
+    COutPoint mixed; // a coin, and mixes of it that are made up, as the wallet counts them
+    for (int round{-1}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) {
+        CMutableTransaction mtx;
+        if (round >= 0) {
+            mtx.vin.emplace_back(mixed, CScript() << std::vector<unsigned char>(71, SIGHASH_ALL | SIGHASH_ANYONECANPAY) << std::vector<unsigned char>(33, 2));
+            mtx.vout.emplace_back(amount, GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, 2)))));
+        }
+        CTxDestination address;
+        bilingual_str error;
+        BOOST_REQUIRE(w->GetNewDestination("", address, error));
+        mixed = receive(mtx, GetScriptForDestination(address));
+    }
+    BOOST_REQUIRE(w->IsFullyMixed(mixed));
+    CMutableTransaction other;
+    const COutPoint beside{receive(other, multisig)};
+    BOOST_REQUIRE(!w->IsFullyMixed(beside));
+
+    CCoinControl coin_control;
+    coin_control.m_mixed_with_change = true;
+    coin_control.m_feerate = CFeeRate(1000);
+    CTransactionRef tx;
+    CAmount fee{0};
+    int change_pos{-1};
+    bilingual_str error;
+    FeeCalculation fee_calc;
+    const std::vector<CRecipient> recipients{{GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, 1)))), 50 * COIN, false}};
+    BOOST_REQUIRE_MESSAGE(w->CreateTransaction(recipients, tx, fee, change_pos, error, coin_control, fee_calc), error.original);
+    BOOST_CHECK(tx->vin.size() == 1 && tx->vin.at(0).prevout == mixed && tx->vout.size() == 2);
+    // Without it there is none to pay with.
+    WITH_LOCK(w->cs_wallet, w->LockCoin(mixed));
+    CTransactionRef none;
+    BOOST_CHECK(!w->CreateTransaction(recipients, none, fee, change_pos, error, coin_control, fee_calc) && !none);
+}
+
 // An automatic target that large coins cover already takes nothing more: below the targets that they are made for, and above. The same
 // target set by hand would take staking money for small coins.
 BOOST_FIXTURE_TEST_CASE(coinjoin_stake_lost_percent_of_a_covered_target, LargeCoinsTestSetup)

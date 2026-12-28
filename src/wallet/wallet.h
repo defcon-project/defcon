@@ -1040,6 +1040,10 @@ private:
     //! `for_its_coins`: whether it failed for the coins that were chosen, so that others can still do. `coins`: those to spend, all of them and no
     //! others, for a search of its own. They have to be selected in `coin_control`.
     bool CreateTransactionInternal(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out,  bool sign, int nExtraPayloadSize, bool& for_its_coins, const std::vector<COutput>* coins = nullptr);
+    /** For a payment with change from fully mixed coins only: selects the fewest that hold `needed`. Which coins of an address go together, and whether one
+     *  that is not confirmed is spent, depends on settings for the wallet's own choice. So these are only coins for which that makes no difference: confirmed,
+     *  and with no other coin at their address, as a mix makes them. False if there are too few. */
+    bool PickMixedCoins(CAmount needed, CCoinControl& coin_control) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /** A payment from fully mixed coins only, for which the choice at random found none that do. What they hold more than the amount is the fee, as
      *  there is no change. So this one goes through the sums that they make, from the least up, and takes the first that pays. */
     bool CreateMixedTransaction(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, CCoinControl coin_control, FeeCalculation& fee_calc_out, bool sign, int nExtraPayloadSize);
