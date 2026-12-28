@@ -56,11 +56,11 @@ private Q_SLOTS:
     void darkStateRules();
     void waveBackdrop();
     void translucentCards();
-    void matteGlass();
+    void clearCards();
     void nightSky();
     void nightSkyShootingStar();
     void nightSkyOption();
-    void matteGlassOnSendPages();
+    void starsOnSendPages();
     void smallWindow();
     void overviewBreakpoint();
     void overviewLeastWidth();

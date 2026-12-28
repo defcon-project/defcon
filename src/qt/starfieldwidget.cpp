@@ -54,7 +54,7 @@ void StarfieldWidget::setBackdrop(Backdrop backdrop)
     m_backdrop = backdrop;
     // A classic theme keeps no picture.
     m_wave = QPixmap();
-    m_glass = QPixmap();
+    m_calm_wave = QPixmap();
     m_stars.clear();
     m_star_places.clear();
     updateTimer();
@@ -161,9 +161,6 @@ QRect StarfieldWidget::waveArea() const
 }
 
 namespace {
-//! The corners of the page cards in the stylesheet
-constexpr qreal CARD_RADIUS = 10;
-
 QVector<QWidget*>& glassCards()
 {
     static QVector<QWidget*> cards;
@@ -185,40 +182,17 @@ QRect StarfieldWidget::shownPart(const QWidget& widget, const QRect& part) const
     return shown;
 }
 
-std::vector<StarfieldWidget::Card> StarfieldWidget::cardsIn(const QRegion& region, const QRect& area) const
+std::vector<QRect> StarfieldWidget::cardsIn(const QRegion& region, const QRect& area) const
 {
     // A card is not opaque, so Qt repaints what is under it whenever it moves,
     // changes its size, appears or goes: its place is looked up then.
-    std::vector<Card> cards;
+    std::vector<QRect> cards;
     for (const QWidget* card : glassCards()) {
         if (!card->isVisible() || !isAncestorOf(card)) continue;
-        const Card found{card, QRect(card->mapTo(this, QPoint(0, 0)), card->size()), shownPart(*card, card->rect()) & area};
-        if (region.intersects(found.shown)) cards.push_back(found);
+        const QRect shown = shownPart(*card, card->rect()) & area;
+        if (region.intersects(shown)) cards.push_back(shown);
     }
     return cards;
-}
-
-void StarfieldWidget::paintGlass(QPainter& painter, const QRect& area, const std::vector<Card>& cards)
-{
-    if (cards.empty()) return;
-    if (m_glass.isNull()) { // the sky comes with its own
-        m_glass = QPixmap::fromImage(WaveBackdrop::renderBlurred(m_wave.size(), m_wave.devicePixelRatioF()));
-        if (m_glass.isNull()) return; // then the cards let the backdrop through as it is
-        ++m_glass_redraws;
-    }
-    painter.save();
-    painter.setPen(Qt::NoPen);
-    painter.setRenderHint(QPainter::Antialiasing);
-    m_glass.setDevicePixelRatio(1); // a brush goes by the pixels, scaled here
-    QBrush brush(m_glass);
-    const qreal scale = 1 / m_wave.devicePixelRatioF();
-    brush.setTransform(QTransform::fromTranslate(area.left(), area.top()).scale(scale, scale));
-    painter.setBrush(brush);
-    for (const Card& card : cards) {
-        painter.setClipRect(card.shown);
-        painter.drawRoundedRect(card.place, CARD_RADIUS, CARD_RADIUS);
-    }
-    painter.restore();
 }
 
 std::vector<QRect> StarfieldWidget::textsIn(const QRegion& region) const
@@ -227,9 +201,11 @@ std::vector<QRect> StarfieldWidget::textsIn(const QRegion& region) const
     std::vector<QRect> texts;
     for (const QLabel* label : findChildren<QLabel*>()) {
         if (!label->isVisible() || !isAncestorOf(label) || label->text().trimmed().isEmpty()) continue;
-        const QSize words = label->wordWrap() ? label->size() : label->sizeHint().boundedTo(label->size());
-        const QRect shown = shownPart(*label, QStyle::alignedRect(label->layoutDirection(), label->alignment(), words, label->rect()));
-        if (region.intersects(shown.adjusted(-2, -2, 2, 2))) texts.push_back(shown.adjusted(-2, -2, 2, 2));
+        // No further than what Qt paints again when the words change or go: what is behind them would stay as it was beyond that.
+        const QRect within = label->contentsRect();
+        const QSize words = label->wordWrap() ? within.size() : label->sizeHint().boundedTo(within.size());
+        const QRect shown = shownPart(*label, QStyle::alignedRect(label->layoutDirection(), label->alignment(), words, within).adjusted(-2, -2, 2, 2) & within);
+        if (region.intersects(shown)) texts.push_back(shown);
     }
     for (const QAbstractButton* button : findChildren<QAbstractButton*>()) {
         if (!button->isVisible() || !isAncestorOf(button) || button->text().isEmpty()) continue;
@@ -247,25 +223,28 @@ std::vector<QRect> StarfieldWidget::textsIn(const QRegion& region) const
     return texts;
 }
 
-void StarfieldWidget::paintStars(QPainter& painter, const QRect& area, const std::vector<Card>& cards, const std::vector<QRect>& texts, const QRegion& region)
+void StarfieldWidget::paintStars(QPainter& painter, const QRect& area, const std::vector<QRect>& cards, const std::vector<QRect>& texts, const QRegion& region)
 {
     using NightSky::Place;
     painter.save();
     painter.setPen(Qt::NoPen);
     painter.setRenderHint(QPainter::Antialiasing);
+    QRegion open(area); // a glow reaches further than its star, but not behind text
+    for (const QRect& text : texts) open -= text;
     for (size_t i = 0; i < m_stars.size(); ++i) {
         const NightSky::Star& star = m_stars[i];
         const QPointF at = star.at + area.topLeft();
-        const qreal reach = star.glows ? NightSky::GLOW_RADIUS : star.radius + 3; // more than the edge of two pixels that a label's words have
-        const QRect box = QRectF(at.x() - reach, at.y() - reach, 2 * reach, 2 * reach).toAlignedRect();
+        const auto around = [&at](qreal radius) { return QRectF(at.x() - radius, at.y() - radius, 2 * radius, 2 * radius).toAlignedRect(); };
+        const QRect box = around(star.glows ? NightSky::GLOW_RADIUS : star.radius + 1), core_box = around(star.radius);
         if (!region.intersects(box)) continue;
-        // The whole star goes by where its middle is, so none is cut in two.
+        // The whole star goes by where its middle is, so none is cut in two. One that reaches behind text does not show.
         const QPoint middle(static_cast<int>(at.x()), static_cast<int>(at.y()));
-        const bool on_card = std::any_of(cards.begin(), cards.end(), [&](const Card& card) { return card.shown.contains(middle); });
-        const bool behind_text = std::any_of(texts.begin(), texts.end(), [&](const QRect& text) { return text.contains(middle); });
-        const Place place = on_card ? (behind_text ? Place::CARD_TEXT : Place::CARD) : (behind_text ? Place::OPEN_TEXT : Place::OPEN);
+        const bool on_card = std::any_of(cards.begin(), cards.end(), [&](const QRect& card) { return card.contains(middle); });
+        const bool behind_text = std::any_of(texts.begin(), texts.end(), [&](const QRect& text) { return text.intersects(core_box); });
+        const Place place = behind_text ? Place::TEXT : on_card ? Place::CARD : Place::OPEN;
         // Only a part of it can be repainted now, with another brightness than the rest has: then all of it is, next.
         if (std::exchange(m_star_places[i], place) != place && !QRegion(box & area).subtracted(region).isEmpty()) update(box);
+        if (place == Place::TEXT) continue;
         const NightSky::Shine shine = NightSky::shine(star, place);
         if (star.glows && shine.glow > 0) {
             QRadialGradient glow(at, NightSky::GLOW_RADIUS);
@@ -276,7 +255,9 @@ void StarfieldWidget::paintStars(QPainter& painter, const QRect& area, const std
                 glow.setColorAt(where, colour);
             }
             painter.setBrush(glow);
+            painter.setClipRegion(open);
             painter.drawEllipse(at, NightSky::GLOW_RADIUS, NightSky::GLOW_RADIUS);
+            painter.setClipRect(area);
         }
         QColor core = star.tint;
         core.setAlphaF(shine.core);
@@ -286,30 +267,25 @@ void StarfieldWidget::paintStars(QPainter& painter, const QRect& area, const std
     painter.restore();
 }
 
-void StarfieldWidget::paintShootingStar(QPainter& painter, const std::vector<Card>& cards, const std::vector<QRect>& texts, qreal progress) const
+void StarfieldWidget::paintShootingStar(QPainter& painter, const std::vector<QRect>& texts, qreal progress) const
 {
     if (progress < 0 || progress >= 1) return;
     const QPointF head = m_wave_area.topLeft() + m_shooting_from + m_shooting_way * progress;
     const QPointF tail = head - m_shooting_way / std::hypot(m_shooting_way.x(), m_shooting_way.y()) * SHOOTING_TAIL;
     // Its head is bright: behind text it does not show.
-    QRegion behind_cards, open(m_wave_area);
-    for (const Card& card : cards) behind_cards += card.shown;
+    QRegion open(m_wave_area);
     for (const QRect& text : texts) open -= text;
-    const auto draw = [&](const QRegion& where, qreal strength) {
-        if (where.isEmpty()) return;
-        QLinearGradient trail(tail, head);
-        const int alpha = static_cast<int>(255 * strength * std::sin(progress * 3.14159265));
-        trail.setColorAt(0, QColor(203, 220, 255, 0));
-        trail.setColorAt(0.7, QColor(203, 220, 255, alpha / 3));
-        trail.setColorAt(1, QColor(255, 255, 255, alpha));
-        painter.setClipRegion(where);
-        painter.setPen(QPen(QBrush(trail), 1.4, Qt::SolidLine, Qt::RoundCap));
-        painter.drawLine(tail, head);
-    };
+    if (open.isEmpty()) return;
+    QLinearGradient trail(tail, head);
+    const int alpha = static_cast<int>(255 * 0.85 * std::sin(progress * 3.14159265));
+    trail.setColorAt(0, QColor(203, 220, 255, 0));
+    trail.setColorAt(0.7, QColor(203, 220, 255, alpha / 3));
+    trail.setColorAt(1, QColor(255, 255, 255, alpha));
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
-    draw(open.subtracted(behind_cards), 0.85);
-    draw(open.intersected(behind_cards), 0.35);
+    painter.setClipRegion(open);
+    painter.setPen(QPen(QBrush(trail), 1.4, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(tail, head);
     painter.restore();
 }
 
@@ -329,11 +305,9 @@ void StarfieldWidget::paintEvent(QPaintEvent* event)
     if (m_wave.size() != pixels || !qFuzzyCompare(m_wave.devicePixelRatioF(), dpr)) {
         if (m_backdrop == Backdrop::WAVES) {
             m_wave = QPixmap::fromImage(WaveBackdrop::render(pixels, dpr));
-            m_glass = QPixmap();
+            m_calm_wave = QPixmap();
         } else {
-            const NightSky::Grounds grounds = NightSky::renderGrounds(pixels, dpr);
-            m_wave = QPixmap::fromImage(grounds.open);
-            m_glass = QPixmap::fromImage(grounds.under_card);
+            m_wave = QPixmap::fromImage(NightSky::renderGround(pixels, dpr));
             m_stars = NightSky::stars(area.size());
             m_star_places.assign(m_stars.size(), NightSky::Place::OPEN);
         }
@@ -346,19 +320,24 @@ void StarfieldWidget::paintEvent(QPaintEvent* event)
         update();
     }
     painter.drawPixmap(area.topLeft(), m_wave);
-    QRegion nearby = event->region();
-    if (m_backdrop == Backdrop::NIGHT_SKY) {
-        constexpr int reach = static_cast<int>(NightSky::GLOW_RADIUS) + 1;
-        for (const QRect& part : event->region()) nearby += part.adjusted(-reach, -reach, reach, reach);
+    if (m_backdrop != Backdrop::NIGHT_SKY) {
+        QRegion behind_text;
+        for (const QRect& text : textsIn(event->region())) behind_text += text & area;
+        if (behind_text.isEmpty()) return;
+        if (m_calm_wave.isNull()) m_calm_wave = QPixmap::fromImage(WaveBackdrop::render(pixels, dpr, /*highlights=*/false));
+        painter.setClipRegion(behind_text);
+        painter.drawPixmap(area.topLeft(), m_calm_wave);
+        return;
     }
-    const std::vector<Card> cards = cardsIn(nearby, area);
-    paintGlass(painter, area, cards);
-    if (m_backdrop != Backdrop::NIGHT_SKY) return;
+    QRegion nearby = event->region();
+    constexpr int reach = static_cast<int>(NightSky::GLOW_RADIUS) + 3; // from the edge of a glow over its star's other side
+    for (const QRect& part : event->region()) nearby += part.adjusted(-reach, -reach, reach, reach);
+    const std::vector<QRect> cards = cardsIn(nearby, area);
     painter.setClipRect(area);
     const std::vector<QRect> texts = textsIn(nearby);
     paintStars(painter, area, cards, texts, event->region());
     const qreal progress = flight(); // one look at the clock, for what is drawn and for where
-    paintShootingStar(painter, cards, texts, progress);
+    paintShootingStar(painter, texts, progress);
     m_shooting_drawn -= event->region(); // what was there is gone now
     m_shooting_drawn += event->region().intersected(flightRect(progress));
 }

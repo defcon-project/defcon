@@ -20,11 +20,11 @@ class QTimer;
 
 /**
  * What stands behind the pages in Abyss, for the area beside the sidebar: the
- * waves (WaveBackdrop), one still picture, or the night sky (NightSky). Under
- * the page cards, which are matte glass, the waves are blurred, and the stars
- * are dimmer; behind text they are dimmest. The caller says which one shows; no
- * node, wallet or setting is read here. The stylesheet still owns the
- * background colour.
+ * waves (WaveBackdrop), one still picture, or the night sky (NightSky). The
+ * page cards are clear glass: their fill, of the stylesheet, lets it through.
+ * Behind text nothing shines, no star and no light edge of a wave, so that it
+ * keeps its contrast. The caller says which one shows; no node, wallet or
+ * setting is read here. The stylesheet still owns the background colour.
  *
  * Nothing moves but a rare shooting star of the night sky: between two of them
  * nothing is drawn, and no timer runs in a window that is hidden, minimized or
@@ -41,9 +41,9 @@ public:
     enum class Backdrop { NONE, WAVES, NIGHT_SKY };
     void setBackdrop(Backdrop backdrop);
     Backdrop backdrop() const { return m_backdrop; }
-    /** A page card that is matte glass in Abyss: the backdrop of the window it
-     *  is in paints the blurred waves or the dimmer sky under it, wherever it
-     *  stands by then. The card's own fill, of the stylesheet, lets them through. */
+    /** A page card that is glass in Abyss: the backdrop of the window it is in
+     *  makes the stars behind it brighter, wherever it stands by then, for what
+     *  the card's own fill covers of them. */
     static void addGlassCard(QWidget* card);
 
 protected:
@@ -58,20 +58,14 @@ private:
     friend class AbyssTests;
     /** What the backdrop covers: the widget without the opaque sidebar. */
     QRect waveArea() const;
-    //! A page card on show: its place, and the part of it that is seen, as a scroll area cuts it off.
-    struct Card {
-        const QWidget* widget;
-        QRect place;
-        QRect shown;
-    };
-    std::vector<Card> cardsIn(const QRegion& region, const QRect& area) const;
+    //! The page cards on show there, each as far as it is seen: a scroll area can cut it off.
+    std::vector<QRect> cardsIn(const QRegion& region, const QRect& area) const;
     //! Where a widget is seen in this one, cut off by those that it stands in
     QRect shownPart(const QWidget& widget, const QRect& part) const;
-    void paintGlass(QPainter& painter, const QRect& area, const std::vector<Card>& cards);
     //! Where text stands, in the cards and beside them: a label's own words, a check box or a link, and the rows of a list
     std::vector<QRect> textsIn(const QRegion& region) const;
-    void paintStars(QPainter& painter, const QRect& area, const std::vector<Card>& cards, const std::vector<QRect>& texts, const QRegion& region);
-    void paintShootingStar(QPainter& painter, const std::vector<Card>& cards, const std::vector<QRect>& texts, qreal progress) const;
+    void paintStars(QPainter& painter, const QRect& area, const std::vector<QRect>& cards, const std::vector<QRect>& texts, const QRegion& region);
+    void paintShootingStar(QPainter& painter, const std::vector<QRect>& texts, qreal progress) const;
 
     //! Where the shooting star is by now, 0 to 1; not in flight otherwise
     qreal flight() const;
@@ -83,8 +77,7 @@ private:
     QPixmap m_wave;         //!< The waves, or the sky without its stars, for m_wave_area's size and the pixel ratio.
     QRect m_wave_area;      //!< Where that was last painted.
     int m_wave_redraws{0};  //!< How often that was computed; tests watch it.
-    QPixmap m_glass;        //!< What shows of it under the cards, for the same size and pixel ratio, once a card needs it.
-    int m_glass_redraws{0}; //!< How often that was computed; tests watch it.
+    QPixmap m_calm_wave;    //!< The waves without their light edges, for what is behind text; once a text needs it.
     std::vector<NightSky::Star> m_stars;       //!< for m_wave_area's size
     std::vector<NightSky::Place> m_star_places; //!< Where each was last painted: an area that a text left can be repainted in part.
     Backdrop m_backdrop{Backdrop::NONE};
