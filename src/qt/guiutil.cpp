@@ -17,6 +17,7 @@
 #include <base58.h>
 #include <chainparams.h>
 #include <fs.h>
+#include <interfaces/handler.h>
 #include <interfaces/node.h>
 #include <key_io.h>
 #include <policy/policy.h>
@@ -586,6 +587,13 @@ void setupAddressWidget(QValidatedLineEdit *widget, QWidget *parent, bool fAllow
 void setupAppearance(QWidget* parent, OptionsModel* model)
 {
     if (!QSettings().value("fAppearanceSetupDone", false).toBool()) {
+        // The window behind follows each choice, as it does with the options, also one that is not of the style (the night sky). A dialog that is closed
+        // without saving has put the settings back when this ends.
+        const auto follow = [parent] {
+            QEvent changed(QEvent::StyleChange);
+            if (parent) QCoreApplication::sendEvent(parent, &changed);
+        };
+        const auto at_the_end = interfaces::MakeHandler(follow);
         // Create the dialog
         QDialog dlg(parent);
         dlg.setObjectName("AppearanceSetup");
@@ -600,6 +608,7 @@ void setupAppearance(QWidget* parent, OptionsModel* model)
         lblSubHeading.setWordWrap(true);
         AppearanceWidget appearance(&dlg);
         appearance.setModel(model);
+        QObject::connect(&appearance, &AppearanceWidget::appearanceChanged, follow);
         QFrame line(&dlg);
         line.setFrameShape(QFrame::HLine);
         QDialogButtonBox buttonBox(QDialogButtonBox::Save);

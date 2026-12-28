@@ -1305,8 +1305,11 @@ void BitcoinGUI::applyThemeLayout()
     m_theme_layout_applied = true;
     m_theme_layout_modern = modern;
 
-    // Abyss is the only theme that asks for a backdrop behind the wallet.
-    if (auto* backdrop = qobject_cast<StarfieldWidget*>(centralWidget())) backdrop->setWaves(modern);
+    // Abyss is the only theme that asks for a backdrop behind the wallet: the waves, or the night sky if the user has chosen that.
+    if (auto* behind = qobject_cast<StarfieldWidget*>(centralWidget())) {
+        using Backdrop = StarfieldWidget::Backdrop;
+        behind->setBackdrop(!modern ? Backdrop::NONE : QSettings().value("fNightSky", false).toBool() ? Backdrop::NIGHT_SKY : Backdrop::WAVES);
+    }
 
     if (abyssQuickControls) {
         if (abyssQuickControlsBar) {
@@ -2256,14 +2259,17 @@ void BitcoinGUI::openOptionsDialogWithTab(OptionsDialog::Tab tab)
         return;
 
     const QString previousTheme = GUIUtil::getActiveTheme();
-    OptionsDialog dlg(this, enableWallet);
-    dlg.setCurrentTab(tab);
-    dlg.setModel(clientModel->getOptionsModel());
-    connect(&dlg, &OptionsDialog::appearanceChanged, [=]() {
-        applyThemeLayout();
-        updateWidth();
-    });
-    const int result = dlg.exec();
+    int result;
+    {
+        OptionsDialog dlg(this, enableWallet);
+        dlg.setCurrentTab(tab);
+        dlg.setModel(clientModel->getOptionsModel());
+        connect(&dlg, &OptionsDialog::appearanceChanged, [=]() {
+            applyThemeLayout();
+            updateWidth();
+        });
+        result = dlg.exec();
+    } // a cancelled dialog has put the settings back by now
 
     applyThemeLayout();
     updateCoinJoinVisibility();

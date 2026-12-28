@@ -31,6 +31,7 @@
 #include <qt/guiconstants.h>
 #include <qt/modaloverlay.h>
 #include <qt/networkstyle.h>
+#include <qt/nightsky.h>
 #include <qt/sendcoinsentry.h>
 #include <qt/clientmodel.h>
 #include <qt/coincontroldialog.h>
@@ -6746,11 +6747,11 @@ void AbyssTests::waveBackdrop()
         bar->setOrientation(Qt::Vertical);
         backdrop.resize(900, 600);
         bar->setGeometry(0, 0, 238, 600);
-        backdrop.setWaves(true);
+        backdrop.setBackdrop(StarfieldWidget::Backdrop::WAVES);
         backdrop.show();
         QApplication::setActiveWindow(&backdrop);
         Settle();
-        QVERIFY(backdrop.waves());
+        QVERIFY(backdrop.backdrop() == StarfieldWidget::Backdrop::WAVES);
         QCOMPARE(backdrop.waveArea(), QRect(238, 0, 662, 600));
         const qreal dpr = backdrop.devicePixelRatioF();
         const auto compare = [&](const QRect& area) {
@@ -6798,7 +6799,7 @@ void AbyssTests::waveBackdrop()
         QCOMPARE(backdrop.waveArea(), QRect(0, 0, 762, 700));
         // Not visible (a classic theme): no picture.
         bar->hide();
-        backdrop.setWaves(false);
+        backdrop.setBackdrop(StarfieldWidget::Backdrop::NONE);
         Settle();
         QVERIFY(backdrop.m_wave.isNull());
         const QImage plain = backdrop.grab().toImage();
@@ -6807,14 +6808,11 @@ void AbyssTests::waveBackdrop()
         }
     }
     if (GUIUtil::fontsLoaded()) {
-        // The label of an option to come is out of sight, and what the settings
-        // say about the old sky's movement is left alone (the widget needs a
-        // font-capable platform, as appearanceFonts does).
+        // What the settings say about the old sky's movement is left alone (the
+        // widget needs a font-capable platform, as appearanceFonts does).
         const QVariant stored = QSettings().value("fAnimateNightSky");
         {
             AppearanceWidget appearance;
-            auto* label = appearance.findChild<QLabel*>("lblNightSky");
-            QVERIFY(label && label->isHidden());
         }
         QCOMPARE(QSettings().value("fAnimateNightSky"), stored);
     }
@@ -6945,7 +6943,7 @@ void AbyssTests::translucentCards()
         }
         Settle();
         auto* central = qobject_cast<StarfieldWidget*>(window.centralWidget());
-        QVERIFY(central && central->waves());
+        QVERIFY(central && central->backdrop() == StarfieldWidget::Backdrop::WAVES);
         const QImage shown = window.grab().toImage().convertToFormat(QImage::Format_ARGB32);
         const QImage alone = alone_image(recent);
         const qreal dpr = alone.devicePixelRatio();
@@ -7136,7 +7134,7 @@ void AbyssTests::matteGlass()
     StarfieldWidget backdrop;
     backdrop.setObjectName("walletContainer");
     backdrop.resize(900, 600);
-    backdrop.setWaves(true);
+    backdrop.setBackdrop(StarfieldWidget::Backdrop::WAVES);
     auto* view = new QScrollArea(&backdrop);
     view->setFrameShape(QFrame::NoFrame);
     view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -7226,7 +7224,7 @@ void AbyssTests::matteGlassOnSendPages()
         StarfieldWidget backdrop;
         backdrop.setObjectName("walletContainer");
         backdrop.resize(1200, 800);
-        backdrop.setWaves(true);
+        backdrop.setBackdrop(StarfieldWidget::Backdrop::WAVES);
         auto* send = new SendCoinsDialog(mixed, &backdrop);
         send->setWindowFlags(Qt::Widget); // a page, as in the wallet's stack, not a window of its own
         send->setModel(fixture.model.get());
@@ -7238,6 +7236,299 @@ void AbyssTests::matteGlassOnSendPages()
         QVERIFY(std::any_of(recipients.begin(), recipients.end(), [&](const QFrame* card) { return backdrop.isAncestorOf(card) && !card->visibleRegion().isEmpty(); })); // the page may scroll
         QCOMPARE(backdrop.m_wave_redraws, 1);
         QCOMPARE(backdrop.m_glass_redraws, mixed ? 0 : 1);
+    }
+}
+
+void AbyssTests::nightSky()
+{
+    // Q02: the night sky stands still and is the same on every start; a larger
+    // area shows more of the same stars. A star is sharp everywhere, dimmer
+    // behind a card, and dimmest behind text, where the muted colour keeps its
+    // contrast. Which one it is follows the cards and the labels as they are.
+    using NightSky::Place;
+    RestoreAppearance restore;
+    Theme("Abyss");
+    const std::vector<NightSky::Star> stars = NightSky::stars(QSize(1245, 916));
+    QVERIFY2(stars.size() > 900 && stars.size() < 2500, qPrintable(QString::number(stars.size())));
+    const std::vector<NightSky::Star> more = NightSky::stars(QSize(1920, 1080));
+    QVERIFY(more.size() > stars.size());
+    int glowing = 0;
+    for (const NightSky::Star& star : stars) {
+        QVERIFY(star.radius >= 0.5 && star.radius <= 1.6 && star.brightness > 0.17 && star.brightness <= 1);
+        QVERIFY(star.tint.blue() >= 210 && star.tint.red() >= 200); // white, a little blue or a little warm
+        const double open = NightSky::shine(star, Place::OPEN).core, card = 0.45 * NightSky::shine(star, Place::CARD).core;
+        const double text = NightSky::shine(star, Place::OPEN_TEXT).core, card_text = 0.45 * NightSky::shine(star, Place::CARD_TEXT).core;
+        QVERIFY2(open <= 1 && card <= 0.5 && card < open && text < 0.05 && card_text < 0.08 && text < open && card_text < card,
+                 qPrintable(QString("%1 %2 %3 %4").arg(open).arg(card).arg(text).arg(card_text)));
+        QVERIFY(0.45 * NightSky::shine(star, Place::CARD).glow < NightSky::shine(star, Place::OPEN).glow);
+        glowing += star.glows ? 1 : 0;
+    }
+    QVERIFY2(glowing > 10 && glowing < static_cast<int>(stars.size()) / 10, qPrintable(QString::number(glowing)));
+    QVERIFY(NightSky::renderGrounds(QSize(0, 10), 1).open.isNull());
+
+    // The muted text on the lightest point of both grounds, with a star right behind it (WCAG AA: 4.5)
+    const NightSky::Grounds grounds = NightSky::renderGrounds(QSize(1245, 916), 1);
+    QCOMPARE(grounds.open.size(), QSize(1245, 916));
+    double on_sky = 21, on_card = 21;
+    for (int y = 0; y < grounds.open.height(); y += 2) {
+        for (int x = 0; x < grounds.open.width(); x += 2) {
+            const auto with_star = [](QRgb ground, double opacity, double cover) { // a white one; and the card's fill over both
+                const auto channel = [&](int value, int fill) { return qRound((value + (255 - value) * opacity) * (1 - cover) + fill * cover); };
+                return QColor(channel(qRed(ground), 11), channel(qGreen(ground), 23), channel(qBlue(ground), 39));
+            };
+            on_sky = std::min(on_sky, Contrast(QColor("#91a5bc"), with_star(grounds.open.pixel(x, y), 0.045, 0)));
+            on_card = std::min(on_card, Contrast(QColor("#91a5bc"), with_star(grounds.under_card.pixel(x, y), 0.075 / 0.45, 0.55)));
+        }
+    }
+    qInfo("NIGHT_SKY_CONTRAST on the sky %.2f, on a card %.2f", on_sky, on_card);
+    QVERIFY2(on_sky >= 4.5 && on_card >= 4.5, qPrintable(QString("%1 and %2").arg(on_sky).arg(on_card)));
+
+    StarfieldWidget backdrop;
+    backdrop.setObjectName("walletContainer");
+    backdrop.resize(900, 600);
+    backdrop.setBackdrop(StarfieldWidget::Backdrop::NIGHT_SKY);
+    auto* page = new QWidget(&backdrop);
+    page->setStyleSheet("background: transparent; border: none;");
+    page->setGeometry(0, 0, 900, 600);
+    auto* card = new QFrame(page);
+    card->setGeometry(100, 100, 500, 400);
+    StarfieldWidget::addGlassCard(card);
+    auto* text = new QLabel("words", card);
+    text->setGeometry(20, 20, 300, 300);
+    text->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    text->setWordWrap(true); // takes its whole width and height
+    backdrop.show(); Settle();
+    (void)backdrop.grab();
+    const auto places = [&] {
+        std::array<int, 4> found{};
+        for (size_t i = 0; i < backdrop.m_stars.size(); ++i) {
+            const QPoint at(static_cast<int>(backdrop.m_stars[i].at.x()), static_cast<int>(backdrop.m_stars[i].at.y()));
+            if (!backdrop.rect().contains(at)) continue;
+            const QRect on_page = card->isVisible() ? card->geometry() : QRect(), words = text->isVisible() ? QRect(text->mapTo(&backdrop, QPoint(0, 0)), text->size()) : QRect();
+            const Place expected = words.contains(at) ? Place::CARD_TEXT : on_page.contains(at) ? Place::CARD : Place::OPEN;
+            // The text's edge is a little wider than its words.
+            if (backdrop.m_star_places[i] != expected && !(words.adjusted(-2, -2, 2, 2).contains(at) && !words.contains(at))) return std::array<int, 4>{};
+            ++found[static_cast<int>(expected)];
+        }
+        return found;
+    };
+    std::array<int, 4> found = places();
+    QVERIFY2(found[int(Place::OPEN)] > 100 && found[int(Place::CARD)] > 30 && found[int(Place::CARD_TEXT)] > 30, "the stars' places");
+    QCOMPARE(backdrop.m_wave_redraws, 1);
+    const QImage still = backdrop.grab().toImage();
+    QVERIFY(still == backdrop.grab().toImage());
+    // A small part that is painted again does not judge the stars beside it by itself, and the picture stays.
+    const std::vector<Place> judged = backdrop.m_star_places;
+    for (int y = 0; y < 600; y += 40) {
+        for (int x = 0; x < 900; x += 50) backdrop.repaint(QRect(x, y, 30, 12));
+    }
+    QVERIFY(backdrop.m_star_places == judged);
+    QVERIFY(still == backdrop.grab().toImage());
+    // Where words go, only their own part is painted again: the stars at its edge are judged anew, too. One stands beside these.
+    const QRect short_text(446, 470, 140, 30);
+    auto* short_words = new QLabel("words", page);
+    short_words->setWordWrap(true);
+    short_words->setGeometry(short_text);
+    short_words->show(); Settle();
+    (void)backdrop.grab();
+    for (const bool there : {true, false}) {
+        if (!there) { short_words->hide(); Settle(); }
+        int at_edge = 0;
+        for (size_t i = 0; i < backdrop.m_stars.size(); ++i) {
+            const QPoint at(static_cast<int>(backdrop.m_stars[i].at.x()), static_cast<int>(backdrop.m_stars[i].at.y()));
+            if (!short_text.adjusted(-2, -2, 2, 2).contains(at) || short_text.contains(at)) continue;
+            QVERIFY(backdrop.m_star_places[i] == (there ? Place::CARD_TEXT : Place::CARD));
+            ++at_edge;
+        }
+        QVERIFY(at_edge > 0);
+    }
+    delete short_words; Settle();
+    auto* box = new QCheckBox("a box", card); // its words count as text, too
+    box->setGeometry(330, 20, 160, 300);
+    box->show(); Settle();
+    (void)backdrop.grab();
+    int in_box = 0;
+    for (size_t i = 0; i < backdrop.m_stars.size(); ++i) {
+        const QPoint at(static_cast<int>(backdrop.m_stars[i].at.x()), static_cast<int>(backdrop.m_stars[i].at.y()));
+        if (!QRect(430, 120, 160, 300).contains(at)) continue;
+        QVERIFY(backdrop.m_star_places[i] == Place::CARD_TEXT);
+        ++in_box;
+    }
+    QVERIFY2(in_box > 15, qPrintable(QString::number(in_box)));
+    delete box; Settle();
+    card->move(300, 150); Settle();
+    (void)backdrop.grab();
+    found = places();
+    QVERIFY2(found[int(Place::CARD_TEXT)] > 30, "the stars' places after the card has moved");
+    card->hide(); Settle();
+    (void)backdrop.grab();
+    found = places();
+    QVERIFY2(found[int(Place::OPEN)] > 200 && found[int(Place::CARD)] == 0, "the stars' places without the card");
+    QCOMPARE(backdrop.m_wave_redraws, 1); // the sky itself was not worked out again
+    // The waves in its place have no star.
+    backdrop.setBackdrop(StarfieldWidget::Backdrop::WAVES); Settle();
+    (void)backdrop.grab();
+    QVERIFY(backdrop.m_stars.empty());
+}
+
+void AbyssTests::nightSkyShootingStar()
+{
+    // Q02: a shooting star comes now and then, only over the night sky of an
+    // active window, and leaves nothing behind. Between two of them one timer
+    // waits, and nothing is drawn.
+    struct Sky : StarfieldWidget {
+        qint64 now{0};
+        qint64 clockMilliseconds() const override { return now; }
+    } sky;
+    RestoreAppearance restore;
+    Theme("Abyss");
+    sky.setObjectName("walletContainer");
+    sky.resize(900, 600);
+    StarfieldWidget& widget = sky;
+    widget.setBackdrop(StarfieldWidget::Backdrop::WAVES);
+    QLabel text("words", &widget); // on the way of many of them
+    text.setWordWrap(true); // it takes its whole width and height
+    const QRect words(300, 60, 300, 250);
+    text.setGeometry(words);
+    widget.show();
+    QApplication::setActiveWindow(&widget);
+    Settle();
+    QVERIFY(!widget.m_timer->isActive());
+    widget.setBackdrop(StarfieldWidget::Backdrop::NIGHT_SKY); Settle();
+    const auto waits = [&] { return widget.m_timer->isActive() && widget.m_timer->isSingleShot() && widget.m_timer->interval() >= 45000 && widget.m_timer->interval() <= 180000; };
+    QVERIFY(waits());
+    QVERIFY(widget.m_shooting_started < 0 && widget.flightRect(widget.flight()).isEmpty());
+    const QImage before = widget.grab().toImage();
+    int across{0};
+    for (int n = 0; n < 40; ++n) {
+        sky.now += 100000;
+        widget.m_timer->stop();
+        widget.onTimer();
+        QCOMPARE(widget.m_shooting_started, sky.now);
+        QVERIFY(widget.m_timer->isActive() && widget.m_timer->interval() < 50);
+        QRect seen;
+        for (int step = 0; step < 3; ++step) {
+            sky.now += 250;
+            widget.onTimer();
+            const QImage shown = widget.grab().toImage();
+            const QRect streak = widget.flightRect(widget.flight());
+            QVERIFY(streak.intersects(words) || !(shown == before));
+            const auto kept = [&] { return (QRegion(streak) - widget.m_shooting_drawn).isEmpty(); };
+            QVERIFY(widget.rect().contains(streak) && !streak.isEmpty() && kept());
+            // Nothing else has changed, and it does not show behind the words.
+            const auto without_it = [&](QImage image) {
+                QPainter painter(&image);
+                for (const QRect& part : widget.m_shooting_drawn - words) painter.fillRect(part, Qt::black);
+                return image;
+            };
+            QVERIFY(without_it(shown) == without_it(before));
+            across += streak.intersects(words) ? 1 : 0;
+            // Parts at its edge that are painted again a little later, when it has moved on, do not make the widget forget the rest.
+            widget.m_timer->stop();
+            Settle(); // what was asked for by now is painted
+            sky.now += 40;
+            const QRect first(streak.topLeft(), QSize(6, 6)), last(streak.bottomRight() - QPoint(5, 5), QSize(6, 6));
+            widget.repaint(first);
+            widget.repaint(last);
+            QVERIFY((QRegion(streak) - first - last - widget.m_shooting_drawn).isEmpty());
+            seen |= streak;
+        }
+        QVERIFY(seen.width() > 100);
+        sky.now += 250;
+        widget.onTimer();
+        QCOMPARE(widget.m_shooting_started, qint64(-1));
+        QVERIFY(waits());
+        QVERIFY(widget.grab().toImage() == before);
+    }
+    QVERIFY2(across > 5, qPrintable(QString::number(across)));
+    // One in flight goes with the window's being active, or with the sky.
+    for (const bool other_window : {true, false}) {
+        widget.m_timer->stop();
+        widget.onTimer();
+        QVERIFY(widget.m_shooting_started >= 0);
+        if (other_window) {
+            QApplication::setActiveWindow(nullptr); Settle();
+        } else {
+            widget.hide(); Settle();
+        }
+        widget.updateTimer();
+        QVERIFY(!widget.m_timer->isActive() && widget.m_shooting_started < 0);
+        widget.show();
+        QApplication::setActiveWindow(&widget); Settle();
+        widget.updateTimer();
+        QVERIFY(waits());
+        QVERIFY(widget.grab().toImage() == before);
+    }
+    widget.setBackdrop(StarfieldWidget::Backdrop::WAVES);
+    QVERIFY(!widget.m_timer->isActive());
+}
+
+void AbyssTests::nightSkyOption()
+{
+    // Q02: the option is Abyss's alone, off until the user chooses it, and kept.
+    // It takes effect at once, and cancelling the dialog takes it back.
+    if (!GUIUtil::fontsLoaded()) QSKIP("The appearance page needs a font-capable platform; run minimal:enable_fonts");
+    RestoreAppearance restore;
+    const auto restore_sky = interfaces::MakeHandler([stored = QSettings().value("fNightSky")] {
+        if (stored.isValid()) QSettings().setValue("fNightSky", stored); else QSettings().remove("fNightSky");
+    });
+    QSettings().remove("fNightSky");
+    Theme("Light");
+    {
+        AppearanceWidget classic;
+        QVERIFY(classic.findChild<QCheckBox*>("nightSky")->isHidden() && classic.findChild<QLabel*>("lblNightSky")->isHidden());
+    }
+    Theme("Abyss");
+    for (const bool accept : {false, true}) {
+        {
+            AppearanceWidget appearance;
+            auto* box = appearance.findChild<QCheckBox*>("nightSky");
+            auto* label = appearance.findChild<QLabel*>("lblNightSky");
+            QVERIFY(box && label && !box->isHidden() && !label->isHidden() && !box->isChecked());
+            QVERIFY(label->buddy() == box);
+            QSignalSpy changed(&appearance, &AppearanceWidget::appearanceChanged);
+            box->click();
+            QCOMPARE(changed.count(), 1);
+            QVERIFY(QSettings().value("fNightSky").toBool());
+            if (accept) appearance.accept();
+        }
+        QCOMPARE(QSettings().value("fNightSky").toBool(), accept);
+        QCOMPARE(QSettings().contains("fNightSky"), accept);
+    }
+    {
+        AppearanceWidget again;
+        QVERIFY(again.findChild<QCheckBox*>("nightSky")->isChecked());
+        again.accept();
+    }
+    // The dialog of the first start tells the window behind it, too, and once more after it was closed without saving.
+    struct Window : QWidget {
+        QList<bool> seen; // what the setting was when it was told
+        void changeEvent(QEvent* event) override
+        {
+            if (event->type() == QEvent::StyleChange) seen << QSettings().value("fNightSky").toBool();
+            QWidget::changeEvent(event);
+        }
+    } window;
+    WalletFixture fixture(m_node);
+    const auto restore_done = interfaces::MakeHandler([stored = QSettings().value("fAppearanceSetupDone")] {
+        if (stored.isValid()) QSettings().setValue("fAppearanceSetupDone", stored); else QSettings().remove("fAppearanceSetupDone");
+    });
+    for (const bool save : {false, true}) {
+        QSettings().remove("fNightSky");
+        QSettings().remove("fAppearanceSetupDone");
+        window.seen.clear();
+        QList<bool> during;
+        QTimer::singleShot(0, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (dialog == nullptr) return;
+            if (auto* box = dialog->findChild<QCheckBox*>("nightSky")) box->click();
+            during = window.seen;
+            if (save) dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click(); else dialog->reject();
+        });
+        GUIUtil::setupAppearance(&window, fixture.options.get());
+        QVERIFY(!during.isEmpty() && during.last());
+        QCOMPARE(window.seen.last(), save);
+        QCOMPARE(QSettings().value("fNightSky").toBool(), save);
     }
 }
 
@@ -9251,7 +9542,7 @@ void AbyssTests::overviewBackground()
     StarfieldWidget backdrop;
     backdrop.setObjectName("walletContainer");
     backdrop.resize(1280, 850);
-    backdrop.setWaves(true);
+    backdrop.setBackdrop(StarfieldWidget::Backdrop::WAVES);
     auto* layout = new QVBoxLayout(&backdrop);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* page = new OverviewPage(&backdrop);

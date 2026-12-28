@@ -63,6 +63,10 @@ private:
     QFont::Weight prevWeightNormal{GUIUtil::getFontWeightNormal()};
     bool prevWeightNormalExplicit{GUIUtil::hasExplicitFontWeightNormal()};
     QFont::Weight prevWeightBold{GUIUtil::getFontWeightBold()};
+    QVariant m_prev_night_sky; //!< invalid if it was never set
+
+    //! Only Abyss has a night sky to choose.
+    void showNightSkyOption();
 
     void updateWeightSlider(bool fForce = false);
     //! While no normal weight was chosen, the normal slider shows the Regular Abyss draws in place of the weight held,

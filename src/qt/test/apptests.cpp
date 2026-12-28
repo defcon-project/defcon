@@ -936,15 +936,23 @@ void TestAbyssSidebar(BitcoinGUI* window)
     // every return to it, too, and in no classic theme.
     auto* waves_widget = qobject_cast<StarfieldWidget*>(window->centralWidget());
     QVERIFY(waves_widget);
-    QVERIFY(waves_widget->waves());
+    QVERIFY(waves_widget->backdrop() == StarfieldWidget::Backdrop::WAVES);
     if (!output.isEmpty()) QVERIFY(waves_widget->grab().save(QDir(output).filePath("Abyss-central-waves.png")));
     if (!output.isEmpty()) QVERIFY(window->grab().save(QDir(output).filePath("Abyss-window.png")));
+    QSettings().setValue("fNightSky", true);
     for (const char* classic : {"Light", "Dark", "Traditional"}) {
         theme(classic);
-        QVERIFY(!waves_widget->waves());
+        QVERIFY(waves_widget->backdrop() == StarfieldWidget::Backdrop::NONE);
+        theme("Abyss");
+        QVERIFY(waves_widget->backdrop() == StarfieldWidget::Backdrop::NIGHT_SKY);
+    }
+    QSettings().remove("fNightSky");
+    for (const char* classic : {"Light", "Dark", "Traditional"}) {
+        theme(classic);
+        QVERIFY(waves_widget->backdrop() == StarfieldWidget::Backdrop::NONE);
         for (QAbstractButton* button : buttons) QVERIFY(button->icon().isNull());
         theme("Abyss");
-        QVERIFY(waves_widget->waves());
+        QVERIFY(waves_widget->backdrop() == StarfieldWidget::Backdrop::WAVES);
     }
 
     // Leaving Abyss takes the glyphs away again: the classic bars are text only.
