@@ -124,7 +124,6 @@ WalletView::WalletView(QWidget* parent) :
         transactionView->showMixes();
         Q_EMIT transactionClicked(); // the window goes to the list
     });
-    connect(overviewPage, &OverviewPage::skyTierChanged, this, &WalletView::skyTierChanged);
     connect(overviewPage, &OverviewPage::stakingToggleRequested, this, &WalletView::toggleStaking);
     connect(overviewPage, &OverviewPage::stakingUnlockRequested, this, &WalletView::unlockForStaking);
     connect(transactionView, &TransactionView::receiveClicked, this, &WalletView::receiveClicked);
@@ -583,9 +582,4 @@ int WalletView::heightForWidth(int width) const
     const QWidget* page = currentWidget();
     if (!GUIUtil::isModernTheme() || page == nullptr) return QStackedWidget::heightForWidth(width);
     return std::max(page->heightForWidth(width), minimumSizeHint().height());
-}
-
-int WalletView::skyTier() const
-{
-    return overviewPage->skyTier();
 }

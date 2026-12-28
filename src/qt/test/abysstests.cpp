@@ -42,7 +42,6 @@
 #include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/overviewpage.h>
-#include <qt/skycatalogue.h>
 #include <qt/starfieldwidget.h>
 #include <qt/qrimagewidget.h>
 #include <qt/qrdialog.h>
@@ -235,12 +234,6 @@ struct RestoreAppearance {
         GUIUtil::setFontScale(scale);
         GUIUtil::loadTheme(true);
     }
-};
-//! The night sky rests in the wallet (SkyTiers::dormant); a case about the
-//! sky wakes it for its own length.
-struct WakeSky {
-    WakeSky() { SkyTiers::setDormantForTests(false); }
-    ~WakeSky() { SkyTiers::setDormantForTests(true); }
 };
 void Theme(const char* theme)
 {
@@ -4481,96 +4474,8 @@ protected:
     }
 };
 
-class ControlledSky : public StarfieldWidget
-{
-public:
-    qint64 elapsed{0};
-    qint64 m_epoch_utc_ms{0}; //!< The system clock at elapsed 0.
-    qint64 wall_step{0};      //!< A correction of the system clock alone.
-    mutable int utc_reads{0}; //!< How often the sky read the system clock.
-    int slot_turns_after{-1}; //!< After this many reads the clock is turn_ms further on.
-    qint64 turn_ms{600000};   //!< One ten-minute slot, or a small step across a turn.
-protected:
-    qint64 clockMilliseconds() const override { return elapsed; }
-    qint64 utcMilliseconds() const override
-    {
-        ++utc_reads;
-        return m_epoch_utc_ms + elapsed + wall_step + (slot_turns_after >= 0 && utc_reads > slot_turns_after ? turn_ms : 0);
-    }
-};
 } // namespace
 
-
-void AbyssTests::skySuspendClock()
-{
-    StarfieldWidget live;
-    QVERIFY(live.clockMilliseconds() < 100);
-    QVERIFY(live.clockMilliseconds() >= 0);
-#if defined(Q_OS_LINUX) && defined(CLOCK_BOOTTIME)
-    timespec boot{};
-    QCOMPARE(clock_gettime(CLOCK_BOOTTIME, &boot), 0);
-    const qint64 boot_ms = static_cast<qint64>(boot.tv_sec) * 1000 + boot.tv_nsec / 1000000;
-    QVERIFY(std::abs(StarfieldWidget::suspendAwareClockMilliseconds() - boot_ms) < 100);
-#endif
-    QVERIFY(live.m_stars.isEmpty());
-    QVERIFY(live.m_steady.isNull() && live.m_moon.isNull());
-
-    // The real sky and the Moon follow the system clock: a sleep moves them on,
-    // and so does a corrected clock, at the next tick. Motion keeps the
-    // suspend-aware clock and never jumps with the system clock.
-    ControlledSky sky;
-    sky.m_epoch_utc_ms = 1792173600000LL;
-    sky.resize(1280, 720);
-    sky.setSkyVisible(true);
-    sky.setSkyTier(1);
-    sky.show();
-    QApplication::setActiveWindow(&sky);
-    QApplication::processEvents();
-    sky.redrawSteadySky();
-    sky.onTick();
-    QCOMPARE(sky.phaseTimeMilliseconds(), sky.m_epoch_utc_ms + sky.elapsed);
-    sky.elapsed += 8 * 3600000LL;
-    sky.onTick();
-    sky.grab();
-    QCOMPARE(sky.phaseTimeMilliseconds(), sky.m_epoch_utc_ms + sky.elapsed);
-    QCOMPARE(sky.motionMilliseconds(), sky.elapsed);
-    const qint64 bucket = sky.m_sky_bucket;
-    QCOMPARE(bucket, (sky.m_epoch_utc_ms + sky.elapsed) / 600000);
-    const int redraws = sky.m_steady_redraws;
-    sky.wall_step = 3600000LL; // The system clock is put an hour forward.
-    sky.onTick();
-    sky.grab();
-    QCOMPARE(sky.phaseTimeMilliseconds(), sky.m_epoch_utc_ms + sky.elapsed + sky.wall_step);
-    QCOMPARE(sky.m_sky_bucket, bucket + 6);
-    QCOMPARE(sky.m_steady_redraws, redraws + 1);
-    QCOMPARE(sky.motionMilliseconds(), sky.elapsed);
-    // Off with a cache of the current slot keeps the picture as it is.
-    sky.setAnimated(false);
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, redraws + 1);
-    const qint64 frozen = sky.motionMilliseconds();
-    const qint64 phase = sky.phaseTimeMilliseconds();
-    sky.elapsed += 8 * 3600000LL;
-    sky.wall_step -= 600000LL;
-    QCOMPARE(sky.motionMilliseconds(), frozen);
-    QCOMPARE(sky.phaseTimeMilliseconds(), phase);
-    sky.setAnimated(true);
-    QCOMPARE(sky.motionMilliseconds(), frozen);
-    QCOMPARE(sky.phaseTimeMilliseconds(), sky.m_epoch_utc_ms + sky.elapsed + sky.wall_step);
-    // Off again before any tick, as from the settings dialog while the main
-    // window is inactive: the cache still shows the slot of eight hours ago,
-    // so it is drawn once for the time it stops at, and then stays.
-    QVERIFY(sky.m_sky_bucket != sky.skyBucket());
-    sky.setAnimated(false);
-    sky.grab();
-    QCOMPARE(sky.m_sky_bucket, sky.m_frozen_utc_ms / 600000);
-    QCOMPARE(sky.m_steady_redraws, redraws + 2);
-    sky.elapsed += 3600000LL;
-    sky.wall_step += 3600000LL;
-    sky.onTick();
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, redraws + 2);
-}
 
 void AbyssTests::presentationIcons()
 {
@@ -5611,529 +5516,6 @@ void AbyssTests::fontsAfterDeletedWidgets()
     QCOMPARE(int(missed), 0);
 }
 
-void AbyssTests::skyTiers()
-{
-    using namespace SkyTiers;
-    QCOMPARE(COUNT, 11);
-    QCOMPARE(threshold(0), CAmount(0));
-    QCOMPARE(threshold(1), 100000 * COIN);
-    QCOMPARE(threshold(2), 200000 * COIN);
-    QCOMPARE(threshold(3), 500000 * COIN);
-    QCOMPARE(threshold(4), 1000000 * COIN);
-    QCOMPARE(threshold(10), 25000000 * COIN);
-    QCOMPARE(threshold(11), threshold(10));
-    QCOMPARE(threshold(-1), threshold(0));
-    for (int tier = 1; tier < COUNT; ++tier) QVERIFY(threshold(tier) > threshold(tier - 1));
-    QCOMPARE(tierForBalance(0, 0), 0);
-    QCOMPARE(tierForBalance(100000 * COIN - 1, 0), 0);
-    QCOMPARE(tierForBalance(100000 * COIN, 0), 1);
-    QCOMPARE(tierForBalance(25000000 * COIN, 0), 10);
-    QCOMPARE(tierForBalance(MAX_MONEY, 0), 10);
-    // Up at once; down only below 97% of the level's threshold.
-    QCOMPARE(tierForBalance(1000000 * COIN, 3), 4);
-    QCOMPARE(tierForBalance(970000 * COIN, 4), 4);
-    QCOMPARE(tierForBalance(970000 * COIN - 1, 4), 3);
-    QCOMPARE(tierForBalance(970000 * COIN, 0), 3); // The same balance from below is level 3.
-    QCOMPARE(tierForBalance(0, 10), 0);
-    QCOMPARE(tierForBalance(-1, 4), 0);
-    QCOMPARE(tierForBalance(500000 * COIN, 99), 3); // An out-of-range level is clamped.
-    QSet<QString> names;
-    for (int tier = 0; tier < COUNT; ++tier) {
-        QVERIFY(!name(tier).isEmpty());
-        names.insert(name(tier));
-    }
-    QCOMPARE(names.size(), COUNT);
-    QCOMPARE(name(10), QString("DeFCoN Universe"));
-    QCOMPARE(name(11), name(10));
-}
-
-void AbyssTests::skyScenes()
-{
-    const QString output = qEnvironmentVariable("DEFCON_QT_SCREENSHOTS");
-    RestoreAppearance restore;
-    Theme("Abyss"); // The stylesheet's backdrop, behind which every lit pixel is the sky's.
-    const QColor backdrop("#04070d");
-    for (const qreal dpr : {1.0, 2.0}) {
-        DpiWidget<ControlledSky> sky;
-        sky.setObjectName("walletContainer");
-        sky.ratio = dpr;
-        sky.m_epoch_utc_ms = 1792173600000LL;
-        sky.resize(1280, 850);
-        sky.setSkyVisible(true);
-        sky.setAnimated(false); // A fixed date and no motion: every scene is reproducible.
-        sky.show();
-        QApplication::setActiveWindow(&sky);
-        QApplication::processEvents();
-        const auto lit = [&](const QImage& image, const QRectF& logical) {
-            const QRect pixels(QPoint(qRound(logical.left() * dpr), qRound(logical.top() * dpr)),
-                               QSize(qRound(logical.width() * dpr), qRound(logical.height() * dpr)));
-            int count = 0;
-            for (int y = std::max(0, pixels.top()); y <= std::min(image.height() - 1, pixels.bottom()); ++y) {
-                for (int x = std::max(0, pixels.left()); x <= std::min(image.width() - 1, pixels.right()); ++x) {
-                    if (image.pixelColor(x, y) != backdrop) ++count;
-                }
-            }
-            return count;
-        };
-        QVector<QImage> scenes;
-        for (int tier = 0; tier < SkyTiers::COUNT; ++tier) {
-            sky.setSkyTier(tier);
-            // The first level is the one the sky was shown with; every other one rebuilds the cache itself.
-            if (tier == 0) sky.invalidateImages();
-            QCOMPARE(sky.skyTier(), tier);
-            const int redraws = sky.m_steady_redraws;
-            const QImage image = sky.grab().toImage();
-            QCOMPARE(image.size(), QSize(1280 * dpr, 850 * dpr));
-            QCOMPARE(sky.m_steady_redraws, redraws + 1);
-            sky.grab();
-            QCOMPARE(sky.m_steady_redraws, redraws + 1); // The cache held for a second paint.
-            if (!output.isEmpty()) QVERIFY(image.save(QDir(output).filePath(QString("Abyss-sky-tier-%1-dpr%2.png").arg(tier).arg(dpr))));
-            // The Moon is drawn on the two levels the user chose, and from Saturn up the scene takes its place.
-            const bool moon = tier == 2 || tier == 3;
-            QVERIFY2(sky.m_moon.isNull() != moon, qPrintable(QString("tier %1 moon drawn %2").arg(tier).arg(!sky.m_moon.isNull())));
-            const QRectF moon_disk(sky.m_moon_position - QPointF(25, 25), QSizeF(50, 50));
-            const QRectF hero(sky.heroPosition() - QPointF(50, 50), QSizeF(100, 100));
-            if (moon) QVERIFY2(lit(image, moon_disk) > 1500 * dpr * dpr, qPrintable(QString("tier %1 moon").arg(tier)));
-            if (tier >= 4) QVERIFY2(lit(image, hero) > 400 * dpr * dpr, qPrintable(QString("tier %1 scene").arg(tier)));
-            for (const QImage& earlier : scenes) QVERIFY2(image != earlier, qPrintable(QString("tier %1 repeats a scene").arg(tier)));
-            scenes.append(image);
-        }
-        QCOMPARE(scenes.size(), SkyTiers::COUNT);
-        // The level is kept but nothing is allocated while the sky is off (classic themes).
-        sky.setSkyTier(5);
-        sky.setSkyVisible(false);
-        QVERIFY(sky.m_stars.isEmpty() && sky.m_steady.isNull() && sky.m_moon.isNull() && sky.m_nebula.isNull());
-        sky.setSkyTier(7);
-        QCOMPARE(sky.skyTier(), 7);
-        QVERIFY(sky.m_stars.isEmpty() && sky.m_steady.isNull());
-        sky.setSkyVisible(true);
-        sky.grab();
-        QVERIFY(!sky.m_nebula.isNull());
-        QCOMPARE(sky.grab().toImage(), scenes.at(7));
-    }
-}
-
-void AbyssTests::skyCatalogue()
-{
-    constexpr qreal degree = 3.141592653589793 / 180;
-    // Polaris stands at the observer's latitude at any hour, north up; the
-    // far south never rises.
-    for (const qreal lst : {0.0, 6.0, 12.0, 18.0}) {
-        const StarfieldWidget::Projection projection(QSize(1280, 850), lst);
-        QPointF at;
-        qreal altitude = 0;
-        QVERIFY(projection.place(2.530, 89.264, at, altitude));
-        QVERIFY(std::abs(altitude / degree - 47) < 1.0);
-        QVERIFY(std::abs(at.x() - 640) < 12);
-        QVERIFY(at.y() < 425);
-        QVERIFY(!projection.place(12.443, -63.099, at, altitude)); // Acrux
-    }
-    // Sidereal time: the J2000 value, the rate, and the longitude.
-    const qint64 j2000 = 946728000000LL;
-    QVERIFY(std::abs(StarfieldWidget::siderealHours(j2000, 0) - 18.697374558) < 1e-6);
-    QVERIFY(std::abs(StarfieldWidget::siderealHours(j2000 + 3600000, 0) - 18.697374558 - 1.00273790935) < 1e-6);
-    QVERIFY(std::abs(StarfieldWidget::siderealHours(j2000, 15) - 19.697374558) < 1e-6);
-    QVERIFY(std::abs(StarfieldWidget::siderealHours(j2000 + 24 * 3600000LL, 0) - 18.763097) < 1e-4);
-    const qreal longitude = StarfieldWidget::longitudeGuess(j2000);
-    QVERIFY(longitude >= -180 && longitude <= 180);
-    // Every line joins two different catalogue stars, and the table is sane.
-    QVERIFY(SkyCatalogue::STAR_COUNT >= 300);
-    QVERIFY(SkyCatalogue::LINE_COUNT >= 100);
-    for (const auto& line : SkyCatalogue::LINES) {
-        QVERIFY(line.from < SkyCatalogue::STAR_COUNT && line.to < SkyCatalogue::STAR_COUNT);
-        QVERIFY(line.from != line.to);
-    }
-    for (const auto& star : SkyCatalogue::STARS) {
-        QVERIFY(star.ra_hours >= 0 && star.ra_hours < 24);
-        QVERIFY(std::abs(star.dec_degrees) <= 90);
-        QVERIFY(star.magnitude > -2 && star.magnitude < 6);
-    }
-    // The real sky is projected again after ten minutes, never while frozen,
-    // and the plain field of level 0 has nothing to refresh.
-    ControlledSky sky;
-    sky.m_epoch_utc_ms = 1792173600000LL;
-    sky.resize(1280, 850);
-    sky.setSkyVisible(true);
-    sky.setSkyTier(1);
-    sky.show();
-    QApplication::setActiveWindow(&sky);
-    QApplication::processEvents();
-    sky.grab();
-    const int redraws = sky.m_steady_redraws;
-    sky.elapsed = 5 * 60000;
-    sky.onTick();
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, redraws);
-    sky.elapsed = 10 * 60000;
-    sky.onTick();
-    QVERIFY(sky.m_steady.isNull());
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, redraws + 1);
-    sky.setAnimated(false);
-    sky.elapsed += 3600000;
-    sky.onTick();
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, redraws + 1);
-    sky.setAnimated(true);
-    sky.setSkyTier(0);
-    sky.grab();
-    const int plain = sky.m_steady_redraws;
-    sky.elapsed += 3600000;
-    sky.onTick();
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, plain);
-    // A visible but inactive window gets no frames, but its real sky is still
-    // redrawn once when the slot turns; still, hidden or plain, it waits.
-    sky.setSkyTier(1);
-    sky.grab();
-    const int active = sky.m_steady_redraws;
-    QApplication::setActiveWindow(nullptr);
-    QApplication::processEvents();
-    sky.updateTimerState();
-    QVERIFY(!sky.m_timer->isActive());
-    QVERIFY(sky.m_refresh->isActive());
-    QVERIFY(sky.m_refresh->interval() > 0 && sky.m_refresh->interval() <= 601000);
-    sky.elapsed += 600000;
-    sky.onRefresh(); // What the single shot runs.
-    QVERIFY(sky.m_steady.isNull());
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, active + 1);
-    QVERIFY(sky.m_refresh->isActive());
-    sky.onRefresh(); // The same slot: nothing to redraw.
-    sky.grab();
-    QCOMPARE(sky.m_steady_redraws, active + 1);
-    // The slot turns while the picture is drawn, between the rebuild's first
-    // look at the clock and the timer's: the paint keeps the picture it just
-    // drew, and the redraw for the new slot waits for the event loop.
-    sky.m_steady = QPixmap();
-    sky.slot_turns_after = sky.utc_reads + 1;
-    sky.grab();
-    QVERIFY(sky.utc_reads > sky.slot_turns_after); // The clock really turned during the rebuild.
-    QVERIFY(!sky.m_steady.isNull()); // The paint kept, and showed, the picture it drew.
-    QCOMPARE(sky.m_steady_redraws, active + 2);
-    QVERIFY(sky.m_refresh->isActive());
-    QCOMPARE(sky.m_refresh->interval(), 0);
-    sky.onRefresh();
-    QVERIFY(sky.m_steady.isNull());
-    sky.grab();
-    QCOMPARE(sky.m_sky_bucket, sky.skyBucket());
-    QCOMPARE(sky.m_steady_redraws, active + 3);
-    QVERIFY(sky.m_refresh->interval() > 0);
-    sky.slot_turns_after = -1;
-    sky.elapsed += 600000; // The extra slot becomes ordinary elapsed time: the clock does not go back.
-    // A millisecond before the turn the timer is armed, and a second look at
-    // the clock would already be past it: one reading decides both, so the
-    // refresh comes a second past the turn, not a whole slot later.
-    sky.elapsed += 600000 - (sky.m_epoch_utc_ms + sky.elapsed + sky.wall_step) % 600000 - 1;
-    QCOMPARE(sky.m_sky_bucket, sky.skyBucket());
-    sky.turn_ms = 2;
-    sky.slot_turns_after = sky.utc_reads + 1;
-    sky.updateRefreshTimer();
-    QVERIFY(sky.m_refresh->isActive());
-    QVERIFY2(sky.m_refresh->interval() <= 1001, qPrintable(QString::number(sky.m_refresh->interval())));
-    sky.slot_turns_after = -1;
-    sky.turn_ms = 600000;
-    sky.elapsed += 1001; // Past the turn, and past the 2 ms the clock already showed.
-    sky.onRefresh();
-    QVERIFY(sky.m_steady.isNull());
-    sky.grab();
-    QCOMPARE(sky.m_sky_bucket, sky.skyBucket());
-    QCOMPARE(sky.m_steady_redraws, active + 4);
-    sky.setAnimated(false);
-    QVERIFY(!sky.m_refresh->isActive());
-    sky.setAnimated(true);
-    QVERIFY(sky.m_refresh->isActive());
-    sky.setSkyTier(0);
-    QVERIFY(!sky.m_refresh->isActive());
-    sky.setSkyTier(1);
-    QVERIFY(sky.m_refresh->isActive());
-    sky.hide();
-    QVERIFY(!sky.m_refresh->isActive());
-}
-
-void AbyssTests::skyBadge()
-{
-    WakeSky wake;
-    RestoreAppearance restore;
-    Theme("Abyss");
-    WalletFixture fixture(m_node);
-    OverviewPage page;
-    page.setWalletModel(fixture.model.get());
-    // Wide enough for the badge with or without fonts: without them the bar's words are wider.
-    page.resize(1600, 850);
-    page.show(); Settle();
-    auto* card = page.findChild<QFrame*>("networkCard");
-    QVERIFY(card);
-    auto* badge = card->findChild<QWidget*>("networkSky");
-    QVERIFY(badge);
-    auto* text = badge->findChild<QLabel*>("networkText");
-    QVERIFY(text);
-    QSignalSpy changed(&page, &OverviewPage::skyTierChanged);
-    QVERIFY(badge->isHidden());
-    QCOMPARE(page.skyTier(), 0);
-    // What the bar holds, for a failure message.
-    const auto describe = [&] {
-        QStringList parts{QString("card %1 layout hint %2").arg(card->width()).arg(card->layout()->sizeHint().width()),
-                          QString("badge hint %1 at %2+%3 hidden %4").arg(badge->sizeHint().width()).arg(badge->x()).arg(badge->width()).arg(badge->isHidden())};
-        for (QWidget* other : card->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (other != badge && !other->isHidden()) parts << QString("%1 %2+%3").arg(other->objectName()).arg(other->x()).arg(other->width());
-        }
-        return parts.join("; ");
-    };
-
-    interfaces::WalletBalances balances;
-    balances.balance = 1000000 * COIN;
-    page.setBalance(balances); Settle();
-    QCOMPARE(page.skyTier(), 4);
-    QVERIFY2(badge->isVisible(), qPrintable(describe()));
-    QCOMPARE(text->text(), SkyTiers::name(4));
-    QCOMPARE(changed.count(), 1);
-    QCOMPARE(changed.last().at(0).toInt(), 4);
-    QVERIFY(badge->toolTip().contains(SkyTiers::name(4)));
-    QVERIFY(badge->toolTip().contains(SkyTiers::name(5)));
-    // Abyss's amounts (U3-C): "2 000 000 DFCN", no decimals.
-    QVERIFY2(badge->toolTip().contains(Thin("2 000 000") + QLatin1Char(' ') + BitcoinUnits::name(fixture.options->getDisplayUnit())), qPrintable(badge->toolTip()));
-    QVERIFY2(!badge->toolTip().contains(".00000000"), qPrintable(badge->toolTip()));
-    // Pending and immature count towards the level; watch-only amounts do not.
-    balances.balance = 0;
-    balances.unconfirmed_balance = 600000 * COIN;
-    balances.immature_balance = 400000 * COIN;
-    page.setBalance(balances);
-    QCOMPARE(page.skyTier(), 4);
-    balances = {};
-    balances.watch_only_balance = 25000000 * COIN;
-    page.setBalance(balances);
-    QCOMPARE(page.skyTier(), 0);
-    QVERIFY(badge->isHidden());
-    QCOMPARE(changed.last().at(0).toInt(), 0);
-    // Nor does a wallet without private keys: a descriptor wallet reports
-    // what it only watches as its own balance, so the page leaves the sky at 0.
-    fixture.wallet->SetWalletFlag(WALLET_FLAG_DISABLE_PRIVATE_KEYS);
-    QVERIFY(fixture.model->wallet().privateKeysDisabled());
-    const int changes_before_keyless = changed.count();
-    balances = {};
-    balances.balance = 25000000 * COIN;
-    page.setBalance(balances);
-    QCOMPARE(page.skyTier(), 0);
-    QVERIFY(badge->isHidden());
-    QCOMPARE(changed.count(), changes_before_keyless);
-    fixture.wallet->UnsetWalletFlag(WALLET_FLAG_DISABLE_PRIVATE_KEYS);
-    QVERIFY(!fixture.model->wallet().privateKeysDisabled());
-    // Hysteresis through the page: a dip of three percent keeps the level.
-    balances = {};
-    balances.balance = 1000000 * COIN;
-    page.setBalance(balances);
-    QCOMPARE(page.skyTier(), 4);
-    balances.balance = 975000 * COIN;
-    page.setBalance(balances);
-    QCOMPARE(page.skyTier(), 4);
-    balances.balance = 960000 * COIN;
-    page.setBalance(balances);
-    QCOMPARE(page.skyTier(), 3);
-    QCOMPARE(text->text(), SkyTiers::name(3));
-    // Discreet mode hides the level and the badge, and brings them back.
-    const int before = changed.count();
-    page.setPrivacy(true); Settle();
-    QCOMPARE(page.skyTier(), 0);
-    QVERIFY(badge->isHidden());
-    QCOMPARE(changed.count(), before + 1);
-    QCOMPARE(changed.last().at(0).toInt(), 0);
-    page.setPrivacy(false); Settle();
-    QCOMPARE(page.skyTier(), 3);
-    QVERIFY(badge->isVisible());
-    QCOMPARE(changed.last().at(0).toInt(), 3);
-    // The top level says so instead of naming a next one.
-    balances.balance = 25000000 * COIN;
-    // The longer name can turn the words short; the badge takes its place once the bar is laid out again.
-    page.setBalance(balances); Settle();
-    QCOMPARE(page.skyTier(), 10);
-    QCOMPARE(text->text(), SkyTiers::name(10));
-    QVERIFY(badge->toolTip().contains(OverviewPage::tr("The highest level.")));
-    // The badge sits in the bar's free middle, over no other entry, at its full
-    // size; where it does not fit it steps aside, and the long words give way
-    // to it first. It never makes the page wider than it already shrinks to.
-    const auto clear_of_entries = [&] {
-        if (badge->isHidden()) return true;
-        if (!card->rect().contains(badge->geometry()) || badge->width() < badge->sizeHint().width()) return false;
-        for (QWidget* other : card->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (other != badge && !other->isHidden() && other->geometry().intersects(badge->geometry())) return false;
-        }
-        return true;
-    };
-    auto* masternode_words = card->findChild<QWidget*>("networkMasternodes")->findChild<QLabel*>("networkText");
-    QVERIFY(masternode_words);
-    QVERIFY2(badge->isVisible(), qPrintable(describe()));
-    QVERIFY2(clear_of_entries(), qPrintable(describe()));
-    const int bar_minimum_with_badge = card->minimumSizeHint().width();
-    bool stepped_aside = false;
-    bool long_with_badge = false;
-    for (int width = 1800; width >= std::max(page.minimumWidth(), 600); width -= 10) {
-        page.resize(width, 850); Settle();
-        QVERIFY2(clear_of_entries(), qPrintable(QString("badge over an entry at %1: %2").arg(width).arg(describe())));
-        const bool long_words = masternode_words->text() == QString("masternodes");
-        QVERIFY2(!long_words || badge->isVisible(), qPrintable(QString("long words without the badge at %1: %2").arg(width).arg(describe())));
-        stepped_aside |= badge->isHidden();
-        long_with_badge |= long_words && badge->isVisible();
-    }
-    QVERIFY(stepped_aside);
-    QVERIFY(long_with_badge);
-    page.resize(1600, 850); Settle();
-    QVERIFY2(badge->isVisible(), qPrintable(describe()));
-    balances.balance = 0;
-    page.setBalance(balances); Settle();
-    QCOMPARE(page.skyTier(), 0);
-    QVERIFY(badge->isHidden());
-    // The bar asks for no more room with the badge than without it.
-    QCOMPARE(card->minimumSizeHint().width(), bar_minimum_with_badge);
-
-    // Pictures for the evidence: the sky behind the Overview page at every level, as the preview showed it.
-    const QString output = qEnvironmentVariable("DEFCON_QT_SCREENSHOTS");
-    if (!output.isEmpty()) {
-        ControlledSky sky;
-        sky.setObjectName("walletContainer");
-        sky.m_epoch_utc_ms = 1792173600000LL;
-        sky.resize(1280, 850);
-        sky.setSkyVisible(true);
-        sky.setAnimated(false);
-        auto* layout = new QVBoxLayout(&sky);
-        layout->setContentsMargins(0, 0, 0, 0);
-        auto* composed = new OverviewPage(&sky);
-        composed->setWalletModel(fixture.model.get());
-        layout->addWidget(composed);
-        sky.show(); Settle();
-        for (int tier = 0; tier < SkyTiers::COUNT; ++tier) {
-            interfaces::WalletBalances level;
-            level.balance = SkyTiers::threshold(tier) + (tier > 0 ? 50000 * COIN : 0);
-            composed->setBalance(level); Settle();
-            QCOMPARE(composed->skyTier(), tier);
-            sky.setSkyTier(composed->skyTier());
-            QVERIFY(sky.grab().save(QDir(output).filePath(QString("Abyss-sky-overview-tier-%1.png").arg(tier))));
-        }
-    }
-
-    // A classic theme keeps the level as data and never shows the pill.
-    Theme("Light");
-    OverviewPage classic;
-    classic.setWalletModel(fixture.model.get());
-    classic.resize(1280, 850);
-    classic.show(); Settle();
-    QSignalSpy classic_changed(&classic, &OverviewPage::skyTierChanged);
-    auto* classic_badge = classic.findChild<QWidget*>("networkSky");
-    QVERIFY(classic_badge);
-    balances.balance = 1000000 * COIN;
-    classic.setBalance(balances); Settle();
-    QCOMPARE(classic.skyTier(), 4);
-    QVERIFY(classic_badge->isHidden());
-    QCOMPARE(classic_changed.count(), 1);
-}
-
-void AbyssTests::skyWindowTier()
-{
-    WakeSky wake;
-    if (!GUIUtil::fontsLoaded()) QSKIP("Window geometry requires minimal:enable_fonts or a native platform");
-    RestoreAppearance restore;
-    const QString app_name = QCoreApplication::applicationName();
-    std::unique_ptr<const NetworkStyle> style(NetworkStyle::instantiate(Params().NetworkIDString()));
-    QCoreApplication::setApplicationName(app_name); // Keep this test's isolated QSettings scope.
-    QVERIFY(style);
-    Theme("Abyss");
-    WalletFixture fixture(m_node);
-    BitcoinGUI window(m_node, style.get());
-    interfaces::BlockAndHeaderTipInfo tip{};
-    window.setClientModel(fixture.client.get(), &tip);
-    const auto detach = interfaces::MakeHandler([&window] { window.setClientModel(nullptr); });
-    window.resize(1280, 850);
-    window.show(); Settle();
-    auto* sky = qobject_cast<StarfieldWidget*>(window.centralWidget());
-    QVERIFY(sky);
-    QVERIFY(sky->m_skyVisible);
-    QCOMPARE(sky->skyTier(), 0);
-    auto* privacy_action = window.findChild<QAction*>("m_mask_values_action");
-    QVERIFY(privacy_action);
-    const bool initial_privacy = privacy_action->isChecked();
-    const auto restore_privacy = interfaces::MakeHandler([privacy_action, initial_privacy] { privacy_action->setChecked(initial_privacy); });
-    privacy_action->setChecked(false);
-    window.addWallet(fixture.model.get()); Settle();
-    QCOMPARE(sky->skyTier(), 0); // An empty wallet: the plain field.
-    auto* page = window.findChild<OverviewPage*>();
-    QVERIFY(page);
-    interfaces::WalletBalances balances;
-    for (int tier = 0; tier < SkyTiers::COUNT; ++tier) {
-        balances.balance = SkyTiers::threshold(tier);
-        page->setBalance(balances); Settle();
-        QCOMPARE(sky->skyTier(), tier);
-        QCOMPARE(page->skyTier(), tier);
-    }
-    // The badge names the level. Whether it fits the bar is skyBadge's case: on
-    // the minimal platform this window is held to the 240x320 screen.
-    auto* badge = window.findChild<QWidget*>("networkSky");
-    QVERIFY(badge);
-    QCOMPARE(badge->findChild<QLabel*>("networkText")->text(), SkyTiers::name(10));
-    // Discreet mode through the window's own action takes the sky to the plain field and back.
-    privacy_action->setChecked(true); Settle();
-    QCOMPARE(sky->skyTier(), 0);
-    QVERIFY(badge->isHidden());
-    privacy_action->setChecked(false); Settle();
-    QCOMPARE(sky->skyTier(), 10);
-    // A classic theme keeps the level but draws no sky; Abyss returns with it.
-    Theme("Light"); Settle();
-    QVERIFY(!sky->m_skyVisible);
-    QVERIFY(sky->m_stars.isEmpty());
-    QCOMPARE(sky->skyTier(), 10);
-    Theme("Abyss"); Settle();
-    QVERIFY(sky->m_skyVisible);
-    QCOMPARE(sky->skyTier(), 10);
-    // Without the wallet the plain field returns.
-    window.removeWallet(fixture.model.get()); Settle();
-    QCOMPARE(sky->skyTier(), 0);
-}
-
-void AbyssTests::skyCpu()
-{
-    // Opt-in measurement, not a check: process CPU per level while the sky
-    // runs on its own clock, logged for the evidence folder.
-    const int seconds = qEnvironmentVariableIntValue("DEFCON_QT_SKY_CPU_SECONDS");
-    if (seconds <= 0) QSKIP("Set DEFCON_QT_SKY_CPU_SECONDS to measure idle CPU per level");
-#ifdef WIN32
-    QSKIP("CPU time is sampled through getrusage");
-#else
-    const auto cpu_ms = [] {
-        rusage usage{};
-        getrusage(RUSAGE_SELF, &usage);
-        return (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000.0 + (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000.0;
-    };
-    // A real idle wait: the event loop sleeps until the sky's own timer or the
-    // end of the interval wakes it, as in the running wallet.
-    const auto spin = [](int ms) {
-        QEventLoop loop;
-        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
-        loop.exec();
-    };
-    for (const qreal dpr : {1.0, 2.0}) {
-        DpiWidget<StarfieldWidget> sky;
-        sky.ratio = dpr;
-        sky.resize(dpr > 1 ? QSize(2560, 1440) : QSize(1280, 850));
-        sky.setSkyVisible(true);
-        sky.show();
-        QApplication::setActiveWindow(&sky);
-        QApplication::processEvents();
-        for (int tier = 0; tier < SkyTiers::COUNT; ++tier) {
-            sky.setSkyTier(tier);
-            spin(1000); // Warm the caches of this level.
-            QVERIFY(sky.wantsAnimation());
-            const double cpu_before = cpu_ms();
-            QElapsedTimer wall;
-            wall.start();
-            spin(seconds * 1000);
-            const double cpu = cpu_ms() - cpu_before;
-            qInfo() << "SKY_CPU" << "tier" << tier << "dpr" << dpr << "size" << sky.size() << "cpu_ms" << cpu
-                    << "wall_ms" << wall.elapsed() << "percent" << 100.0 * cpu / wall.elapsed()
-                    << "redraws" << sky.m_steady_redraws << "interval_ms" << sky.m_timer->interval();
-        }
-    }
-#endif
-}
-
 void AbyssTests::coinJoinWidgetsPerPage()
 {
     // OverviewPage::coinJoinStatus() kept its "already applied" state in
@@ -6173,7 +5555,6 @@ void AbyssTests::coinJoinWidgetsPerPage()
 
 void AbyssTests::quickControls()
 {
-    WakeSky wake;
     const bool high_dpi = QCoreApplication::testAttribute(Qt::AA_UseHighDpiPixmaps);
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     const auto restore_dpi = interfaces::MakeHandler([high_dpi] { QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps, high_dpi); });
@@ -6251,11 +5632,6 @@ void AbyssTests::quickControls()
         QVERIFY(!button->accessibleName().isEmpty());
         QVERIFY(row->rect().contains(button->geometry()));
     }
-    auto* sky = qobject_cast<StarfieldWidget*>(window.centralWidget());
-    auto* network_card = window.findChild<QFrame*>("networkCard");
-    QVERIFY(sky && network_card);
-    const QRectF moon_disk(sky->m_moon_position - QPointF(25, 25), QSizeF(50, 50));
-    QVERIFY2(moon_disk.bottom() < OnPage(*sky, network_card).top(), "The initial 50 px Moon must be above the opaque block card");
     auto* privacy = row->findChild<QToolButton*>("abyssPrivacyButton");
     auto* privacy_action = window.findChild<QAction*>("m_mask_values_action");
     QVERIFY(privacy_action);
@@ -7290,13 +6666,9 @@ void AbyssTests::darkStateRules()
 
 void AbyssTests::waveBackdrop()
 {
-    // The night sky rests: Abyss shows the wave backdrop in its place, one
-    // still picture computed for the area beside the sidebar. No level, badge
-    // or sky option shows, and the next-level line is blank (it keeps its
-    // height, which the pages were fitted with). Woken by the test (nothing a
-    // user can set does it), each of them is back: only the rest hid them.
+    // The Abyss backdrop is one still picture beside the sidebar, computed once
+    // for a size and a pixel ratio. A classic theme has none.
     RestoreAppearance restore;
-    QVERIFY(SkyTiers::dormant());
     const QString shots = qEnvironmentVariable("DEFCON_QT_SCREENSHOTS");
     const auto shot = [&](const QString& name, const QImage& image) {
         return shots.isEmpty() || image.save(QDir(shots).filePath(name + ".png"));
@@ -7365,7 +6737,7 @@ void AbyssTests::waveBackdrop()
 
     Theme("Abyss");
     {
-        // The widget: the picture beside the sidebar, no star, no timer.
+        // The widget: the picture beside the sidebar.
         StarfieldWidget backdrop;
         backdrop.setObjectName("walletContainer");
         auto* bar = new QToolBar(&backdrop);
@@ -7374,13 +6746,10 @@ void AbyssTests::waveBackdrop()
         backdrop.resize(900, 600);
         bar->setGeometry(0, 0, 238, 600);
         backdrop.setWaves(true);
-        backdrop.setSkyVisible(true);
         backdrop.show();
         QApplication::setActiveWindow(&backdrop);
         Settle();
         QVERIFY(backdrop.waves());
-        QVERIFY(backdrop.m_stars.isEmpty());
-        QVERIFY(!backdrop.m_timer->isActive() && !backdrop.m_refresh->isActive());
         QCOMPARE(backdrop.waveArea(), QRect(238, 0, 662, 600));
         const qreal dpr = backdrop.devicePixelRatioF();
         const auto compare = [&](const QRect& area) {
@@ -7404,18 +6773,11 @@ void AbyssTests::waveBackdrop()
         QString wrong = compare(QRect(238, 0, 662, 600));
         QVERIFY2(wrong.isEmpty(), qPrintable(wrong));
         QCOMPARE(backdrop.m_wave_redraws, 1);
-        // A level is kept and shows nothing; nothing is computed again.
-        backdrop.setSkyTier(5);
-        QCOMPARE(backdrop.skyTier(), 5);
-        backdrop.setAnimated(false);
-        backdrop.setAnimated(true);
-        Settle();
-        QVERIFY(backdrop.m_stars.isEmpty());
-        QVERIFY(!backdrop.m_timer->isActive() && !backdrop.m_refresh->isActive());
+        // Nothing is computed again for the same size.
+        backdrop.update(); Settle();
         wrong = compare(QRect(238, 0, 662, 600));
         QVERIFY2(wrong.isEmpty(), qPrintable(wrong));
         QCOMPARE(backdrop.m_wave_redraws, 1);
-        QCOMPARE(backdrop.m_steady_redraws, 0);
         // A new size is a new picture; without the sidebar it takes the whole
         // widget, with the sidebar on the right the left part.
         backdrop.resize(1000, 700);
@@ -7433,73 +6795,27 @@ void AbyssTests::waveBackdrop()
         bar->setGeometry(762, 0, 238, 700);
         Settle();
         QCOMPARE(backdrop.waveArea(), QRect(0, 0, 762, 700));
-        // The sky in its place builds its field; the waves drop it again.
-        backdrop.setWaves(false);
-        Settle();
-        QVERIFY(!backdrop.m_stars.isEmpty());
-        (void)backdrop.grab();
-        QVERIFY(backdrop.m_steady_redraws > 0);
-        backdrop.setWaves(true);
-        Settle();
-        QVERIFY(backdrop.m_stars.isEmpty());
-        QVERIFY(!backdrop.m_timer->isActive() && !backdrop.m_refresh->isActive());
         // Not visible (a classic theme): no picture.
         bar->hide();
-        backdrop.setSkyVisible(false);
+        backdrop.setWaves(false);
         Settle();
+        QVERIFY(backdrop.m_wave.isNull());
         const QImage plain = backdrop.grab().toImage();
         for (int y = 0; y < plain.height(); y += 5) {
             for (int x = 0; x < plain.width(); x += 5) QVERIFY2(qBlue(plain.pixel(x, y)) < 60, qPrintable(QColor(plain.pixel(x, y)).name()));
         }
     }
-    {
-        // The Overview: no level for any balance, so no badge, and the next-level
-        // line says nothing in the height it has when it speaks.
-        WalletFixture fixture(m_node);
-        OverviewPage page;
-        page.setWalletModel(fixture.model.get());
-        page.resize(1600, 850);
-        page.show(); Settle();
-        auto* badge = page.findChild<QWidget*>("networkSky");
-        auto* line = page.findChild<QLabel*>("nextLevelLabel");
-        QVERIFY(badge && line);
-        QSignalSpy changed(&page, &OverviewPage::skyTierChanged);
-        interfaces::WalletBalances balances;
-        balances.balance = 12000000 * COIN;
-        page.setBalance(balances); Settle();
-        QCOMPARE(page.skyTier(), 0);
-        QVERIFY(badge->isHidden());
-        QVERIFY(line->isVisible());
-        QVERIFY2(line->text().trimmed().isEmpty() && line->toolTip().isEmpty(), qPrintable(line->text() + " / " + line->toolTip()));
-        const int resting_height = line->height();
-        const int resting_minimum = page.minimumSizeHint().height();
-        for (const QList<QVariant>& arguments : changed) QCOMPARE(arguments.at(0).toInt(), 0);
-        WakeSky wake;
-        page.setBalance(balances); Settle();
-        QCOMPARE(page.skyTier(), 8);
-        QVERIFY(badge->isVisible());
-        QVERIFY(line->isVisible());
-        QVERIFY2(line->text().contains(QRegularExpression("\\d")) && !line->toolTip().isEmpty(), qPrintable(line->text()));
-        QCOMPARE(line->height(), resting_height);
-        QCOMPARE(page.minimumSizeHint().height(), resting_minimum);
-        QCOMPARE(changed.last().at(0).toInt(), 8);
-    }
     if (GUIUtil::fontsLoaded()) {
-        // The sky's option: kept, with its stored value, and out of sight
-        // (the widget needs a font-capable platform, as appearanceFonts does).
+        // The label of an option to come is out of sight, and what the settings
+        // say about the old sky's movement is left alone (the widget needs a
+        // font-capable platform, as appearanceFonts does).
         const QVariant stored = QSettings().value("fAnimateNightSky");
         {
             AppearanceWidget appearance;
             auto* label = appearance.findChild<QLabel*>("lblNightSky");
-            auto* box = appearance.findChild<QCheckBox*>("animateNightSky");
-            QVERIFY(label && box);
-            QVERIFY(label->isHidden() && box->isHidden());
+            QVERIFY(label && label->isHidden());
         }
         QCOMPARE(QSettings().value("fAnimateNightSky"), stored);
-        WakeSky wake;
-        AppearanceWidget appearance;
-        QVERIFY(!appearance.findChild<QLabel*>("lblNightSky")->isHidden());
-        QVERIFY(!appearance.findChild<QCheckBox*>("animateNightSky")->isHidden());
     }
 }
 
@@ -7820,7 +7136,6 @@ void AbyssTests::matteGlass()
     backdrop.setObjectName("walletContainer");
     backdrop.resize(900, 600);
     backdrop.setWaves(true);
-    backdrop.setSkyVisible(true);
     auto* view = new QScrollArea(&backdrop);
     view->setFrameShape(QFrame::NoFrame);
     view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -7911,7 +7226,6 @@ void AbyssTests::matteGlassOnSendPages()
         backdrop.setObjectName("walletContainer");
         backdrop.resize(1200, 800);
         backdrop.setWaves(true);
-        backdrop.setSkyVisible(true);
         auto* send = new SendCoinsDialog(mixed, &backdrop);
         send->setWindowFlags(Qt::Widget); // a page, as in the wallet's stack, not a window of its own
         send->setModel(fixture.model.get());
@@ -9927,308 +9241,43 @@ void AbyssTests::topMenusHover()
     QVERIFY2(problems.isEmpty(), qPrintable(problems.join("; ")));
 }
 
-void AbyssTests::skyGeometry()
+void AbyssTests::overviewBackground()
 {
-    ControlledSky sky;
-    sky.m_epoch_utc_ms = 1792173600000LL;
-    sky.resize(1280, 720);
-    QVERIFY(sky.m_stars.isEmpty()); // A classic theme starts without a catalogue.
-    sky.setSkyVisible(true);
-    const auto catalogue = sky.m_stars;
-    QVERIFY(!catalogue.isEmpty());
-    sky.setSkyVisible(false);
-    QVERIFY(sky.m_stars.isEmpty());
-    QVERIFY(sky.m_steady.isNull() && sky.m_moon.isNull());
-    sky.setSkyVisible(true);
-    QCOMPARE(sky.m_stars.size(), catalogue.size());
-    for (int i = 0; i < catalogue.size(); ++i) {
-        QCOMPARE(sky.m_stars[i].pos, catalogue[i].pos);
-        QCOMPARE(sky.m_stars[i].colour, catalogue[i].colour);
-    }
-    // The sky stands still on a fixed plane: a larger window shows more of the
-    // same stars, never different ones, and every quadrant has its share.
-    QVector<int> smaller;
-    for (const QSize size : {QSize(958, 600), QSize(1280, 720), QSize(1920, 1080), QSize(5120, 2880), QSize(7680, 4320)}) {
-        sky.resize(size);
-        // Hidden widgets may receive their resize event only when shown.
-        sky.updateVisibleStars();
-        int quadrants[4]{};
-        int inside = 0;
-        for (const int index : sky.m_visible) {
-            const QPointF p = sky.m_stars.at(index).pos;
-            if (!sky.rect().contains(p.toPoint())) continue;
-            ++inside;
-            ++quadrants[(p.x() >= size.width() / 2 ? 1 : 0) + (p.y() >= size.height() / 2 ? 2 : 0)];
-        }
-        for (int count : quadrants) QVERIFY(count >= 5);
-        QVERIFY(inside >= size.width() * size.height() / 5200 * 0.8 * 0.6);
-        for (const int index : smaller) QVERIFY(sky.m_visible.contains(index));
-        smaller = sky.m_visible;
-    }
-    sky.resize(1280, 720);
-    QCOMPARE(sky.moonPosition(), QPointF(1280 * 0.78, 720 * 0.09));
-    sky.m_moon_position = sky.moonPosition();
-    QVERIFY(sky.moonRect().contains((sky.m_moon_position + QPointF(95, 0)).toPoint()));
-    QVERIFY(sky.moonRect().contains((sky.m_moon_position - QPointF(95, 0)).toPoint()));
-    sky.resize(2560, 1440);
-    QCOMPARE(sky.moonPosition().y(), qreal(70)); // Tall windows keep the Moon in the header.
-    QCOMPARE(sky.heroPosition(), QPointF(2560 * 0.78, 58)); // A level's scene takes the Moon's place.
-}
-
-void AbyssTests::skyCulling()
-{
-    ControlledSky sky;
-    sky.m_epoch_utc_ms = 1792173600000LL;
-    sky.resize(1280, 720);
-    sky.setSkyVisible(true);
-    sky.show();
-    QApplication::setActiveWindow(&sky);
-    QApplication::processEvents();
-
-    // Grow then shrink without regenerating the catalogue. Pruning must never
-    // remove a visible star or halo, at any level or physical-pixel scale.
-    const auto catalogue = sky.m_stars;
-    for (const QSize size : {QSize(1280, 720), QSize(1920, 1080), QSize(958, 600)}) {
-        sky.resize(size);
-        QApplication::processEvents();
-        QCOMPARE(sky.m_stars.size(), catalogue.size());
-        const auto visible = sky.m_visible;
-        const auto twinklers = sky.m_twinklers;
-        QVERIFY(!visible.isEmpty());
-        QVERIFY(visible.size() < sky.m_stars.size() / 4);
-        for (const int tier : {0, 1, 5}) {
-            sky.setSkyTier(tier);
-            sky.elapsed = 21541022LL * tier;
-            sky.invalidateImages();
-            const QImage culled = sky.grab().toImage();
-
-            // Oracle: render every original star, with no pruning.
-            sky.m_visible.clear();
-            sky.m_twinklers.clear();
-            for (int i = 0; i < sky.m_stars.size(); ++i) {
-                sky.m_visible.append(i);
-                if (sky.m_stars.at(i).amplitude > 0) sky.m_twinklers.append(i);
-            }
-            sky.invalidateImages();
-            const QImage unculled = sky.grab().toImage();
-            sky.m_visible = visible;
-            sky.m_twinklers = twinklers;
-            QCOMPARE(culled, unculled);
-        }
-    }
-    sky.setSkyVisible(false);
-    QVERIFY(sky.m_visible.isEmpty() && sky.m_twinklers.isEmpty());
-}
-
-void AbyssTests::skyMoon()
-{
-    const qint64 new_moon = 947182440000LL;
-    QCOMPARE(StarfieldWidget::lunarPhase(new_moon), qreal(0));
-    QVERIFY(StarfieldWidget::lunarPhase(new_moon - 1000) > 0.99);
-    const qint64 half_month = static_cast<qint64>(29.530588 * 86400000 / 2);
-    QVERIFY(std::abs(StarfieldWidget::lunarPhase(new_moon + half_month) - 0.5) < 1e-8);
-    for (const qreal dpr : {1.0, 1.25, 1.5, 2.0}) {
-        const QImage waxing = StarfieldWidget::renderMoon(0.25, dpr);
-        const QImage waning = StarfieldWidget::renderMoon(0.75, dpr);
-        const QImage full = StarfieldWidget::renderMoon(0.5, dpr);
-        const QImage dark = StarfieldWidget::renderMoon(0, dpr);
-        QCOMPARE(waxing.devicePixelRatioF(), dpr);
-        QCOMPARE(waxing.size(), QSize(qCeil(204 * dpr), qCeil(204 * dpr)));
-        const int c = waxing.width() / 2, delta = qRound(12 * dpr);
-        QVERIFY(waxing.pixelColor(c + delta, c).lightness() > waxing.pixelColor(c - delta, c).lightness() + 30);
-        QVERIFY(waning.pixelColor(c - delta, c).lightness() > waning.pixelColor(c + delta, c).lightness() + 30);
-        QVERIFY(full.pixelColor(c, c).lightness() > dark.pixelColor(c, c).lightness() + 80);
-        QCOMPARE(full.pixelColor(0, 0).alpha(), 0);
-        QVERIFY(full.pixelColor(c + qRound(60 * dpr), c).alpha() > 0); // Cached halo.
-    }
-}
-
-void AbyssTests::skyLifecycle()
-{
-    ControlledSky sky;
-    sky.resize(1280, 720);
-    sky.setSkyVisible(true);
-    sky.show();
-    QApplication::setActiveWindow(&sky);
-    QApplication::processEvents();
-    sky.redrawSteadySky();
-    QVERIFY(sky.wantsAnimation());
-    QVERIFY(sky.m_timer->isActive());
-    sky.elapsed = 1000;
-    const qint64 frozen_motion = sky.motionMilliseconds();
-    sky.setAnimated(false);
-    QVERIFY(!sky.m_timer->isActive());
-    const qint64 frozen_phase_time = sky.phaseTimeMilliseconds();
-    sky.elapsed += 86400000;
-    QCOMPARE(sky.motionMilliseconds(), frozen_motion);
-    QCOMPARE(sky.phaseTimeMilliseconds(), frozen_phase_time);
-    sky.setAnimated(true);
-    QCOMPARE(sky.motionMilliseconds(), frozen_motion); // No position jump on resume.
-    QVERIFY(sky.phaseTimeMilliseconds() > frozen_phase_time); // Current date resumes.
-    QVERIFY(sky.m_timer->isActive());
-    sky.hide();
-    QVERIFY(!sky.m_timer->isActive());
-    sky.show();
-    QApplication::setActiveWindow(&sky);
-    QApplication::processEvents();
-    sky.updateTimerState();
-    QVERIFY(sky.m_timer->isActive());
-    sky.setWindowState(Qt::WindowMinimized);
-    QApplication::processEvents();
-    sky.updateTimerState();
-    QVERIFY(!sky.m_timer->isActive());
-    sky.setWindowState(Qt::WindowNoState);
-    QApplication::setActiveWindow(&sky);
-    QApplication::processEvents();
-    sky.updateTimerState();
-    QVERIFY(sky.m_timer->isActive());
-    QApplication::setActiveWindow(nullptr);
-    QApplication::processEvents();
-    sky.updateTimerState();
-    QVERIFY(!sky.m_timer->isActive());
-    sky.setSkyVisible(false);
-    QVERIFY(!sky.m_timer->isActive());
-    QVERIFY(sky.m_stars.isEmpty() && sky.m_twinklers.isEmpty());
-    QVERIFY(sky.m_steady.isNull() && sky.m_moon.isNull());
-}
-
-void AbyssTests::skyRegionalRepaint()
-{
-    ControlledSky sky;
-    sky.m_epoch_utc_ms = 1792173600000LL;
-    sky.resize(1280, 720);
-    sky.setSkyVisible(true);
-    sky.setSkyTier(6); // The comet is the one scene element that moves.
-    sky.show();
-    QApplication::setActiveWindow(&sky);
-    QApplication::processEvents();
-    sky.grab();
-    const int redraws = sky.m_steady_redraws;
-    sky.elapsed = 10000;
-    sky.onTick();
-    QVERIFY(!sky.m_steady.isNull()); // A tick never drops the cache.
-    QCOMPARE(sky.m_steady_redraws, redraws);
-    // What the cache and the live elements compose is what a fresh paint gives.
-    const QImage cached = sky.grab().toImage();
-    QCOMPARE(sky.m_steady_redraws, redraws);
-    sky.m_steady = QPixmap();
-    const QImage full = sky.grab().toImage();
-    QCOMPARE(cached, full);
-
-    // The comet knows its footprint, and a tick repaints where it was drawn as
-    // well as where it is now: after a long pause its old place is erased.
-    const auto inside = [&](const QRect& r) { return r.intersected(sky.rect()); };
-    const QRect comet = sky.cometRect(sky.m_live_motion_ms);
-    QVERIFY(!comet.isEmpty());
-    QVERIFY(sky.rect().adjusted(-200, -200, 200, 200).contains(comet));
-    sky.grab();
-    QVERIFY(sky.m_live_drawn.contains(inside(comet)));
-    const qint64 later = sky.elapsed + 120000;
-    const QRegion after_pause = sky.tickRegion(later);
-    QVERIFY(!sky.cometRect(later).intersects(comet)); // It really moved, so the next check is not vacuous.
-    QVERIFY(after_pause.contains(inside(comet)));
-    QVERIFY(after_pause.contains(inside(sky.cometRect(later))));
-
-    // A shooting star leaves no trail: every frame's streak is erased by the next tick.
-    sky.setSkyTier(1);
-    const qint64 t0 = later + 1000;
-    QVERIFY(sky.shootingRect(t0).isEmpty());
-    sky.startShootingStar(t0);
-    QVERIFY(sky.m_next_shooting_ms >= t0 + 600 + 20000); // At most one a minute, never two in twenty seconds.
-    QVERIFY(sky.m_next_shooting_ms <= t0 + 600 + 60000);
-    sky.tickRegion(t0 + 1);
-    sky.grab();
-    const QRect first = sky.shootingRect(t0 + 1);
-    QVERIFY(!first.isEmpty());
-    // The head starts inside the sky; the faint tail may reach past the top edge.
-    QVERIFY(!inside(first).isEmpty());
-    QVERIFY(sky.m_live_drawn.contains(inside(first)));
-    const QRegion next = sky.tickRegion(t0 + 300);
-    const QRect middle = sky.shootingRect(t0 + 300);
-    QVERIFY(!QRegion(middle).contains(inside(first))); // It really moved.
-    QVERIFY(next.contains(inside(first)));
-    QVERIFY(next.contains(inside(middle)));
-    sky.grab();
-    const QRegion over = sky.tickRegion(t0 + 700);
-    QCOMPARE(sky.m_shooting_started_ms, qint64(-1)); // Over after 0.6 s.
-    QVERIFY(sky.shootingRect(t0 + 700).isEmpty());
-    QVERIFY(over.contains(inside(middle)));
-    // One starts when it is due, but not in deep space, which looks past the atmosphere.
-    sky.tickRegion(sky.m_next_shooting_ms);
-    QVERIFY(sky.m_shooting_started_ms >= 0);
-    sky.setSkyTier(9);
-    QCOMPARE(sky.m_shooting_started_ms, qint64(-1));
-    sky.tickRegion(sky.m_next_shooting_ms + 1);
-    QCOMPARE(sky.m_shooting_started_ms, qint64(-1));
-    // Without a twinkler in view the sky ticks slowly; a streak in flight takes
-    // the fast frames, and its landing gives them back. (The field decides where
-    // the twinklers are; here none is in view.)
-    sky.setSkyTier(1);
-    sky.m_twinklers.clear();
-    sky.updateTimerState();
-    QVERIFY(sky.m_timer->isActive());
-    QCOMPARE(sky.m_timer->interval(), 500);
-    const qint64 due = sky.m_next_shooting_ms;
-    sky.tickRegion(due);
-    QVERIFY(sky.m_shooting_started_ms >= 0);
-    QCOMPARE(sky.m_timer->interval(), 80);
-    sky.tickRegion(due + 300);
-    QCOMPARE(sky.m_timer->interval(), 80);
-    sky.tickRegion(due + 600);
-    QCOMPARE(sky.m_shooting_started_ms, qint64(-1));
-    QCOMPARE(sky.m_timer->interval(), 500);
-    // A streak in flight is erased when the window stops animating.
-    sky.setSkyTier(1);
-    sky.startShootingStar(sky.m_next_shooting_ms + 2);
-    sky.tickRegion(sky.m_shooting_started_ms + 1);
-    sky.grab();
-    QVERIFY(!sky.m_live_drawn.isEmpty());
-    QApplication::setActiveWindow(nullptr);
-    QApplication::processEvents();
-    sky.updateTimerState();
-    QCOMPARE(sky.m_shooting_started_ms, qint64(-1));
-    QVERIFY(sky.m_live_drawn.isEmpty());
-    QVERIFY(!sky.m_timer->isActive());
-}
-
-void AbyssTests::skyOverviewBackground()
-{
+    // Between its cards the Overview paints nothing of its own: the backdrop is
+    // there as it is without the page.
     RestoreAppearance restore;
     Theme("Abyss");
-    ControlledSky sky;
-    sky.setObjectName("walletContainer");
-    sky.m_epoch_utc_ms = 1792173600000LL;
-    sky.resize(1280, 850);
-    sky.setSkyVisible(true);
-    sky.setAnimated(false);
-    auto* layout = new QVBoxLayout(&sky);
+    StarfieldWidget backdrop;
+    backdrop.setObjectName("walletContainer");
+    backdrop.resize(1280, 850);
+    backdrop.setWaves(true);
+    auto* layout = new QVBoxLayout(&backdrop);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto* page = new OverviewPage(&sky);
+    auto* page = new OverviewPage(&backdrop);
     layout->addWidget(page);
-    sky.show();
+    backdrop.show();
     Settle();
     auto* network = page->findChild<QFrame*>("networkCard");
     auto* balances = page->findChild<QFrame*>("frame");
     QVERIFY(network && balances);
-    const QRect bar = OnPage(sky, network);
-    const QRect card = OnPage(sky, balances);
-    const QRect gap(20, bar.bottom() + 2, sky.width() - 40, card.top() - bar.bottom() - 3);
+    const QRect bar = OnPage(backdrop, network);
+    const QRect card = OnPage(backdrop, balances);
+    const QRect gap(20, bar.bottom() + 2, backdrop.width() - 40, card.top() - bar.bottom() - 3);
     QVERIFY2(gap.height() >= 4, "Expected an empty gap between network and balance cards");
-    const QImage composed = sky.grab().toImage();
+    const QImage composed = backdrop.grab().toImage();
     page->hide();
     Settle();
-    const QImage bare = sky.grab().toImage();
+    const QImage bare = backdrop.grab().toImage();
     const qreal dpr = composed.devicePixelRatioF();
     const QRect pixels(gap.topLeft() * dpr, gap.size() * dpr);
     QCOMPARE(composed.copy(pixels), bare.copy(pixels));
-    int star_pixels = 0;
-    const QColor backdrop("#04070d");
+    std::set<QRgb> colours;
     for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
         for (int x = pixels.left(); x <= pixels.right(); ++x) {
-            if (bare.pixelColor(x, y) != backdrop) ++star_pixels;
+            colours.insert(bare.pixel(x, y));
         }
     }
-    QVERIFY2(star_pixels > 0, "The tested Overview gap must contain actual sky pixels");
+    QVERIFY2(colours.size() > 1, "The tested gap must show the waves, not one flat colour");
 }
 
 void AbyssTests::coinJoinHelp()
@@ -11015,12 +10064,11 @@ void AbyssTests::coinJoinDfcnScaleShown()
     says(99, "99.99", "99.98");
 }
 
-void AbyssTests::nextLevelLine()
+void AbyssTests::balanceBlankLine()
 {
-    WakeSky wake;
-    // Under the total: the balance the next sky level starts at, as the
-    // badge's tooltip has it, or that this is the top. Never in discreet
-    // mode, nor for a wallet whose balance does not count.
+    // Under the total, a line that says nothing and keeps its height: the other
+    // pages were fitted to the Overview's height with it. Not in discreet mode,
+    // nor for a wallet without keys, nor in a classic theme.
     RestoreAppearance restore;
     Theme("Abyss");
     WalletFixture fixture(m_node);
@@ -11028,32 +10076,15 @@ void AbyssTests::nextLevelLine()
     page.setWalletModel(fixture.model.get());
     page.resize(1280, 850);
     page.show(); Settle();
-    auto* line = page.findChild<QLabel*>("nextLevelLabel");
+    auto* line = page.findChild<QLabel*>("balanceBlankLine");
     auto* total = page.findChild<QLabel*>("labelTotal");
     QVERIFY(line && total);
-    const int unit = fixture.options->getDisplayUnit();
-    const auto at = [unit](int tier) {
-        QString amount = BitcoinUnits::formatWithUnit(unit, SkyTiers::threshold(tier), false, BitcoinUnits::SeparatorStyle::ALWAYS);
-        amount.remove(amount.indexOf('.'), BitcoinUnits::decimals(unit) + 1);
-        return QString("Next level at %1").arg(amount);
-    };
     interfaces::WalletBalances balances;
     page.setBalance(balances); Settle();
     QVERIFY(line->isVisible());
-    QCOMPARE(line->text(), at(1));
+    QVERIFY(line->text().trimmed().isEmpty() && line->toolTip().isEmpty());
+    QVERIFY(line->height() >= QFontMetrics(line->font()).height());
     QVERIFY(OnPage(page, line).top() >= OnPage(page, total).bottom());
-    QVERIFY(std::abs(OnPage(page, line).right() - OnPage(page, total).right()) <= 2);
-    // The whole line is on the card, not clipped to the amounts' column.
-    QVERIFY2(QFontMetrics(line->font()).horizontalAdvance(line->text()) <= line->contentsRect().width(),
-             qPrintable(QString("%1 px of text in %2 px").arg(QFontMetrics(line->font()).horizontalAdvance(line->text())).arg(line->contentsRect().width())));
-    balances.balance = 1000000 * COIN;
-    page.setBalance(balances); Settle();
-    QCOMPARE(page.skyTier(), 4);
-    QCOMPARE(line->text(), at(5));
-    balances.balance = 25000000 * COIN;
-    page.setBalance(balances); Settle();
-    QCOMPARE(page.skyTier(), 10);
-    QCOMPARE(line->text(), QString("Top level"));
     // It takes the column's width and never sets it.
     QCOMPARE(line->minimumWidth(), 0);
     QCOMPARE(line->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
@@ -11071,7 +10102,6 @@ void AbyssTests::nextLevelLine()
     QVERIFY(line->isHidden());
     Theme("Abyss"); Settle();
     QVERIFY(line->isVisible());
-    QCOMPARE(line->text(), QString("Top level"));
 }
 
 void AbyssTests::stakingWindow()
@@ -12631,7 +11661,6 @@ void AbyssTests::overviewColumnsAligned()
 
 void AbyssTests::overviewLockedFits()
 {
-    WakeSky wake;
     // The window holds the page under the screen (applyModernWindowMinimum),
     // and a page given less than its minimum is squeezed, the biggest card
     // first: at 175% on a 2560x1600 display the locked page, banner and all,
@@ -12671,8 +11700,8 @@ void AbyssTests::overviewLockedFits()
     auto* detail = page->findChild<QLabel*>("stakingDetail");
     auto* button = page->findChild<QPushButton*>("stakingButton");
     auto* total = page->findChild<QLabel*>("labelTotal");
-    auto* next = page->findChild<QLabel*>("nextLevelLabel");
-    QVERIFY(balances && staking && banner && unlock && word && detail && button && total && next);
+    auto* blank = page->findChild<QLabel*>("balanceBlankLine");
+    QVERIFY(balances && staking && banner && unlock && word && detail && button && total && blank);
     QVERIFY(page->findChild<QFrame*>("frameCoinJoin")->isHidden());
     interfaces::WalletBalances zero{};
     interfaces::WalletBalances large{};
@@ -12710,15 +11739,15 @@ void AbyssTests::overviewLockedFits()
             }
             // The whole amount, and the line under it, inside the card and apart.
             const QRect card_inside = balances->contentsRect().translated(balances->mapTo(page, QPoint()));
-            for (QLabel* label : {total, next}) {
+            for (QLabel* label : {total, blank}) {
                 if (label->isHidden()) continue;
                 if (OnPage(*page, label).bottom() > card_inside.bottom()) {
                     found << QString("%1: %2 ends at %3, under the card's inside (%4)").arg(at, label->objectName())
                                  .arg(OnPage(*page, label).bottom()).arg(card_inside.bottom());
                 }
             }
-            if (!next->isHidden() && OnPage(*page, next).top() <= OnPage(*page, total).bottom()) {
-                found << QString("%1: the next-level line at %2 is not under the total (%3)").arg(at).arg(OnPage(*page, next).top()).arg(OnPage(*page, total).bottom());
+            if (!blank->isHidden() && OnPage(*page, blank).top() <= OnPage(*page, total).bottom()) {
+                found << QString("%1: the blank line at %2 is not under the total (%3)").arg(at).arg(OnPage(*page, blank).top()).arg(OnPage(*page, total).bottom());
             }
             // A line's box may round up from the font's height by one pixel either way.
             if (total->contentsRect().height() + 1 < total->fontMetrics().height()) {

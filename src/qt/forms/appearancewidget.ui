@@ -503,16 +503,6 @@
        </property>
       </spacer>
      </item>
-     <item row="5" column="2">
-      <widget class="QCheckBox" name="animateNightSky">
-       <property name="toolTip">
-        <string>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</string>
-       </property>
-       <property name="text">
-        <string>Animate</string>
-       </property>
-      </widget>
-     </item>
     </layout>
    </item>
   </layout>

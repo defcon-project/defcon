@@ -69,9 +69,6 @@ public:
         std::optional<long> mempool;    //!< transactions; unknown until first polled
     };
     void setNetworkStatus(const NetworkStatus& status);
-    //! The sky level this page asks for: its spendable total's level, or
-    //! 0 in discreet mode or without a wallet.
-    int skyTier() const;
 
     //! What the Abyss staking card shows. The window fills the node's part
     //! from the staking thread, the wallet view adds its wallet's part, and
@@ -134,8 +131,6 @@ Q_SIGNALS:
     void sendMixedClicked();
     //! The CoinJoin card's link to the list of the mixes was clicked.
     void mixesClicked();
-    //! The level in skyTier() changed; the window hands it to the sky.
-    void skyTierChanged(int tier);
     //! The staking card's button: put this wallet's staking switch into the
     //! position the button offered, whatever the switch is by now.
     void stakingToggleRequested(bool enable);
@@ -201,14 +196,6 @@ private:
     };
     NetworkItem m_net_block, m_net_age, m_net_synced, m_net_chainlock, m_net_syncing,
         m_net_peers, m_net_masternodes, m_net_mempool;
-    //! The sky's level as a pill, outside the bar's layout: see placeSkyBadge().
-    NetworkItem m_net_sky;
-    int m_sky_tier{0};        //!< The balance's own level, with hysteresis.
-    int m_sky_tier_shown{-1}; //!< What skyTierChanged() last announced.
-    bool m_sky_badge_wanted{false}; //!< A level above 0, in Abyss, out of discreet mode.
-    void updateSkyBadge();
-    //! Put the badge in the free middle of the bar, or hide it if it does not fit there.
-    void placeSkyBadge();
     //! The line between the tip's age and the node's state, on one line only.
     QFrame* m_net_separator{nullptr};
     //! Abyss, stacked, where the page's room is less than the bar needs on
@@ -225,9 +212,9 @@ private:
     //! Puts the bar on one line or in three, as the stacked page's room asks,
     //! and has the width pass measure again where its one-line need changed.
     void updateNetworkWrap();
-    //! Under the total: the balance the next sky level starts at, or that this is the top.
-    QLabel* m_next_level{nullptr};
-    void updateNextLevel();
+    //! Under the total: a blank line, whose height the pages were fitted to.
+    QLabel* m_blank_line{nullptr};
+    void updateBlankLine();
     //! The staking card: a word for the state, a line about it, one button.
     QFrame* m_staking_card{nullptr};
     QLabel* m_staking_icon{nullptr};

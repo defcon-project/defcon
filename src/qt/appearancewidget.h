@@ -63,7 +63,6 @@ private:
     QFont::Weight prevWeightNormal{GUIUtil::getFontWeightNormal()};
     bool prevWeightNormalExplicit{GUIUtil::hasExplicitFontWeightNormal()};
     QFont::Weight prevWeightBold{GUIUtil::getFontWeightBold()};
-    bool prevAnimateNightSky{true};
 
     void updateWeightSlider(bool fForce = false);
     //! While no normal weight was chosen, the normal slider shows the Regular Abyss draws in place of the weight held,
