@@ -624,6 +624,18 @@ jobs:
           export XDG_CONFIG_HOME="$(mktemp -d)"
           trap 'rm -rf "$XDG_CONFIG_HOME"' EXIT
           ./src/qt/test/test_defcon-qt
+          # The minimal platform has no fonts, and the tests that need some
+          # skip themselves there. The suites with such tests run once more,
+          # with fonts, and none of them may skip for want of a font again.
+          for suite in AbyssTests CoinJoinUiTests; do
+            QT_QPA_PLATFORM=minimal:enable_fonts ./src/qt/test/test_defcon-qt --suite="$suite" | tee "$XDG_CONFIG_HOME/$suite.log"
+            no_font=0
+            grep -E '^SKIP.*(requires?|needs?) .*font' "$XDG_CONFIG_HOME/$suite.log" || no_font=$?
+            if [[ "$no_font" -ne 1 ]]; then
+              echo "$suite: a test had no font, or its log could not be read"
+              exit 1
+            fi
+          done
           LSAN_RUNTIME="$(gcc -print-file-name=liblsan.so)"
           test -f "$LSAN_RUNTIME"
           readlink -f "$LSAN_RUNTIME"
