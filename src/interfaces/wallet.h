@@ -167,6 +167,10 @@ public:
         CAmount& fee,
         bilingual_str& fail_reason) = 0;
 
+    //! For an amount that is being typed: if there are enough fully mixed coins for it but they do not make it up, round amounts near it that
+    //! they do, below and above, 0 where there is none. Otherwise both are 0. False if the wallet's lock is taken; does not wait for the node.
+    virtual bool tryGetMixedAmountsInstead(const CRecipient& recipient, const CFeeRate& rate, CAmount& below, CAmount& above) = 0;
+
     //! Commit transaction. False if it did not go out and the wallet does not send it later: `refused` is
     //! what to tell the user (see CWallet::CommitTransaction).
     virtual bool commitTransaction(CTransactionRef tx,

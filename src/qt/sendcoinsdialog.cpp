@@ -10,6 +10,7 @@
 #include <qt/sendcoinsdialog.h>
 #include <qt/forms/ui_sendcoinsdialog.h>
 
+#include <qt/abyssunits.h>
 #include <qt/addresstablemodel.h>
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
@@ -38,6 +39,7 @@
 #include <string>
 #include <utility>
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFontMetrics>
 #include <QFormLayout>
@@ -49,10 +51,14 @@
 #include <QSettings>
 #include <QStyle>
 #include <QTextDocument>
+#include <QTimer>
 
 #define SEND_CONFIRM_DELAY   3
 
 namespace {
+//! How long after the last change the page looks what mixed coins can pay instead, in ms.
+constexpr int MIXED_AMOUNT_DELAY{400};
+
 //! Abyss: the summary column's width beside the recipients.
 constexpr int ABYSS_SUMMARY_MAX_WIDTH{260};
 
@@ -227,6 +233,11 @@ SendCoinsDialog::SendCoinsDialog(bool _fCoinJoin, QWidget* parent) :
     }
 
     m_coin_control->UseCoinJoin(_fCoinJoin);
+    if (_fCoinJoin) {
+        m_mixed_amount_timer = new QTimer(this);
+        m_mixed_amount_timer->setSingleShot(true);
+        connect(m_mixed_amount_timer, &QTimer::timeout, this, &SendCoinsDialog::updateMixedAmountHint);
+    }
 
     GUIUtil::ExceptionSafeConnect(ui->sendButton, &QPushButton::clicked, this, &SendCoinsDialog::sendButtonClicked);
     m_presentation_ready = true;
@@ -293,6 +304,7 @@ void SendCoinsDialog::setModel(WalletModel *_model)
         connect(ui->groupFee, &QButtonGroup::idClicked, this, &SendCoinsDialog::updatePaymentSummary);
         connect(ui->customFee, &BitcoinAmountField::valueChanged, this, &SendCoinsDialog::updatePaymentSummary);
         CAmount requiredFee = model->wallet().getRequiredFee(1000);
+        m_required_fee = requiredFee;
         ui->customFee->SetMinValue(requiredFee);
         if (ui->customFee->value() < requiredFee) {
             ui->customFee->setValue(requiredFee);
@@ -771,6 +783,7 @@ SendCoinsEntry *SendCoinsDialog::addEntry()
     connect(entry, &SendCoinsEntry::payAmountChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
     connect(entry, &SendCoinsEntry::payAmountChanged, this, &SendCoinsDialog::updatePaymentSummary);
     connect(entry, &SendCoinsEntry::subtractFeeFromAmountChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
+    connect(entry, &SendCoinsEntry::addressChanged, this, &SendCoinsDialog::outdateMixedAmountHint);
 
     // Focus the field, so that entry can start immediately
     entry->clear();
@@ -1137,6 +1150,7 @@ void SendCoinsDialog::showEvent(QShowEvent* event)
     // A hidden page does not follow the room; it catches up when shown.
     watchPageArea();
     updateBody();
+    outdateMixedAmountHint();
     // A recipient added while the page was hidden (a payment request taken on
     // another page) is brought into the page's view now that it has its room.
     if (QWidget* target = m_show_target.data()) {
@@ -1237,7 +1251,11 @@ void SendCoinsDialog::applyScrollAreaMinimum()
     if (QLayout* held = ui->scrollAreaWidgetContents->layout()) {
         held->invalidate();
     }
-    const QSize wanted = ui->scrollAreaWidgetContents->minimumSizeHint().expandedTo(m_inherited_scroll_minimum);
+    QSize wanted = ui->scrollAreaWidgetContents->minimumSizeHint().expandedTo(m_inherited_scroll_minimum);
+    // The line under an amount can wrap, and the size hint counts one row of it.
+    if (QLayout* held = ui->scrollAreaWidgetContents->layout(); held && held->hasHeightForWidth()) {
+        wanted.setHeight(std::max(wanted.height(), held->totalHeightForWidth(ui->scrollArea->viewport()->width())));
+    }
     // The right-hand actions stay visible while recipients scroll vertically.
     if (ui->scrollArea->minimumSize() != wanted) {
         ui->scrollArea->setMinimumSize(wanted);
@@ -1426,7 +1444,9 @@ bool SendCoinsDialog::handlePaymentRequest(const SendCoinsRecipient &rv)
 
 void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
 {
+    const CAmount mixed_before = m_balances.anonymized_balance + m_balances.dfcn_scale_anonymized_balance;
     m_balances = balances;
+    if (balances.anonymized_balance + balances.dfcn_scale_anonymized_balance != mixed_before) outdateMixedAmountHint();
     if(model && model->getOptionsModel())
     {
         CAmount balance = 0;
@@ -1444,6 +1464,67 @@ void SendCoinsDialog::setBalance(const interfaces::WalletBalances& balances)
         ui->labelBalance->setText(BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), balance));
         updatePaymentSummary();
     }
+}
+
+void SendCoinsDialog::outdateMixedAmountHint()
+{
+    if (!m_mixed_amount_timer) return;
+    for (int i = 0; i < ui->entries->count(); ++i) {
+        if (auto* entry = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget())) entry->outdateAmountHint();
+    }
+    m_mixed_amount_timer->start(MIXED_AMOUNT_DELAY);
+}
+
+void SendCoinsDialog::updateMixedAmountHint()
+{
+    // At shutdown the client model is unset, and the wallet model is deleted, before a timer that was already running ends.
+    // A hidden page catches up when it is shown.
+    if (!clientModel || !model || !model->getOptionsModel() || !isVisible()) return;
+
+    QList<SendCoinsEntry*> entries;
+    for (int i = 0; i < ui->entries->count(); ++i) {
+        SendCoinsEntry* entry = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
+        if (entry && !entry->isHidden()) entries << entry;
+    }
+    // The fee that the page shows: this asks the node nothing. A field that is just being edited can hold less than what is required. The other one is 0
+    // where the wallet has no estimate and makes no payment without one.
+    const CAmount fee{ui->radioCustomFee->isChecked() ? std::max(ui->customFee->value(), m_required_fee) : m_recommended_fee};
+    // The amounts are those of a payment to one recipient, as in the wallet's message. Picked coins have their own figures above.
+    QString hint;
+    if (entries.size() == 1 && entries.at(0)->amount() > 0 && fee > 0 && !m_coin_control->HasSelected() && !m_coin_control->m_avoid_partial_spends) {
+        const SendCoinsRecipient payment = entries.at(0)->getValue();
+        CTxDestination destination{DecodeDestination(payment.address.toStdString())};
+        if (!IsValidDestination(destination)) destination = PKHash{}; // none was entered yet
+        QElapsedTimer timer;
+        timer.start();
+        CAmount below{0}, above{0};
+        if (!model->wallet().tryGetMixedAmountsInstead({GetScriptForDestination(destination), payment.amount, payment.fSubtractFeeFromAmount}, CFeeRate(fee), below, above)) {
+            // Another thread has the wallet, mostly for a moment only. The line stays for that, but not for longer: it may no longer be so.
+            if (++m_mixed_amount_misses < 5) {
+                m_mixed_amount_timer->start(100);
+            } else {
+                outdateMixedAmountHint();
+            }
+            return;
+        }
+        m_mixed_amount_misses = 0;
+        // Coins are also locked and confirmed without a word to this page. So as long as there is an amount it looks again each second, or less often
+        // where there are so many coins that this would take more than a fiftieth of the time.
+        m_mixed_amount_timer->start(std::max<int>(1000, 50 * timer.elapsed()));
+
+        const auto unit = model->getOptionsModel()->getDisplayUnit();
+        QStringList links;
+        for (const CAmount amount : {below, above}) {
+            if (amount == 0) continue;
+            links << QString("<span style='white-space: nowrap;'><a style=\"%1\" href=\"%2\">%3</a></span>").arg(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_COMMAND))
+                .arg(amount).arg(GUIUtil::isModernTheme() ? AbyssUnits::format(unit, amount) : BitcoinUnits::formatWithUnit(unit, amount));
+        }
+        if (!links.isEmpty()) hint = tr("Your mixed coins cannot pay this amount without change. They can make up %1.").arg(links.join(" " + tr("or") + " "));
+    }
+    for (SendCoinsEntry* entry : entries) entry->setAmountHint(hint);
+    // The recipient can be higher or lower now, also because the line has another width.
+    ui->entries->invalidate();
+    applyScrollAreaMinimum();
 }
 
 void SendCoinsDialog::updateDisplayUnit()
@@ -1605,6 +1686,7 @@ void SendCoinsDialog::updateSmartFeeLabel()
     int returned_target;
     FeeReason reason;
     CFeeRate feeRate = CFeeRate(model->wallet().getMinimumFee(1000, estimate, &returned_target, &reason));
+    if (std::exchange(m_recommended_fee, feeRate.GetFeePerK()) != feeRate.GetFeePerK() && !ui->radioCustomFee->isChecked()) outdateMixedAmountHint();
 
     ui->labelSmartFee->setText(BitcoinUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), feeRate.GetFeePerK()) + "/kB");
 
@@ -1799,6 +1881,7 @@ void SendCoinsDialog::updateCoinControlLabels(bool keep_selection)
         CoinControlDialog::payAmounts = shared_amounts;
         CoinControlDialog::fSubtractFeeFromAmount = shared_subtract;
     }
+    outdateMixedAmountHint();
 }
 
 // Coin Control: the pay amounts the Inputs dialog counts with

@@ -310,6 +310,15 @@ public:
         m_wallet->PromiseCoins(tx->vin);
         return tx;
     }
+    bool tryGetMixedAmountsInstead(const CRecipient& recipient, const CFeeRate& rate, CAmount& below, CAmount& above) override
+    {
+        TRY_LOCK(m_wallet->cs_wallet, locked_wallet);
+        if (!locked_wallet) {
+            return false;
+        }
+        std::tie(below, above) = m_wallet->MixedAmountsInstead(recipient, rate);
+        return true;
+    }
     bool commitTransaction(CTransactionRef tx,
         WalletValueMap value_map,
         WalletOrderForm order_form,

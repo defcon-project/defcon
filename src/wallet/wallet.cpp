@@ -5101,12 +5101,68 @@ bilingual_str CWallet::SuggestMixedAmounts(const CRecipient& recipient, const CC
             if (out.nDepth > 0) ++coins[txout.nValue];
         }
     }
+    const CFeeRate rate{GetMinimumFeeRate(*this, coin_control, /*feeCalc=*/nullptr)};
+    const auto [below, above] = NearestMixedAmounts(recipient, coins, input_bytes.value_or(0), rate, nExtraPayloadSize, [&](CAmount amount, CAmount) {
+        CTransactionRef tx;
+        CAmount fee{0};
+        int change_pos{-1};
+        bilingual_str error;
+        FeeCalculation fee_calc;
+        return CreateMixedTransaction({{recipient.scriptPubKey, amount, recipient.fSubtractFeeFromAmount}}, tx, fee, change_pos, error, coin_control, fee_calc, /*sign=*/false, nExtraPayloadSize, /*surplus=*/0);
+    });
+    if (below == 0 && above == 0) return {};
+    if (below == 0 || above == 0) return Untranslated(" ") + strprintf(_("The mixed coins can make up %s %s."), FormatMoney(std::max(below, above)), CURRENCY_UNIT);
+    return Untranslated(" ") + strprintf(_("The mixed coins can make up %s or %s %s."), FormatMoney(below), FormatMoney(above), CURRENCY_UNIT);
+}
+
+std::pair<CAmount, CAmount> CWallet::MixedAmountsInstead(const CRecipient& recipient, const CFeeRate& rate) const
+{
+    AssertLockHeld(cs_wallet);
+    // As above, also where another wallet signs. And which coins can be spent is another matter where used addresses are avoided.
+    if (!CCoinJoinClientOptions::IsEnabled() || !MoneyRange(recipient.nAmount) || m_default_max_tx_fee > DEFAULT_TRANSACTION_MAXFEE ||
+        IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS) || IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE)) return {0, 0};
+    DenominationCount every, coins; // the second ones can be spent now
+    std::optional<int> input_bytes;
+    DfcnScaleRoundsMemo memo;
+    const int rounds{CCoinJoinClientOptions::GetRounds()};
+    for (const CWalletTx* const wtx : GetSpendableTXs()) { // all of their coins, as AvailableCoins
+        const uint256 hash{wtx->GetHash()};
+        const int depth{wtx->GetDepthInMainChain()};
+        if (depth < 0 || wtx->isAbandoned()) continue;
+        const bool ready{depth > 0 && !wtx->IsImmatureGenerated()};
+        for (uint32_t i{0}; i < wtx->tx->vout.size(); ++i) {
+            const CTxOut& txout{wtx->tx->vout[i]};
+            const COutPoint outpoint(hash, i);
+            if (!CoinJoin::IsKnownDenominationAmount(txout.nValue) || IsSpent(hash, i) || (IsMine(txout) & ISMINE_SPENDABLE) == ISMINE_NO) continue;
+            // The rounds of a small coin that the wallet has not worked out yet, as for its mixed balance, are not asked for here: what it keeps of them
+            // depends on the order in which it is asked.
+            if (CoinJoin::IsDenominatedAmount(txout.nValue) && mapOutpointRoundsCache.count(outpoint) == 0) return {0, 0};
+            if (!IsFullyMixed(outpoint, &memo, rounds)) continue;
+            const int bytes{wtx->GetSpendSize(i)};
+            if (!input_bytes) input_bytes = bytes;
+            if (!txout.scriptPubKey.IsPayToPublicKeyHash() || bytes <= 0 || bytes != *input_bytes) return {0, 0};
+            ++every[txout.nValue];
+            if (ready && !IsLockedCoin(hash, i)) ++coins[txout.nValue];
+        }
+    }
+    // What they hold more than the amount is the fee: nothing more is not enough, unless the recipient pays it.
+    const CAmount least{recipient.nAmount + (recipient.fSubtractFeeFromAmount ? 0 : 1)};
+    const CAmount sum{NearestDenominationSums(every, least).second}; // the least one that is enough: if it is over the limit, all others are
+    if (sum == 0 || sum - recipient.nAmount <= GetMaxTxFee(/*mixed=*/true)) return {0, 0};
+    return NearestMixedAmounts(recipient, coins, *input_bytes, rate, /*nExtraPayloadSize=*/0, [&](CAmount amount, CAmount asked) {
+        // A recipient who pays the fee has to get enough. The node can ask for more than by default (-dustrelayfee): it is not asked here.
+        return !recipient.fSubtractFeeFromAmount || !IsDust(CTxOut(amount - asked, recipient.scriptPubKey), CFeeRate(DUST_RELAY_TX_FEE));
+    });
+}
+
+std::pair<CAmount, CAmount> CWallet::NearestMixedAmounts(const CRecipient& recipient, const DenominationCount& coins, int input_bytes, const CFeeRate& rate,
+                                                         int nExtraPayloadSize, const std::function<bool(CAmount, CAmount)>& can_be_made) const
+{
     // What the network asks for is worked out as in CreateMixedTransaction, by the number of coins, so that few payments have to be tried.
     CMutableTransaction output;
     output.vout.emplace_back(recipient.nAmount, recipient.scriptPubKey);
     int64_t size{static_cast<int64_t>(::GetSerializeSize(output, PROTOCOL_VERSION))};
     if (nExtraPayloadSize != 0) size += GetSizeOfCompactSize(nExtraPayloadSize) + nExtraPayloadSize;
-    const CFeeRate rate{GetMinimumFeeRate(*this, coin_control, /*feeCalc=*/nullptr)};
     const bool recipient_pays{recipient.fSubtractFeeFromAmount};
     // A round amount that coins of this sum pay, 0 if there is none: what the sum leaves beside the network's fee, rounded down by a thousandth of
     // the sum at most, and by less where the fee would be over its limit.
@@ -5114,19 +5170,14 @@ bilingual_str CWallet::SuggestMixedAmounts(const CRecipient& recipient, const CC
         int64_t inputs{0};
         for (const auto& [_, number] : LeastDenominations(coins, sum)) inputs += number;
         if (inputs == 0) return 0;
-        const int64_t bytes{size + GetSizeOfCompactSize(inputs) - 1 + inputs * *input_bytes};
+        const int64_t bytes{size + GetSizeOfCompactSize(inputs) - 1 + inputs * input_bytes};
         if (bytes >= MAX_STANDARD_TX_SIZE) return 0;
         const CAmount asked{rate.GetFee(bytes)};
         for (CAmount unit{COIN}; unit >= COIN / 100000; unit /= 10) {
             if (sum < 1000 * unit) continue;
             const CAmount amount{(sum - (recipient_pays ? 0 : asked)) / unit * unit};
             if (amount <= 0 || sum - amount + (recipient_pays ? asked : 0) > m_default_max_tx_fee) continue;
-            CTransactionRef tx;
-            CAmount fee{0};
-            int change_pos{-1};
-            bilingual_str error;
-            FeeCalculation fee_calc;
-            return CreateMixedTransaction({{recipient.scriptPubKey, amount, recipient_pays}}, tx, fee, change_pos, error, coin_control, fee_calc, /*sign=*/false, nExtraPayloadSize, /*surplus=*/0) ? amount : 0;
+            return can_be_made(amount, asked) ? amount : 0;
         }
         return 0;
     };
@@ -5143,9 +5194,7 @@ bilingual_str CWallet::SuggestMixedAmounts(const CRecipient& recipient, const CC
         if (sum == 0) break;
         found(payable(sum));
     }
-    if (below == 0 && above == 0) return {};
-    if (below == 0 || above == 0) return Untranslated(" ") + strprintf(_("The mixed coins can make up %s %s."), FormatMoney(std::max(below, above)), CURRENCY_UNIT);
-    return Untranslated(" ") + strprintf(_("The mixed coins can make up %s or %s %s."), FormatMoney(below), FormatMoney(above), CURRENCY_UNIT);
+    return {below, above};
 }
 
 CWallet::CommitResult CWallet::CommitTransaction(CTransactionRef tx, mapValue_t mapValue, std::vector<std::pair<std::string, std::string>> orderForm, bilingual_str* refused)

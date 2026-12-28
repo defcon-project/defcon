@@ -33,6 +33,7 @@ class QGridLayout;
 class QLabel;
 class QFile;
 class QScrollArea;
+class QTimer;
 QT_END_NAMESPACE
 
 /** Dialog for sending bitcoins */
@@ -93,6 +94,16 @@ private:
     std::unique_ptr<WalletModelTransaction> prepareMixedWithChange(const QList<SendCoinsRecipient>& recipients);
     //! Whether m_current_transaction is such a payment
     bool m_mixed_with_change{false};
+    //! CoinJoin page: says under the amount that mixed coins cannot pay it without change, and what they can make up instead.
+    void updateMixedAmountHint();
+    //! The payment or the coins have changed: what the line says is taken away at once, and looked up anew shortly after the last change.
+    void outdateMixedAmountHint();
+    //! When that is looked up next, null on the other page, and how often in a row another thread had the wallet then
+    QTimer* m_mixed_amount_timer{nullptr};
+    int m_mixed_amount_misses{0};
+    //! For a kB: the fee that the page recommends, and the least that the user can set
+    CAmount m_recommended_fee{0};
+    CAmount m_required_fee{0};
     //! Whether m_current_transaction spends fully mixed coins though others would be enough: the question offers those then
     bool m_others_enough{false};
     //! Whether the user has chosen those at the question

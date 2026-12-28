@@ -48,6 +48,10 @@ public:
     void setValue(const SendCoinsRecipient &value);
     void setAddress(const QString &address);
     void setAmount(const CAmount &amount);
+    /** Say something about the amount under it, or nothing. A link in it whose address is a number of duffs types that amount. */
+    void setAmountHint(const QString& html);
+    /** What is said may no longer be so: take it away, but keep its room until setAmountHint is called again. */
+    void outdateAmountHint();
 
     /** Reflow the existing controls; never replace their wallet connections. */
     void updateThemePresentation(bool modern);
@@ -68,6 +72,7 @@ Q_SIGNALS:
     void useAvailableBalance(SendCoinsEntry* entry);
     void payAmountChanged();
     void subtractFeeFromAmountChanged();
+    void addressChanged();
 
 private Q_SLOTS:
     void deleteClicked();
@@ -89,6 +94,7 @@ private:
     AmountRowLayout* m_amount_row{nullptr};
     bool m_modern_layout{false};
     int m_original_subtract_stretch{0};
+    QString m_amount_hint;
 
     /** Set required icons for buttons inside the dialog */
     void setButtonIcons();
