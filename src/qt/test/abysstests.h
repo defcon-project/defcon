@@ -113,6 +113,7 @@ private Q_SLOTS:
     void coinJoinAsksForStakes();
     void coinJoinAsksForTarget();
     void coinJoinGoalOnCard();
+    void coinJoinTurnsUnmixedBack();
     void sendBalanceKeyless();
     void balanceBlankLine();
     void stakingWindow();
