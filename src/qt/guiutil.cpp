@@ -344,9 +344,16 @@ QIcon getIcon(const QString& strIcon, const ThemedColor color, const ThemedColor
 {
     QColor qcolor = getThemedQColor(color);
     QColor qcolorAlternative = getThemedQColor(colorAlternative);
-    QIcon icon(strIconPath + strIcon);
+    // A list asks for the icon of a row whenever it paints that, and the one of a confirmed transaction has 380 times 380 pixels. So a recoloured one is kept, by its
+    // colours, which another theme does not share.
+    const QString path{strIconPath + strIcon};
+    const QString key{QStringLiteral("themed-icon/%1/%2/%3/%4").arg(path, qcolor.name(), qcolorAlternative.name(), QString::number(qApp->devicePixelRatio(), 'g', 17))};
+    QPixmap kept;
+    if (QPixmapCache::find(key, &kept)) return QIcon(kept);
+    QIcon icon(path);
+    const QList<QSize> sizes{icon.availableSizes()};
     QIcon themedIcon;
-    for (const QSize& size : icon.availableSizes()) {
+    for (const QSize& size : sizes) {
         QImage image(icon.pixmap(size).toImage());
         image = image.convertToFormat(QImage::Format_ARGB32);
         for (int x = 0; x < image.width(); ++x) {
@@ -361,8 +368,10 @@ QIcon getIcon(const QString& strIcon, const ThemedColor color, const ThemedColor
                 image.setPixel(x, y, qRgba(pColor->red(), pColor->green(), pColor->blue(), qAlpha(rgb)));
             }
         }
-        themedIcon.addPixmap(QPixmap::fromImage(image));
+        kept = QPixmap::fromImage(image);
+        themedIcon.addPixmap(kept);
     }
+    if (sizes.size() == 1) QPixmapCache::insert(key, kept); // one with several sizes is more than a pixmap
     return themedIcon;
 }
 

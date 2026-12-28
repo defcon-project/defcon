@@ -3625,7 +3625,7 @@ void AbyssTests::sendRecommendedFee()
             // the other page's style refresh the input is selected again with
             // the dialog's own button, and the dialog shows its change anew.
             QList<CAmount> opened{-1}, restyled{-1};
-            bool opened_subtract{true}, restyled_subtract{true};
+            bool opened_subtract{true}, restyled_subtract{true}, measures_rows{false};
             QString change_opened, change_reselected;
             QTimer closer;
             closer.setInterval(10);
@@ -3646,6 +3646,8 @@ void AbyssTests::sendRecommendedFee()
                     select_all->click(); // unselects
                     select_all->click(); // selects again
                     change_reselected = change->text();
+                    auto* coins = dialog->findChild<QTreeWidget*>("treeWidget");
+                    measures_rows = coins && !coins->uniformRowHeights();
                 }
                 dialog->reject();
             });
@@ -3658,6 +3660,7 @@ void AbyssTests::sendRecommendedFee()
             QVERIFY(!restyled_subtract);
             QVERIFY(!change_opened.isEmpty());
             QCOMPARE(change_reselected, change_opened);
+            QVERIFY(measures_rows); // again: a label can make its row higher
         }
 
         // A switch leaves the selection as it is (review r2, R9): the selected
@@ -4569,6 +4572,40 @@ protected:
 
 } // namespace
 
+
+// An icon that was recoloured once is not made again for the same colours while it is in use, and each theme and colour gets its own. (Qt lets go of what nobody has
+// used for a while, so an icon can be made anew after a look at other themes.)
+void AbyssTests::recolouredIconsAreKept()
+{
+    RestoreAppearance restore;
+    using GUIUtil::ThemedColor;
+    const QSize small{16, 16};
+    for (const char* name : {"synced", "transaction_2"}) {
+        const QSize size{QIcon(QString(":/icons/") + name).availableSizes().value(0)};
+        QVERIFY(!size.isEmpty());
+        for (const char* theme : {"Abyss", "Light", "Dark", "Traditional", "Abyss"}) {
+            Theme(theme);
+            for (const ThemedColor color : {ThemedColor::GREEN, ThemedColor::RED}) {
+                const QIcon icon{GUIUtil::getIcon(name, color)}, again{GUIUtil::getIcon(name, color)};
+                QCOMPARE(icon.availableSizes(), QList<QSize>{size});
+                QCOMPARE(again.pixmap(small).cacheKey(), icon.pixmap(small).cacheKey());
+                const QColor tint{GUIUtil::getThemedQColor(color)}, alternative{GUIUtil::getThemedQColor(ThemedColor::ICON_ALTERNATIVE_COLOR)};
+                const QImage image{icon.pixmap(size).toImage().convertToFormat(QImage::Format_ARGB32)};
+                int tinted{0};
+                for (int x{0}; x < image.width(); ++x) {
+                    for (int y{0}; y < image.height(); ++y) {
+                        const QRgb pixel{image.pixel(x, y)};
+                        if (qAlpha(pixel) != 255) continue;
+                        QVERIFY(pixel == tint.rgb() || pixel == alternative.rgb());
+                        tinted += pixel == tint.rgb();
+                    }
+                }
+                QVERIFY(tinted > 0);
+            }
+            QVERIFY(GUIUtil::getIcon(name, ThemedColor::GREEN).pixmap(small).cacheKey() != GUIUtil::getIcon(name, ThemedColor::RED).pixmap(small).cacheKey());
+        }
+    }
+}
 
 void AbyssTests::presentationIcons()
 {
