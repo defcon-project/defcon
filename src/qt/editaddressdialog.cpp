@@ -42,7 +42,7 @@ EditAddressDialog::EditAddressDialog(Mode _mode, QWidget *parent) :
     mapper = new QDataWidgetMapper(this);
     mapper->setSubmitPolicy(QDataWidgetMapper::ManualSubmit);
 
-    GUIUtil::ItemDelegate* delegate = new GUIUtil::ItemDelegate(mapper);
+    GUIUtil::ItemDelegate* delegate = new GUIUtil::ItemDelegate(mapper, /*tab_moves_on=*/true); // accept() checks the address
     connect(delegate, &GUIUtil::ItemDelegate::keyEscapePressed, this, &EditAddressDialog::reject);
     mapper->setItemDelegate(delegate);
 

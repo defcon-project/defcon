@@ -53,6 +53,10 @@ foreverHidden(false)
     m_animation.setPropertyName("pos");
     m_animation.setDuration(300 /* ms */);
     m_animation.setEasingCurve(QEasingCurve::OutQuad);
+    // Below the window the layer would keep its button among the stops of the Tab key.
+    connect(&m_animation, &QPropertyAnimation::finished, this, [this] {
+        if (!layerIsVisible) setVisible(false);
+    });
 }
 
 ModalOverlay::~ModalOverlay()

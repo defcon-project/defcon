@@ -11,8 +11,11 @@
 #include <qt/addresstablemodel.h>
 #include <qt/clientmodel.h>
 #include <qt/editaddressdialog.h>
+#include <qt/guiutil.h>
+#include <qt/modaloverlay.h>
 #include <qt/optionsmodel.h>
 #include <qt/qvalidatedlineedit.h>
+#include <qt/signverifymessagedialog.h>
 #include <qt/walletmodel.h>
 
 #include <key.h>
@@ -23,8 +26,15 @@
 #include <chrono>
 
 #include <QApplication>
+#include <QDataWidgetMapper>
+#include <QIntValidator>
 #include <QTimer>
 #include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QStandardItemModel>
+#include <QStyleHints>
+#include <QVBoxLayout>
 
 namespace
 {
@@ -173,4 +183,133 @@ void AddressBookTests::addressBookTests()
     }
 #endif
     TestAddAddressesToSendBook(m_node);
+}
+
+// The Tab key goes from field to field, each of which can be seen, and comes back to where it began.
+void AddressBookTests::tabKey()
+{
+#ifdef Q_OS_MAC
+    if (QApplication::platformName() == "minimal") return; // see addressBookTests
+#endif
+    if (QGuiApplication::styleHints()->tabFocusBehavior() != Qt::TabFocusAllControls) return; // Tab goes to the text fields only here
+    TestChain100Setup test;
+    struct RestoreContext {
+        interfaces::Node& node;
+        NodeContext* previous;
+        ~RestoreContext() { node.setContext(previous); }
+    } restore{m_node, m_node.context()};
+    m_node.setContext(&test.m_node);
+    // The widgets that have the focus one after the other, from `first` on, until one comes again.
+    const auto walk = [](QWidget& window, QWidget* first, Qt::Key key) {
+        QList<QWidget*> stops;
+        first->setFocus();
+        while (window.focusWidget() != nullptr && !stops.contains(window.focusWidget()) && stops.size() < 50) {
+            stops << window.focusWidget();
+            QTest::keyClick(stops.last(), key);
+        }
+        return stops;
+    };
+
+    // The address of a new contact: empty, and one that is not valid.
+    {
+        std::shared_ptr<CWallet> wallet = std::make_shared<CWallet>(m_node.context()->chain.get(), m_node.context()->coinjoin_loader.get(), "", CreateMockWalletDatabase());
+        wallet->SetupLegacyScriptPubKeyMan();
+        wallet->LoadWallet();
+        OptionsModel options;
+        ClientModel client(m_node, &options);
+        AddWallet(wallet);
+        WalletModel model(interfaces::MakeWallet(wallet), client);
+        RemoveWallet(wallet, std::nullopt);
+        EditAddressDialog dialog(EditAddressDialog::NewSendingAddress);
+        dialog.setModel(model.getAddressTableModel());
+        dialog.show();
+        auto* label = dialog.findChild<QLineEdit*>("labelEdit");
+        auto* address = dialog.findChild<QValidatedLineEdit*>("addressEdit");
+        QVERIFY(label && address);
+        for (const char* text : {"", "yNotAnAddress"}) { // the second passes as typing, and is no address
+            address->setText(text);
+            for (const Qt::Key key : {Qt::Key_Tab, Qt::Key_Backtab}) {
+                const auto stops = walk(dialog, address, key);
+                QVERIFY2(stops.size() > 2 && stops.contains(label), qPrintable(QString("%1 stops").arg(stops.size())));
+                QVERIFY(dialog.focusWidget() == address);
+            }
+            QCOMPARE(address->text(), QString(text));
+        }
+    }
+
+    // The options keep the key in a proxy port that is out of range: saving them does not check it.
+    {
+        QStandardItemModel values(1, 1);
+        for (const bool moves_on : {false, true}) {
+            QWidget form;
+            auto* rows = new QVBoxLayout(&form);
+            auto* port = new QLineEdit(&form);
+            auto* next = new QLineEdit(&form);
+            rows->addWidget(port);
+            rows->addWidget(next);
+            port->setValidator(new QIntValidator(1, 65535, &form));
+            QDataWidgetMapper mapper;
+            mapper.setSubmitPolicy(QDataWidgetMapper::ManualSubmit);
+            mapper.setModel(&values);
+            mapper.setItemDelegate(moves_on ? new GUIUtil::ItemDelegate(&mapper, true) : new GUIUtil::ItemDelegate(&mapper));
+            mapper.addMapping(port, 0);
+            mapper.toFirst();
+            form.show();
+            for (const char* text : {"65536", "65535"}) {
+                port->setText(text);
+                port->setFocus();
+                QTest::keyClick(port, Qt::Key_Tab);
+                const bool stays{!moves_on && text == std::string{"65536"}};
+                QVERIFY2(form.focusWidget() == (stays ? port : next), text);
+                if (text == std::string{"65535"}) QCOMPARE(port->text(), QString(text)); // the validator writes the other one its own way
+            }
+        }
+    }
+
+    // The message to sign and the one to verify
+    SignVerifyMessageDialog messages(nullptr);
+    messages.show();
+    for (const char* name : {"messageIn_SM", "messageIn_VM"}) {
+        auto* message = messages.findChild<QPlainTextEdit*>(name);
+        QVERIFY(message);
+        QVERIFY(QMetaObject::invokeMethod(&messages, "showPage", Q_ARG(int, name == std::string{"messageIn_VM"} ? 1 : 0)));
+        QVERIFY(message->isVisible());
+        message->setPlainText("text");
+        const auto stops = walk(messages, message, Qt::Key_Tab);
+        QVERIFY(stops.size() > 2 && messages.focusWidget() == message);
+        for (const QWidget* stop : stops) QVERIFY2(stop->isVisible(), qPrintable(stop->objectName()));
+        QCOMPARE(message->toPlainText(), QString("text"));
+    }
+    messages.close();
+
+    // The layer over a window that is not synced: gone, it is no stop, and it comes back.
+    QWidget window;
+    auto* layout = new QVBoxLayout(&window);
+    auto* one = new QLineEdit(&window);
+    auto* two = new QLineEdit(&window);
+    layout->addWidget(one);
+    layout->addWidget(two);
+    ModalOverlay overlay(/*enable_wallet=*/true, &window);
+    window.resize(700, 500);
+    window.show();
+    auto* close = overlay.findChild<QPushButton*>("closeButton");
+    QVERIFY(close);
+    for (int i{0}; i < 2; ++i) {
+        overlay.showHide(/*hide=*/false, /*userRequested=*/true);
+        QTRY_COMPARE(overlay.pos(), QPoint(0, 0));
+        QVERIFY(close->isVisible() && window.focusWidget() == close);
+        close->click();
+        QTRY_VERIFY(!overlay.isVisible());
+        QVERIFY(!overlay.isLayerVisible());
+        QVERIFY(window.focusWidget() == nullptr || window.focusWidget()->isVisible()); // not left on the button that is gone
+        QCOMPARE(walk(window, one, Qt::Key_Tab), (QList<QWidget*>{one, two}));
+    }
+    // Called back while it goes, it stays.
+    overlay.showHide(/*hide=*/false, /*userRequested=*/true);
+    QTRY_COMPARE(overlay.pos(), QPoint(0, 0));
+    overlay.showHide(/*hide=*/true, /*userRequested=*/true);
+    QTest::qWait(50);
+    overlay.showHide(/*hide=*/false, /*userRequested=*/true);
+    QTest::qWait(700); // both animations are over
+    QVERIFY(overlay.isVisible() && overlay.isLayerVisible() && overlay.pos() == QPoint(0, 0));
 }

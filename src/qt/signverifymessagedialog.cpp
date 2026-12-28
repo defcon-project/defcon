@@ -48,6 +48,9 @@ SignVerifyMessageDialog::SignVerifyMessageDialog(QWidget* parent) :
     ui->addressIn_VM->installEventFilter(this);
     ui->messageIn_VM->installEventFilter(this);
     ui->signatureIn_VM->installEventFilter(this);
+    // The Tab key goes on, as in the other fields; a tab can still be pasted.
+    ui->messageIn_SM->setTabChangesFocus(true);
+    ui->messageIn_VM->setTabChangesFocus(true);
 
     GUIUtil::setFont({ui->signatureOut_SM, ui->signatureIn_VM}, GUIUtil::FontWeight::Normal, 11, true);
     GUIUtil::setFont({ui->signatureLabel_SM}, GUIUtil::FontWeight::Bold, 16);

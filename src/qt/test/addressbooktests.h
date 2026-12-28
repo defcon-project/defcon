@@ -22,6 +22,7 @@ public:
 
 private Q_SLOTS:
     void addressBookTests();
+    void tabKey();
 };
 
 #endif // BITCOIN_QT_TEST_ADDRESSBOOKTESTS_H

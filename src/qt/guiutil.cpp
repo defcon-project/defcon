@@ -576,8 +576,6 @@ static std::string DummyAddress(const CChainParams &params)
 
 void setupAddressWidget(QValidatedLineEdit *widget, QWidget *parent, bool fAllowURI)
 {
-    parent->setFocusProxy(widget);
-
     // We don't want translators to use own addresses in translations
     // and this is the only place, where this address is supplied.
     widget->setPlaceholderText(QObject::tr("Enter a DeFCoN address (e.g. %1)").arg(
@@ -2509,9 +2507,11 @@ void ClickableProgressBar::mouseReleaseEvent(QMouseEvent *event)
 bool ItemDelegate::eventFilter(QObject *object, QEvent *event)
 {
     if (event->type() == QEvent::KeyPress) {
-        if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        const int key{static_cast<QKeyEvent*>(event)->key()};
+        if (key == Qt::Key_Escape) {
             Q_EMIT keyEscapePressed();
         }
+        if (m_tab_moves_on && (key == Qt::Key_Tab || key == Qt::Key_Backtab)) return false;
     }
     return QItemDelegate::eventFilter(object, event);
 }
