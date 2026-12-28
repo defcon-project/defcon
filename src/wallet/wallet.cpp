@@ -5151,10 +5151,12 @@ std::pair<CAmount, CAmount> CWallet::MixedAmountsInstead(const CRecipient& recip
     // What they hold more than the amount is the fee: nothing more is not enough, unless the recipient pays it.
     const CAmount least{recipient.nAmount + (recipient.fSubtractFeeFromAmount ? 0 : 1)};
     const CAmount sum{NearestDenominationSums(every, least).second}; // the least one that is enough: if it is over the limit, all others are
-    if (sum == 0 || sum - recipient.nAmount <= GetMaxTxFee(/*mixed=*/true)) return {0, 0};
+    // Where the recipient pays the fee, such a payment has the limit of all others (CreateMixedTransaction).
+    if (sum == 0 || sum - recipient.nAmount <= GetMaxTxFee(/*mixed=*/!recipient.fSubtractFeeFromAmount)) return {0, 0};
     return NearestMixedAmounts(recipient, coins, *input_bytes, rate, /*nExtraPayloadSize=*/0, [&](CAmount amount, CAmount asked) {
-        // A recipient who pays the fee has to get enough. The node can ask for more than by default (-dustrelayfee): it is not asked here.
-        return !recipient.fSubtractFeeFromAmount || !IsDust(CTxOut(amount - asked, recipient.scriptPubKey), CFeeRate(DUST_RELAY_TX_FEE));
+        // What the recipient gets has to be enough, as in the payment. It is something also where this node has no limit for it.
+        const CAmount paid{amount - (recipient.fSubtractFeeFromAmount ? asked : 0)};
+        return paid > 0 && !IsDust(CTxOut(paid, recipient.scriptPubKey), chain().relayDustFee());
     });
 }
 

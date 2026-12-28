@@ -3892,11 +3892,13 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
         const bool enabled{CCoinJoinClientOptions::IsEnabled()};
         const int rounds{CCoinJoinClientOptions::GetRounds()};
         const CFeeRate min_relay_fee{minRelayTxFee}; // which another test may have changed
+        const CFeeRate dust_relay_fee{::dustRelayFee};
         ~RestoreOptions()
         {
             CCoinJoinClientOptions::SetEnabled(enabled);
             CCoinJoinClientOptions::SetRounds(rounds);
             minRelayTxFee = min_relay_fee;
+            ::dustRelayFee = dust_relay_fee;
         }
     } restore_options;
     CCoinJoinClientOptions::SetEnabled(true);
@@ -3967,6 +3969,23 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     BOOST_CHECK(typed(2 * large - most) == none && typed(2 * large) == none && typed(250 * COIN) == none && typed(std::numeric_limits<CAmount>::max()) == none);
     // All that a coin holds can be paid by it only if the recipient pays the fee.
     BOOST_CHECK(typed(large) == both && typed(large, 1000, /*subtract_fee=*/true) == none);
+    // Such a recipient gets no such payment as above, that holds more than the 0.1 of all others: other amounts are named, and these can be paid so.
+    for (const CAmount more : {COIN / 2, most, COIN / 10 + 1}) {
+        BOOST_CHECK(typed(2 * large - more) == none);
+        BOOST_CHECK(typed(2 * large - more, 1000, /*subtract_fee=*/true) == both);
+        BOOST_CHECK(refused(pay(2 * large - more, 1000, /*subtract_fee=*/true), "0.10"));
+    }
+    BOOST_CHECK(typed(2 * large - COIN / 10, 1000, /*subtract_fee=*/true) == none);
+    for (const CAmount amount : {both.first, both.second}) BOOST_CHECK_GE(pay(amount, 1000, /*subtract_fee=*/true).first, 0);
+    {
+        // Nor is one named that leaves the recipient less than this node takes (-dustrelayfee): of 100 and 200 only the second is more here.
+        ::dustRelayFee = CFeeRate{600 * COIN};
+        BOOST_CHECK(typed(2 * large - COIN / 2, 1000, /*subtract_fee=*/true) == std::make_pair(CAmount{0}, both.second));
+        BOOST_CHECK_LT(pay(both.first, 1000, /*subtract_fee=*/true).first, 0);
+        BOOST_CHECK_GE(pay(both.second, 1000, /*subtract_fee=*/true).first, 0);
+        BOOST_CHECK(typed(150 * COIN) == std::make_pair(CAmount{0}, both.second));
+        ::dustRelayFee = restore_options.dust_relay_fee;
+    }
     // The amounts leave the network what it asks for: 191 bytes at 0.01 for a kB are more than the 0.001 beside 100. Nothing is named where it asks for more than 0.1.
     const auto dear{typed(150 * COIN, COIN / 100)};
     BOOST_CHECK(dear == std::make_pair(COIN * 9999 / 100, COIN * 19999 / 100));
@@ -3998,6 +4017,11 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     const COutPoint least{new_mixed_coin(CoinJoin::DenominationToAmount(1 << 3))}; // 0.0100001
     BOOST_CHECK(typed(50 * COIN, 1000, /*subtract_fee=*/true) == std::make_pair(COIN / 100, 100 * COIN));
     BOOST_CHECK(typed(50 * COIN, 6000000, /*subtract_fee=*/true) == std::make_pair(CAmount{0}, 100 * COIN));
+    // Also where this node takes any output (-dustrelayfee=0): at the first of these rates the fee is just the 0.01, at the other one 1 less.
+    ::dustRelayFee = CFeeRate{0};
+    BOOST_CHECK(typed(50 * COIN, 5235603, /*subtract_fee=*/true) == std::make_pair(CAmount{0}, 100 * COIN));
+    BOOST_CHECK(typed(50 * COIN, 5235602, /*subtract_fee=*/true) == std::make_pair(COIN / 100, 100 * COIN));
+    ::dustRelayFee = restore_options.dust_relay_fee;
     WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(least));
     // Nothing is said while CoinJoin is off, nor under a higher limit that the user gave, nor where used addresses are avoided or another wallet signs.
     CCoinJoinClientOptions::SetEnabled(false);

@@ -1519,7 +1519,7 @@ public:
     /** For an amount that is being typed, to be paid by fully mixed coins without change: if they are enough for it but do not make it up, the round
      *  amounts near it that they do, below and above, 0 where there is none. Otherwise, and where that is not certain, both are 0. It is certain only if no
      *  sum of all these coins does, those that are locked or not confirmed among them. The amounts are of the others.
-     *  This goes by the wallet's own records, tries no payment and asks the node nothing: the thread of the user interface must not wait for that. */
+     *  This goes by the wallet's own records, tries no payment and asks the node only for a setting, without a lock: the thread of the user interface must not wait. */
     std::pair<CAmount, CAmount> MixedAmountsInstead(const CRecipient& recipient, const CFeeRate& rate) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     //! Result of recording and optionally submitting a transaction. REFUSED: it was a payment from mixed coins with a fee above the limit of all others,
     //! and the node was not asked: it could not be saved, and counts as abandoned, or the wallet has it already or lacks the transaction of one of its coins,
