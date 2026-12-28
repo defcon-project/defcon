@@ -24,6 +24,7 @@ private Q_SLOTS:
     void helpDescribesLargerAmounts();
     void helpStatesThePracticalSize();
     void savedTargetKept();
+    void targetAsItIsMeant();
     void rareSettingsHidden();
 
 private:

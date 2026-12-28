@@ -21,6 +21,7 @@
 #include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/utilitydialog.h>
+#include <qt/wholenumberspinbox.h>
 #include <util/system.h>
 #ifdef ENABLE_WALLET
 #include <coinjoin/client.h>
@@ -449,6 +450,79 @@ void CoinJoinUiTests::savedTargetKept()
     OptionsButStartup negated;
     negated.setNode(m_node);
     QVERIFY2(negated.getOverriddenByCommandLine().contains("-nocoinjoinamount=1 "), qPrintable(negated.getOverriddenByCommandLine()));
+#endif
+}
+
+void CoinJoinUiTests::targetAsItIsMeant()
+{
+    // People write a whole number in more than one way. What follows a point
+    // or a comma is a fraction, which does not count, unless it is a group of
+    // three digits. The field in the options takes it so, too: a plain one
+    // would make 100000 of 1000,00.
+    const std::vector<std::pair<QString, int>> numbers{
+        {"1000", 1000}, {"1000,00", 1000}, {"1000.5", 1000}, {"10,50", 10}, {"10.", 10}, {"007", 7}, {"1 000", 1000}, {"10,000", 10000}, {"10.000", 10000},
+        {"1,000,000", 1000000}, {"1.000.000,25", 1000000}, {"1,000.000", 1000}, {"1000,000", 1000}, {"0", 0}, {"0,0", 0}, {"0.5", 1}, {"0,500", 1},
+        {"99999999999", std::numeric_limits<int>::max()}};
+    for (const auto& [text, number] : numbers) {
+        QVERIFY2(WholeNumberSpinBox::Number(text) == std::make_optional(number), qPrintable(text + " is " + QString::number(WholeNumberSpinBox::Number(text).value_or(-1))));
+    }
+    // Arabic digits, with the sign that sets groups apart, and with the point before a fraction, which it always is; half a group; both
+    QVERIFY(WholeNumberSpinBox::Number(QString::fromUtf16(u"\u0661\u0660\u066C\u0660\u0660\u0660")) == std::make_optional(10000));
+    QVERIFY(WholeNumberSpinBox::Number(QString::fromUtf16(u"\u0661\u0660\u066B\u0665\u0660\u0660")) == std::make_optional(10));
+    QVERIFY(!WholeNumberSpinBox::Number(QString::fromUtf16(u"\u0661\u0660\u066C\u0665\u0660")));
+    QVERIFY(WholeNumberSpinBox::Number(QString::fromUtf16(u"\u0661\u066C\u0660\u0660\u0660\u066B\u0660\u0660\u0665")) == std::make_optional(1000));
+    QVERIFY(WholeNumberSpinBox::Number(QString("1") + QChar(0x2009) + "000") == std::make_optional(1000)); // a thin space, as the card sets them apart
+    for (const char* text : {"", " ", ",", ".5", "1,000,00", "1,00,000", "1,,000", "1e5", "-5"}) QVERIFY2(!WholeNumberSpinBox::Number(text), text);
+
+    WholeNumberSpinBox field;
+    field.setRange(0, 1000000);
+    field.setSpecialValueText("Automatic");
+    field.show();
+    for (const auto& [text, number] : numbers) {
+        field.setValue(500);
+        field.selectAll();
+        QTest::keyClicks(&field, text);
+        QCOMPARE(field.value(), std::min(number, 1000000));
+        QTest::keyClick(&field, Qt::Key_Return);
+        QCOMPARE(field.value(), std::min(number, 1000000));
+        QCOMPARE(field.text(), number == 0 ? QString("Automatic") : QString::number(std::min(number, 1000000)));
+    }
+    field.setValue(500);
+    field.selectAll();
+    QTest::keyClicks(&field, "x-");
+    QCOMPARE(field.text(), QString("500"));
+    field.selectAll();
+    QTest::keyClick(&field, Qt::Key_Delete);
+    QTest::keyClick(&field, Qt::Key_Return);
+    QCOMPARE(field.value(), 500);
+    // Of a group that is not complete, those before it count: what was last a number.
+    field.selectAll();
+    QTest::keyClicks(&field, "12,000,00");
+    QTest::keyClick(&field, Qt::Key_Return);
+    QCOMPARE(field.value(), 12000);
+    // One between the special value and the least that it takes, typed or stepped to
+    field.setLeast(2);
+    field.setSingleStep(10);
+    field.setValue(11);
+    for (const int number : {2, 0, 0}) {
+        QTest::keyClick(&field, Qt::Key_Down);
+        QCOMPARE(field.value(), number);
+    }
+    QTest::keyClick(&field, Qt::Key_Up);
+    QCOMPARE(field.value(), 10);
+    const std::vector<std::pair<const char*, int>> small{{"0.5", 2}, {"1.99", 2}, {"1", 2}, {"2", 2}, {"0", 0}, {"3", 3}};
+    for (const auto& [text, number] : small) {
+        field.selectAll();
+        QTest::keyClicks(&field, text);
+        QTest::keyClick(&field, Qt::Key_Return);
+        QCOMPARE(field.value(), number);
+    }
+
+#ifdef ENABLE_WALLET
+    if (!GUIUtil::fontsLoaded()) QSKIP("The options dialog needs the application fonts; run minimal:enable_fonts");
+    QWidget owner;
+    OptionsDialog dialog(&owner, /*enableWallet=*/true);
+    QVERIFY(dynamic_cast<WholeNumberSpinBox*>(dialog.findChild<QSpinBox*>("coinJoinAmount")) != nullptr);
 #endif
 }
 

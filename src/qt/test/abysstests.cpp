@@ -15540,10 +15540,32 @@ void AbyssTests::coinJoinGoalOnCard()
     QTest::keyClicks(box, "1");
     QTest::keyClick(box, Qt::Key_Return);
     QCOMPARE(options.getAmount(), 15000);
-    // Only digits, and no more than the options take.
-    type("1x2.500000");
+    // A whole number, and no more than the options take. A fraction does not count, and does not make it larger. Groups of three digits can be set apart.
+    const std::vector<std::pair<const char*, int>> typed_goals{{"12.50000", 12}, {"1000,00", 1000}, {"10,50", 10}, {"0.5", MIN_COINJOIN_AMOUNT}, {"1x2", 12},
+                                                               {"100.000", 100000}, {"2,000,000", 1000000}, {"2000000", 1000000}, {"125 000", 125000}};
+    for (const auto& [typed, goal] : typed_goals) {
+        type(typed);
+        QTest::keyClick(box, Qt::Key_Return);
+        QVERIFY2(options.getAmount() == goal && saved() == goal, qPrintable(typed + QString(" is taken for ") + box->text()));
+        tick();
+        QVERIFY2(in_field(goal), qPrintable(box->text()));
+    }
+    // Half a group: nobody knows which number that is. The one before stays, and the Start button shows it first: it starts with the next click.
+    type("1,000,00");
     QTest::keyClick(box, Qt::Key_Return);
-    QCOMPARE(options.getAmount(), 125000);
+    QVERIFY2(options.getAmount() == 125000 && in_field(125000), qPrintable(box->text()));
+    for (const char* unclear : {"1,000,00", ".5", ""}) {
+        bool mixes{false};
+        const auto look = [&] { fixture.model->withCoinJoin([&](auto& client) { mixes = client.isMixing(); }); return mixes; };
+        type(unclear);
+        if (*unclear == 0) QTest::keyClick(box, Qt::Key_Delete);
+        toggle->click(); Settle();
+        QVERIFY2(!look() && options.getAmount() == 125000 && in_field(125000), qPrintable(box->text()));
+        toggle->click(); Settle();
+        QVERIFY(look() && options.getAmount() == 125000);
+        toggle->click(); Settle();
+        QVERIFY(!look() && in_field(125000));
+    }
     // Nothing is no target: the one before stays. The least is 2.
     box->selectAll();
     QTest::keyClick(box, Qt::Key_Delete);

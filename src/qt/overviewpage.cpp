@@ -19,6 +19,7 @@
 #include <qt/transactiontablemodel.h>
 #include <qt/utilitydialog.h>
 #include <qt/walletmodel.h>
+#include <qt/wholenumberspinbox.h>
 
 #include <coinjoin/options.h>
 #include <evo/deterministicmns.h>
@@ -213,32 +214,32 @@ private:
 #include <qt/overviewpage.moc>
 
 /** The target balance of CoinJoin in whole DFCN, to type in or to step through. The lowest value is that the wallet chooses it. */
-class CoinJoinGoalBox : public QSpinBox
+class CoinJoinGoalBox : public WholeNumberSpinBox
 {
 public:
     static constexpr int MOST{1000000}; //!< as in the options
 
     //! `set` gets every target that the user has typed, once that is finished, or stepped to: also the one that the field had before, since a command can have
     //! set another one meanwhile. What the page shows in the field does not come back.
-    CoinJoinGoalBox(QWidget* parent, std::function<void(int)> set) : QSpinBox(parent), m_set(std::move(set))
+    CoinJoinGoalBox(QWidget* parent, std::function<void(int)> set) : WholeNumberSpinBox(parent), m_set(std::move(set))
     {
         setRange(AUTOMATIC_COINJOIN_AMOUNT, MOST);
+        setLeast(MIN_COINJOIN_AMOUNT);
         setSuffix(" " + BitcoinUnits::name(BitcoinUnits::DASH));
         setKeyboardTracking(false); // the value stays the one that is shown until the typing is finished
         setFocusPolicy(Qt::StrongFocus);
         connect(lineEdit(), &QLineEdit::textEdited, this, [this](const QString& text) {
             m_edited = true;
-            // A number above the most, which can be typed where such a target is shown, counts as the most: never is a larger one set than was typed.
-            bool ok{false};
-            const int typed{digits(text).toInt(&ok)};
+            // A number above the most counts as the most: never is a larger one set than was typed.
             m_typed.reset();
-            if (text == specialValueText() || (ok && typed == AUTOMATIC_COINJOIN_AMOUNT)) m_typed = AUTOMATIC_COINJOIN_AMOUNT;
-            else if (ok) m_typed = std::clamp<int>(typed, MIN_COINJOIN_AMOUNT, MOST);
+            if (text == specialValueText() || Number(typed(text))) m_typed = std::min<int>(valueFromText(text), MOST);
         });
         connect(this, &QSpinBox::editingFinished, this, &CoinJoinGoalBox::finishEditing); // at Enter, and when the field is left
     }
     //! Whether something was typed that does not count yet
     bool isEdited() const { return m_edited; }
+    //! Whether that is no number, as half a group of digits, or nothing
+    bool isUnclear() const { return m_edited && !m_typed; }
     //! The target that the field stands for as it is: what is typed, or else, also where it was emptied, the one that it shows
     int seen() const { return m_typed.value_or(value()); }
     void show(int goal)
@@ -285,18 +286,6 @@ protected:
     {
         return BitcoinUnits::format(BitcoinUnits::DASH, value * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS).section('.', 0, 0);
     }
-    int valueFromText(const QString& text) const override { return text == specialValueText() ? minimum() : digits(text).toInt(); }
-    QValidator::State validate(QString& text, int&) const override
-    {
-        if (text == specialValueText()) return QValidator::Acceptable;
-        const QString number{digits(text)};
-        if (number.isEmpty()) return QValidator::Intermediate; // not a target yet
-        if (!std::all_of(number.begin(), number.end(), [](QChar c) { return c >= '0' && c <= '9'; })) return QValidator::Invalid;
-        bool ok{false};
-        const int typed{number.toInt(&ok)};
-        if (ok && typed <= MOST) return QValidator::Acceptable;
-        return ok && typed <= value() ? QValidator::Intermediate : QValidator::Invalid; // of a larger one that is shown, digits can be taken away
-    }
     void focusInEvent(QFocusEvent* event) override
     {
         QSpinBox::focusInEvent(event);
@@ -313,15 +302,6 @@ private:
     const std::function<void(int)> m_set;
     bool m_edited{false};
     std::optional<int> m_typed; //!< the target that it stands for, if there is a number
-
-    QString digits(QString text) const
-    {
-        if (text.endsWith(suffix())) text.chop(suffix().size());
-        // The groups are set apart with a thin space.
-        QString kept;
-        std::copy_if(text.begin(), text.end(), std::back_inserter(kept), [](QChar c) { return !c.isSpace(); });
-        return kept;
-    }
 };
 
 OverviewPage::OverviewPage(QWidget* parent) :
@@ -2658,6 +2638,11 @@ void OverviewPage::toggleCoinJoin(){
     QString strCoinJoinName = QString::fromStdString(gCoinJoinName);
     bool mixing{false};
     walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); });
+    if (!mixing && m_goal_row->isVisibleTo(this) && m_goal_box->isUnclear()) {
+        // The field shows the target that counts again, and nothing is started for one that was not to be seen.
+        m_goal_box->finishEditing();
+        return updateCoinJoinCard();
+    }
     // The mixing starts for the target that the card showed at the click, or not at all: a command can set another one until then.
     const std::optional<int> shown{m_goal_row->isVisibleTo(this) ? std::make_optional(m_goal_box->seen()) : m_goal_shown};
     if (mixing) {
