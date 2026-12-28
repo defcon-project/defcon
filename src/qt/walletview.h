@@ -163,6 +163,8 @@ Q_SIGNALS:
     void coinsSent();
     /**  Fired when a message should be reported to the user */
     void message(const QString &title, const QString &message, unsigned int style);
+    /** The Overview page's, see there */
+    void mixingDone(const QString& title, const QString& message, bool& told);
     /** Encryption status of wallet changed */
     void encryptionStatusChanged();
     /** Notify that a new transaction appeared */

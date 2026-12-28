@@ -14179,6 +14179,143 @@ void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, 
     clientman.deqSessions.at(0).mixingMasternode = masternode;
 }
 
+void AbyssTests::coinJoinDoneMessage()
+{
+    // A message says that mixing is done for now, in every theme: once after
+    // the wallet has mixed since the start, and has then found nothing to mix
+    // at so many looks in a row. In discreet mode it waits.
+    using interfaces::CoinJoin::Activity;
+    const auto restore_settings = interfaces::MakeHandler([this, backups = nWalletBackups.load(), enabled = m_node.coinJoinOptions().isEnabled()] {
+        nWalletBackups = backups;
+        m_node.coinJoinOptions().setEnabled(enabled);
+    });
+    nWalletBackups = 10;
+    m_node.coinJoinOptions().setEnabled(true);
+    RestoreAppearance restore;
+    Theme("Abyss");
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    NodeContext& node = fixture.chain.m_node;
+    QVERIFY(node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    if (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+    fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    page.show(); Settle();
+    // The window, as far as this is about it: it tells it unless it is in discreet mode.
+    QStringList told;
+    bool discreet{false};
+    QObject::connect(&page, &OverviewPage::mixingDone, [&](const QString& title, const QString& message, bool& done) {
+        if (discreet) return;
+        told << title + "|" + message;
+        done = true;
+    });
+    constexpr int enough{OverviewPage::LOOKS_WITHOUT_WORK};
+    const auto look = [&page](int times) { // as the page's timer does each second
+        for (int i = 0; i < times; ++i) QMetaObject::invokeMethod(&page, "tellMixingDone");
+    };
+    const auto mixing = [&](bool on) {
+        node.cj_ctx->walletman->DoForClient("", [on](CCoinJoinClientManager& client) {
+            if (on) client.StartMixing(); else client.StopMixing();
+        });
+        look(1);
+    };
+    // What the client says from now on, and a look that sees it: after another mix, that one only begins to count
+    const auto client = [&](Activity activity, bool mixed = false) {
+        fixture.wallet->m_mixing_activity = activity;
+        if (mixed) fixture.wallet->m_no_mix_since += 100;
+        look(1);
+    };
+
+    client(Activity::TARGET_REACHED, /*mixed=*/true);
+    look(enough);
+    QCOMPARE(told.count(), 0); // mixing is off
+    mixing(true);
+    client(Activity::TARGET_REACHED);
+    look(enough);
+    QCOMPARE(told.count(), 0); // there was no mix since the start
+    client(Activity::TARGET_REACHED, /*mixed=*/true);
+    look(enough - 1);
+    QCOMPARE(told.count(), 0);
+    look(1);
+    QCOMPARE(told.count(), 1);
+    QCOMPARE(told.at(0), "CoinJoin|" + OverviewPage::tr("Mixing is done for now. There is nothing to mix.")); // the wallet has no name
+    look(enough);
+    QCOMPARE(told.count(), 1);
+    // After the next mix there is another one. Whatever else the client says meanwhile, the looks are counted anew.
+    client(Activity::TARGET_REACHED, /*mixed=*/true);
+    look(enough - 1);
+    for (const Activity other : {Activity::NONE, Activity::LOCKED, Activity::WAITING, Activity::SEARCHING, Activity::MIXING, Activity::NO_FUNDS, Activity::NO_BACKUP}) {
+        client(other);
+        look(enough);
+        client(Activity::TARGET_REACHED);
+        look(enough - 2);
+        QCOMPARE(told.count(), 1);
+    }
+    look(1);
+    QCOMPARE(told.count(), 2);
+    // The same where the client does not look for work.
+    client(Activity::TARGET_REACHED, /*mixed=*/true);
+    look(enough - 1);
+    m_node.coinJoinOptions().setEnabled(false);
+    look(enough);
+    m_node.coinJoinOptions().setEnabled(true);
+    look(enough - 1);
+    QCOMPARE(told.count(), 2);
+    look(1);
+    QCOMPARE(told.count(), 3);
+    // In discreet mode it waits, and stays out if it is no longer so by then.
+    for (const bool still : {true, false}) {
+        discreet = true;
+        client(Activity::TARGET_REACHED, /*mixed=*/true);
+        look(enough);
+        QCOMPARE(told.count(), still ? 3 : 4);
+        if (!still) client(Activity::SEARCHING);
+        discreet = false;
+        look(1);
+        QCOMPARE(told.count(), 4);
+    }
+    // A stop forgets the mixes before it.
+    client(Activity::TARGET_REACHED, /*mixed=*/true);
+    look(enough - 1);
+    mixing(false);
+    mixing(true);
+    client(Activity::TARGET_REACHED);
+    look(enough);
+    QCOMPARE(told.count(), 4);
+    // In a classic theme it is told, too.
+    Theme("Light"); Settle();
+    client(Activity::TARGET_REACHED, /*mixed=*/true);
+    look(enough);
+    QCOMPARE(told.count(), 5);
+
+    // The real window goes by its switch, also where a page has not learned of that yet.
+    const QString app_name = QCoreApplication::applicationName();
+    std::unique_ptr<const NetworkStyle> style(NetworkStyle::instantiate(Params().NetworkIDString()));
+    QCoreApplication::setApplicationName(app_name); // Keep this test's isolated QSettings scope.
+    BitcoinGUI window(m_node, style.get());
+    interfaces::BlockAndHeaderTipInfo tip{};
+    window.setClientModel(fixture.client.get(), &tip);
+    const auto detach = interfaces::MakeHandler([&window] { window.setClientModel(nullptr); });
+    auto* const by_switch = window.findChild<QAction*>("m_mask_values_action");
+    const auto restore_switch = interfaces::MakeHandler([by_switch, on = by_switch->isChecked()] { by_switch->setChecked(on); });
+    window.addWallet(fixture.model.get());
+    auto* const view = window.findChild<WalletView*>();
+    QVERIFY(view);
+    const auto tells = [view] {
+        bool done{false};
+        Q_EMIT view->mixingDone("CoinJoin", "", done);
+        return done;
+    };
+    by_switch->setChecked(false);
+    QVERIFY(tells());
+    {
+        const QSignalBlocker unaware(&window);
+        by_switch->setChecked(true);
+    }
+    QVERIFY(!tells());
+}
+
 void AbyssTests::coinJoinStateLine()
 {
     // Abyss's card says in one line what mixing does now, without the advanced

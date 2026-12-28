@@ -458,6 +458,7 @@ OverviewPage::OverviewPage(QWidget* parent) :
     // The page's own timer stops when CoinJoin is not available
     auto* const state_timer{new QTimer(this)};
     connect(state_timer, &QTimer::timeout, this, &OverviewPage::updateCoinJoinState);
+    connect(state_timer, &QTimer::timeout, this, &OverviewPage::tellMixingDone);
     connect(state_timer, &QTimer::timeout, this, &OverviewPage::updateCoinJoinButton);
     state_timer->start(1000);
     for (QLabel* label : ui->frame->findChildren<QLabel*>()) label->installEventFilter(this);
@@ -2102,6 +2103,32 @@ std::pair<QString, QString> OverviewPage::coinJoinState() const
     // A few minutes without one are no news.
     if (without_mix >= 5 * 60) return {tr("No mix for %1").arg(GUIUtil::formatNiceTimeOffset(without_mix)), help};
     return {activity == Activity::WAITING ? tr("Waiting for other participants") : in_progress, help};
+}
+
+void OverviewPage::tellMixingDone()
+{
+    // On the way out the client model is unset first.
+    if (walletModel == nullptr || clientModel == nullptr || clientModel->node().shutdownRequested()) return;
+    const auto mixing{walletModel->wallet().getMixingActivity()};
+    if (!mixing) {
+        m_told_mix.reset(); // the next start begins anew
+        m_looks_without_work = 0;
+        return;
+    }
+    const auto [activity, last_mix] = *mixing;
+    if (!m_told_mix) m_told_mix = last_mix; // the time of the start, before the first mix
+    // While CoinJoin is off or the node is behind the client does not look for work, and what it said before stays.
+    const bool nothing_to_mix{activity == interfaces::CoinJoin::Activity::TARGET_REACHED && last_mix == m_seen_mix &&
+                              clientModel->coinJoinOptions().isEnabled() && clientModel->masternodeSync().isBlockchainSynced()};
+    m_looks_without_work = nothing_to_mix ? m_looks_without_work + 1 : 0;
+    m_seen_mix = last_mix;
+    if (m_looks_without_work < LOOKS_WITHOUT_WORK || last_mix == *m_told_mix) return;
+    QString title{QString::fromStdString(gCoinJoinName)};
+    if (const QString wallet{walletModel->getWalletName()}; !wallet.isEmpty()) title += " (" + wallet + ")";
+    const int64_t before{*std::exchange(m_told_mix, last_mix)};
+    bool told{false};
+    Q_EMIT mixingDone(title, tr("Mixing is done for now. There is nothing to mix."), told);
+    if (!told) m_told_mix = before; // at the next look, if it is still so
 }
 
 void OverviewPage::updateCoinJoinState()
