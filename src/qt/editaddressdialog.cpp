@@ -85,8 +85,9 @@ bool EditAddressDialog::saveCurrentRow()
         break;
     case EditReceivingAddress:
     case EditSendingAddress:
-        if(mapper->submit())
-        {
+        // submit() does not tell that the model refused a value. The model does, for the last one it got: the address.
+        if (mapper->submit() && model->getEditStatus() != AddressTableModel::INVALID_ADDRESS &&
+            model->getEditStatus() != AddressTableModel::DUPLICATE_ADDRESS) {
             address = ui->addressEdit->text();
         }
         break;
@@ -99,6 +100,7 @@ void EditAddressDialog::accept()
     if(!model)
         return;
 
+    const QString entered{ui->addressEdit->text()};
     if(!saveCurrentRow())
     {
         switch(model->getEditStatus())
@@ -131,6 +133,8 @@ void EditAddressDialog::accept()
             break;
 
         }
+        // While the message was shown the model may have filled the field with the address it has, as a new label was saved.
+        ui->addressEdit->setText(entered);
         return;
     }
     QDialog::accept();

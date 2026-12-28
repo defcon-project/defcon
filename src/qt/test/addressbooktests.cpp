@@ -75,7 +75,7 @@ void TestAddAddressesToSendBook(interfaces::Node& node)
         return std::make_pair(dest, QString::fromStdString(EncodeDestination(dest)));
     };
 
-    CTxDestination r_key_dest, s_key_dest;
+    CTxDestination r_key_dest, s_key_dest, new_address_dest;
 
     // Add a preexisting "receive" entry in the address book.
     QString preexisting_r_address;
@@ -90,7 +90,7 @@ void TestAddAddressesToSendBook(interfaces::Node& node)
 
     std::tie(r_key_dest, preexisting_r_address) = build_address();
     std::tie(s_key_dest, preexisting_s_address) = build_address();
-    std::tie(std::ignore, new_address) = build_address();
+    std::tie(new_address_dest, new_address) = build_address();
 
     {
         LOCK(wallet->cs_wallet);
@@ -155,6 +155,39 @@ void TestAddAddressesToSendBook(interfaces::Node& node)
         QVERIFY(contact != nullptr);
         QCOMPARE(QString::fromStdString(contact->GetLabel()), s_label);
     }
+
+    // The name and the address at once: the contact gets both.
+    const auto label_of = [&wallet](const CTxDestination& dest) {
+        LOCK(wallet->cs_wallet);
+        const auto* entry{wallet->FindAddressBookEntry(dest)};
+        return entry == nullptr ? QString("none") : QString::fromStdString(entry->GetLabel());
+    };
+    QCoreApplication::processEvents(); // the table follows the wallet
+    EditAddressDialog edit_both(EditAddressDialog::EditSendingAddress);
+    edit_both.setModel(table);
+    edit_both.loadRow(table->lookupAddress(replacement));
+    const auto [both_dest, both] = build_address();
+    EditAddressAndSubmit(&edit_both, QString("renamed"), both, QString(""));
+    QCOMPARE(edit_both.result(), int{QDialog::Accepted});
+    check_addbook_size(3);
+    QCOMPARE(label_of(both_dest), QString("renamed"));
+    QCOMPARE(label_of(replacement_dest), QString("none"));
+
+    // An address that is refused: the window says why, and stays with what was entered. A new name is saved.
+    QCoreApplication::processEvents();
+    EditAddressDialog edit_refused(EditAddressDialog::EditSendingAddress);
+    edit_refused.setModel(table);
+    edit_refused.loadRow(table->lookupAddress(both));
+    EditAddressAndSubmit(&edit_refused, QString("again"), QString("yNotAnAddress"),
+        QString("The entered address \"yNotAnAddress\" is not a valid DeFCoN address."));
+    QCOMPARE(edit_refused.result(), int{QDialog::Rejected});
+    QCOMPARE(edit_refused.findChild<QValidatedLineEdit*>("addressEdit")->text(), QString("yNotAnAddress"));
+    EditAddressAndSubmit(&edit_refused, QString("again"), new_address,
+        QString("The entered address \"%1\" is already in the address book with label \"%2\".").arg(new_address).arg("new"));
+    QCOMPARE(edit_refused.result(), int{QDialog::Rejected});
+    check_addbook_size(3);
+    QCOMPARE(label_of(both_dest), QString("again"));
+    QCOMPARE(label_of(new_address_dest), QString("new"));
 }
 
 } // namespace
