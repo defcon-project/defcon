@@ -29,5 +29,8 @@ bool SetReleaseWarning(const bilingual_str& warning, const CBlockIndex* tip);
  * @returns the warning string
  */
 bilingual_str GetWarnings(bool verbose, const CBlockIndex* active_tip = nullptr);
+/** All warnings, with the release warning as it was set last, whatever the active tip is by now. For the GUI: it is told
+ *  of each change (NotifyAlertChanged) and shows the text until then, and it does not wait for cs_main here. */
+bilingual_str GetWarningsForGUI();
 
 #endif // BITCOIN_WARNINGS_H

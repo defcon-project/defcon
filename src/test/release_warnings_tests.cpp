@@ -5,6 +5,7 @@
 #include <node/release_warnings.h>
 
 #include <chain.h>
+#include <interfaces/node.h>
 #include <node/interface_ui.h>
 #include <test/util/logging.h>
 #include <test/util/setup_common.h>
@@ -19,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -204,8 +206,7 @@ BOOST_AUTO_TEST_CASE(the_gui_is_told_once)
     BOOST_CHECK_EQUAL(changes, 1);
     Update(of_node, status);
     BOOST_CHECK_EQUAL(changes, 1);
-    // The same warning at the next tip: it holds at that tip now, and the GUI is told again (it does not show the release
-    // warning yet; a later change shows it at the tip it reads with).
+    // The same warning at the next tip: it holds at that tip now, and the GUI is told again.
     auto next{At(101)};
     next.state = status.state;
     Update(of_node, next);
@@ -214,6 +215,37 @@ BOOST_AUTO_TEST_CASE(the_gui_is_told_once)
     BOOST_CHECK_EQUAL(changes, 3);
     // Nothing at the next tip either: nothing to read again.
     Update(of_node, At(103));
+    BOOST_CHECK_EQUAL(changes, 3);
+}
+
+BOOST_AUTO_TEST_CASE(the_gui_shows_what_was_set_last)
+{
+    // The window reads the text when it is told of a change, and at a tip of which it knows nothing. There is no chain
+    // here, as when an error ends the start before the chain is loaded: the window asks for the warnings then, too.
+    const std::unique_ptr<interfaces::Node> node{interfaces::MakeNode(&m_node)};
+    const auto shown = [&] { return node->getWarnings().original; };
+    BOOST_REQUIRE(!m_node.chainman);
+    const std::string before{shown()};
+    auto status{At(49000)};
+    status.state.mandatory = Mandatory({23, 4, 0}, 50000);
+    Update(status);
+    BOOST_CHECK(shown().find(MandatoryWarning(1000)) != std::string::npos);
+    // The active chain goes on, or back, before the notifications do: nothing has told the window to read again, so the
+    // warning has to be there whenever it does.
+    auto next{At(49001)};
+    next.state = status.state;
+    active = next.tip;
+    BOOST_CHECK(shown().find(MandatoryWarning(1000)) != std::string::npos);
+    active = status.tip;
+    BOOST_CHECK(!warnings.Update(next));
+    BOOST_CHECK(shown().find(MandatoryWarning(1000)) != std::string::npos);
+    BOOST_CHECK_EQUAL(changes, 1);
+    // Each block has its own text, and the window is told of it.
+    Update(next);
+    BOOST_CHECK(shown().find(MandatoryWarning(999)) != std::string::npos);
+    BOOST_CHECK_EQUAL(changes, 2);
+    Update(At(49002));
+    BOOST_CHECK_EQUAL(shown(), before);
     BOOST_CHECK_EQUAL(changes, 3);
 }
 

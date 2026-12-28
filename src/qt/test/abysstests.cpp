@@ -77,6 +77,7 @@
 #include <util/system.h>
 #include <univalue.h>
 #include <validation.h>
+#include <warnings.h>
 #include <util/check.h>
 #include <wallet/coincontrol.h>
 #include <coinjoin/client.h>
@@ -9967,6 +9968,35 @@ void AbyssTests::coinJoinButtonFollows()
         QMetaObject::invokeMethod(&page, "updateCoinJoinButton");
         QCOMPARE(button->text(), QString("(Disabled)"));
         nWalletBackups = 10;
+    }
+}
+
+void AbyssTests::releaseWarningShown()
+{
+    // A release signal of the project, "this version was withdrawn" for one: the node's warning is on the Overview as soon
+    // as it is set, in every theme, and goes when it is taken back. Before the change it was never there.
+    RestoreAppearance restore;
+    WalletFixture fixture(m_node);
+    CBlockIndex tip;
+    const auto take_back = interfaces::MakeHandler([] { SetReleaseWarning({}, nullptr); });
+    for (const char* theme : {"Abyss", "Light"}) {
+        Theme(theme);
+        OverviewPage page;
+        page.setClientModel(fixture.client.get());
+        page.setWalletModel(fixture.model.get());
+        page.show(); Settle();
+        auto* line = page.findChild<QLabel*>("labelAlerts");
+        QVERIFY(line);
+        const QString before = line->text();
+        SetReleaseWarning(Untranslated("this version was withdrawn"), &tip);
+        uiInterface.NotifyAlertChanged();
+        Settle();
+        QVERIFY2(line->isVisible() && line->text().contains("this version was withdrawn"), qPrintable(line->text()));
+        SetReleaseWarning({}, nullptr);
+        uiInterface.NotifyAlertChanged();
+        Settle();
+        QCOMPARE(line->text(), before);
+        QCOMPARE(line->isVisible(), !before.isEmpty());
     }
 }
 

@@ -91,3 +91,8 @@ bilingual_str GetWarnings(bool verbose, const CBlockIndex* active_tip)
 
     return warnings_concise;
 }
+
+bilingual_str GetWarningsForGUI()
+{
+    return GetWarnings(/*verbose=*/true, WITH_LOCK(g_warnings_mutex, return g_release_warning_tip));
+}
