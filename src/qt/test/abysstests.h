@@ -97,6 +97,7 @@ private Q_SLOTS:
     void stakingBanner();
     void coinJoinCardConditional();
     void coinJoinButtonFollows();
+    void releaseWarningShown();
     void coinJoinDfcnScaleShown();
     void coinJoinStateLine();
     void coinJoinCardStays();
