@@ -5736,7 +5736,8 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_helps_others_with_a_mixed_coin, MasternodeListT
     clientman.ResetPool();
     BOOST_CHECK(!clientman.IsHelping());
 
-    // A help that gets no further is given up after a while, and its coin is free again, also when mixing was stopped or turned off meanwhile.
+    // A help that gets no further is given up after a while, and its coin is free again, also when mixing was stopped or turned off meanwhile. As long as the
+    // coin is set aside, the wallet says that it helps. A coin of its own that waits comes first.
     const auto maintain = [&](std::chrono::seconds time) {
         SetMockTime(now += count_seconds(time));
         clientman.DoMaintenance(*m_node.chainman, *m_node.connman, *m_node.mempool);
@@ -5750,12 +5751,19 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_helps_others_with_a_mixed_coin, MasternodeListT
             maintain(1s);
         }
         BOOST_CHECK(clientman.IsHelping() && held(mixed) && one_held());
+        BOOST_CHECK(wallet->m_mixing_activity == Activity::HELPING);
+        clientman.SetAttemptEnd(Activity::SEARCHING);
+        clientman.UpdateActivity();
+        BOOST_CHECK(wallet->m_mixing_activity == Activity::SEARCHING);
+        clientman.SetAttemptEnd(Activity::TARGET_REACHED);
         if (n == 1) clientman.StopMixing();
         if (n == 2) CCoinJoinClientOptions::SetEnabled(false);
         maintain(39s);
         BOOST_CHECK(clientman.IsHelping() && held(mixed) && one_held());
         maintain(1s);
         BOOST_CHECK(!held(mixed) && !held(collateral) && !held(spare));
+        clientman.UpdateActivity();
+        BOOST_CHECK(wallet->m_mixing_activity == Activity::TARGET_REACHED);
         maintain(10s);
         BOOST_CHECK(!clientman.IsHelping());
         if (n == 1) BOOST_REQUIRE(clientman.StartMixing());
@@ -6069,6 +6077,70 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_helps_others_with_a_mixed_coin, MasternodeListT
         BOOST_CHECK(done && sent(NetMsgType::DSACCEPT) == asked + 1 && held(mixed_one));
     }
     BOOST_CHECK(ends());
+    // By a session of the client's own: the wallet says that it helps as long as that holds the coin by its own lock, also while the wallet is busy.
+    CCoinJoinClientOptions::SetAmount(MIN_COINJOIN_AMOUNT);
+    CCoinJoinClientOptions::SetSessions(1);
+    clientman.ResetPool(); // it does not wait for a block after the mixes above
+    const auto begins = [&] { // it waits for the connection
+        LockAllBut({mixed_one, collateral, spare});
+        queues.Set({queue(ONE)});
+        clientman.OwnSessionBegins();
+        clientman.DoAutomaticDenominating(*m_node.chainman, *m_node.connman, *m_node.mempool);
+        return clientman.IsHelping();
+    };
+    const auto asks = [&] {
+        const Connection connection{*m_node.connman, *peer};
+        clientman.ProcessPendingDsaRequest(*m_node.connman);
+        return held(mixed_one);
+    };
+    const auto says_that = [&](bool busy = false) {
+        if (busy) {
+            LOCK(wallet->cs_wallet);
+            std::thread([&] { clientman.UpdateActivity(); }).join();
+        } else {
+            clientman.UpdateActivity();
+        }
+        const Activity activity{wallet->m_mixing_activity};
+        BOOST_CHECK(activity == Activity::HELPING || activity == Activity::TARGET_REACHED);
+        return activity == Activity::HELPING;
+    };
+    BOOST_REQUIRE(begins());
+    BOOST_CHECK(!says_that());
+    BOOST_REQUIRE(asks());
+    BOOST_CHECK(says_that() && says_that(/*busy=*/true));
+    // After one that ended between two looks the next one only waits for its connection.
+    clientman.ResetPool();
+    BOOST_REQUIRE(begins());
+    BOOST_CHECK(!says_that(/*busy=*/true));
+    // The user unlocks the coin, and locks it again.
+    BOOST_REQUIRE(asks());
+    BOOST_CHECK(says_that());
+    unlock(mixed_one);
+    BOOST_CHECK(!says_that());
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(mixed_one));
+    BOOST_CHECK(!says_that());
+    clientman.ResetPool();
+    // The masternode refuses the entry: the session lets go of the coin, and does not hold it again when a final transaction comes all the same.
+    BOOST_REQUIRE(begins() && asks());
+    BOOST_CHECK(says_that());
+    CDataStream message(SER_NETWORK, PROTOCOL_VERSION);
+    message << CCoinJoinStatusUpdate(/*nSessionID=*/0, POOL_STATE_ACCEPTING_ENTRIES, /*nEntriesCount=*/0, STATUS_REJECTED, ERR_SESSION);
+    clientman.ProcessMessage(*peer, m_node.chainman->ActiveChainstate(), *m_node.connman, *m_node.mempool, NetMsgType::DSSTATUSUPDATE, message);
+    BOOST_CHECK(!held(mixed_one));
+    SetSessionStateForTest(clientman, POOL_STATE_SIGNING, 8, dmn);
+    BOOST_CHECK(!says_that(/*busy=*/true));
+    BOOST_CHECK(!says_that());
+    clientman.ResetPool();
+    // The coin cannot be put in when the queue is complete, and there is no other one.
+    BOOST_REQUIRE(begins() && asks());
+    BOOST_CHECK(says_that());
+    WITH_LOCK(wallet->cs_wallet, wallet->PromiseCoins({CTxIn{mixed_one}}));
+    BOOST_CHECK(clientman.TrySubmitDenominate(peer->addr, *m_node.connman) && clientman.IsHelping() && !held(mixed_one));
+    BOOST_CHECK(!says_that(/*busy=*/true)); // the session has let go of it itself
+    BOOST_CHECK(!says_that());
+    clientman.ResetPool();
+    mixed_one = MixOnce(mixed_one, one, new_script());
+    BOOST_CHECK(helps());
     BOOST_REQUIRE(wallet->AbandonTransaction(spends) && !Spent(third));
     BOOST_CHECK(!helps());
     {
