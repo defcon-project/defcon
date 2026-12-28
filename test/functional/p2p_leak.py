@@ -140,8 +140,8 @@ class P2PLeakTest(BitcoinTestFramework):
         assert no_verack_idle_peer.got_sendaddrv2
 
         # Expect peers to be disconnected due to timeout
-        assert not no_version_idle_peer.is_connected
-        assert not no_verack_idle_peer.is_connected
+        no_version_idle_peer.wait_for_disconnect()
+        no_verack_idle_peer.wait_for_disconnect()
 
         self.log.info('Check that the version message does not leak the local address of the node')
         p2p_version_store = self.nodes[0].add_p2p_connection(P2PVersionStore())
