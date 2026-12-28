@@ -128,7 +128,8 @@ inline CombinePieceStep NextCombinePieceStep(bool below_floor, bool on_collatera
 //! -maxtxfee default
 static const CAmount DEFAULT_TRANSACTION_MAXFEE = COIN / 10;
 //! How much more than that the fee of a payment from fully mixed coins only can be when it cannot be made otherwise. It has no change, so what the coins
-//! hold more is the fee: 0.1 for each coin of 10000.1 in a payment of a round amount. None if -maxtxfee is given.
+//! hold more is the fee: 0.1 for each coin of 10000.1 in a payment of a round amount. None if -maxtxfee is given, and never more than a hundredth of the
+//! payment (GetMaxMixedFee): one coin of 1.00001 could pay 0.01 else, for a fee of 0.99001.
 static const CAmount DEFAULT_MAX_MIXED_SURPLUS = COIN;
 //! Discourage users to set fees higher than this amount (in satoshis) per kB
 static const CAmount HIGH_TX_FEE_PER_KB = COIN / 100;
@@ -1581,6 +1582,8 @@ public:
     {
         return m_default_max_tx_fee + (mixed && fBroadcastTransactions && !IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS) ? m_max_mixed_surplus : 0);
     }
+    //! The same for a payment of this much from fully mixed coins only
+    CAmount GetMaxMixedFee(CAmount paid) const { return std::min(GetMaxTxFee(/*mixed=*/true), m_default_max_tx_fee + paid / 100); }
 
     size_t KeypoolCountExternalKeys() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool TopUpKeyPool(unsigned int kpSize = 0);

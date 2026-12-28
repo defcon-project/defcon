@@ -1070,7 +1070,8 @@ BOOST_FIXTURE_TEST_CASE(a_mixed_payment_with_a_higher_fee_is_saved_before_it_is_
     const COutPoint first{mixed_coin(0)}, second{mixed_coin(1)};
     const auto spent = [&](const COutPoint& coin) { return WITH_LOCK(wallet->cs_wallet, return wallet->IsSpent(coin.hash, coin.n)); };
     using Result = CWallet::CommitResult;
-    const auto pay = [&](const COutPoint& other, Result expected) { // the coin that is not `other` for a payment of 0.5 less, which is not sent; what is said
+    const CAmount high_fee{COIN * 15 / 100}; // over the 0.1 of all payments, and within the hundredth more of this one
+    const auto pay = [&](const COutPoint& other, Result expected) { // the coin that is not `other` for a payment of that much less, which is not sent; what is said
         WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins(); wallet->LockCoin(other));
         CCoinControl coin_control;
         coin_control.UseCoinJoin(true);
@@ -1080,8 +1081,8 @@ BOOST_FIXTURE_TEST_CASE(a_mixed_payment_with_a_higher_fee_is_saved_before_it_is_
         int change_pos{-1};
         FeeCalculation fee_calc;
         bilingual_str error, why;
-        BOOST_REQUIRE_MESSAGE(wallet->CreateTransaction({{theirs, amount - COIN / 2, false}}, tx, paid, change_pos, error, coin_control, fee_calc), error.original);
-        BOOST_CHECK_EQUAL(paid, COIN / 2);
+        BOOST_REQUIRE_MESSAGE(wallet->CreateTransaction({{theirs, amount - high_fee, false}}, tx, paid, change_pos, error, coin_control, fee_calc), error.original);
+        BOOST_CHECK_EQUAL(paid, high_fee);
         BOOST_CHECK(wallet->CommitTransaction(tx, {{"DS", "1"}}, {}, &why) == expected);
         BOOST_CHECK_EQUAL(WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.at(tx->GetHash()).isAbandoned()), expected == Result::REFUSED);
         return std::make_pair(tx->GetHash(), why.original);
