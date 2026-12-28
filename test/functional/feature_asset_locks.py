@@ -336,6 +336,19 @@ class AssetLocksTest(DashTestFramework):
             self.mine_quorum_2_nodes()
         else:
             self.log.info("Platform quorum exist")
+            # It came in beside the IS quorum, the only one that mine_quorum waited for, up to eight blocks after it. A quorum signs
+            # eight blocks (SIGN_HEIGHT_OFFSET) after its own: make those that are missing. No DKG may start meanwhile, as the checks
+            # below count the quorums after this one.
+            platform_quorum = self.nodes[0].quorum('info', llmq_type_test, self.nodes[0].quorum('list', 1)['llmq_test_platform'][0])
+            missing = self.nodes[0].getblock(platform_quorum['minedBlock'])['height'] + 8 - self.nodes[0].getblockcount()
+            if missing > 0:
+                self.log.info(f"It can sign in {missing} blocks")
+                for dkg_enabled in (False, True):
+                    self.bump_mocktime(1)
+                    self.nodes[0].sporkupdate("SPORK_17_QUORUM_DKG_ENABLED", 0 if dkg_enabled else 4070908800)
+                    self.wait_for_sporks_same()
+                    if not dkg_enabled:
+                        self.generate(self.nodes[0], missing)
 
         self.validate_credit_pool_balance(locked_1)
 
