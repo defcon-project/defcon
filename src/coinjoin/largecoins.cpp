@@ -4,6 +4,8 @@
 
 #include <coinjoin/largecoins.h>
 
+#include <util/check.h>
+
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -148,6 +150,32 @@ std::optional<LargeCoinsTx> ChooseLargeCoinsTx(const std::vector<CoinSource>& so
         }
     }
     return best;
+}
+
+std::vector<size_t> ChooseReturned(std::vector<size_t> groups, size_t stay, size_t least)
+{
+    Assume(least >= stay);
+    size_t spare{0}; // what the larger groups can leave, and still be enough
+    auto smallest{groups.end()};
+    for (auto group{groups.begin()}; group != groups.end(); ++group) {
+        if (*group < least) { // these stay in any case
+            stay -= std::min(stay, *group);
+            *group = 0;
+        } else {
+            spare += *group - least;
+            if (smallest == groups.end() || *group < *smallest) smallest = group;
+        }
+    }
+    if (stay > spare) { // then a whole group has to stay, and that is enough
+        if (smallest != groups.end()) *smallest = 0;
+        return groups;
+    }
+    for (size_t& group : groups) {
+        const size_t stays{group == 0 ? 0 : std::min(stay, group - least)};
+        group -= stays;
+        stay -= stays;
+    }
+    return groups;
 }
 
 CAmount GetStakeLost(std::vector<CoinSource> sources, LargeCoins have, CAmount target, CAmount small_coins, CAmount stake_min, CAmount stake_max, bool large_coins, bool automatic)

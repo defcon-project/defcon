@@ -61,6 +61,7 @@
 #include <QSpinBox>
 #include <QStatusTipEvent>
 #include <QStyle>
+#include <QTextDocumentFragment>
 #include <QTimer>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -2709,16 +2710,9 @@ void OverviewPage::toggleCoinJoin(){
         };
         if (!target_agreed()) return;
 
-        // A tenth is what the automatic target of a larger balance takes.
-        int nStakeLost{0};
-        walletModel->withCoinJoin([&](auto& client) { nStakeLost = client.getStakeLostPercent(); });
-        if (nStakeLost > 10 &&
-            (!ask(tr("Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.<br><br>"
-                     "A smaller target balance in Options can take less.<br><br>Do you want to start mixing?").arg(nStakeLost)) || !still_off())) return;
-
         // if wallet is locked, ask for a passphrase
-        if (walletModel->getEncryptionStatus() == WalletModel::Locked)
-        {
+        const auto unlock = [&] {
+            if (walletModel->getEncryptionStatus() != WalletModel::Locked) return true;
             WalletModel::UnlockContext ctx(walletModel->requestUnlock(true));
             if(!ctx.isValid())
             {
@@ -2728,9 +2722,52 @@ void OverviewPage::toggleCoinJoin(){
                     tr("Wallet is locked and user declined to unlock. Disabling %1.").arg(strCoinJoinName),
                     QMessageBox::Ok, QMessageBox::Ok);
                 LogPrint(BCLog::COINJOIN, "OverviewPage::toggleCoinJoin -- Wallet is locked and user declined to unlock. Disabling CoinJoin.\n");
-                return;
+                return false;
+            }
+            return true;
+        };
+
+        // An older version made thousands of small coins for a large target. Few others mix them, and the target would wait for them.
+        interfaces::CoinJoin::UnmixedCoins unmixed;
+        walletModel->withCoinJoin([&](auto& client) { unmixed = client.getUnmixedCoins(); });
+        if (unmixed.coins > m_unmixed_kept) {
+            const auto question = [&](bool hide) {
+                const auto shown = [&](CAmount amount) { return AbyssUnits::format(nDisplayUnit, amount); };
+                const QString hidden{"####"};
+                return tr("%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.<br><br>"
+                          "Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.")
+                    .arg(hide ? hidden : QString::number(unmixed.coins), shown(unmixed.amount / static_cast<CAmount>(unmixed.coins)), hide ? hidden : shown(unmixed.amount), hide ? hidden : shown(unmixed.fee));
+            };
+            QMessageBox box(QMessageBox::Question, strCoinJoinName, question(m_privacy), QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, this);
+            // In discreet mode only the details tell how many there are, and the fee, which tells it, too. The user has to open them.
+            if (m_privacy) box.setDetailedText(QTextDocumentFragment::fromHtml(question(/*hide=*/false)).toPlainText());
+            box.setDefaultButton(QMessageBox::Cancel);
+            const int answer{box.exec()};
+            if ((answer != QMessageBox::Yes && answer != QMessageBox::No) || !still_off()) return;
+            if (answer == QMessageBox::No) {
+                m_unmixed_kept = unmixed.coins;
+            } else {
+                if (!unlock()) return;
+                bilingual_str error;
+                bool all{false};
+                QApplication::setOverrideCursor(Qt::WaitCursor);
+                walletModel->withCoinJoin([&](auto& client) { all = client.returnUnmixedCoins(unmixed, error); });
+                QApplication::restoreOverrideCursor();
+                if (!all) {
+                    QMessageBox::warning(this, strCoinJoinName, tr("Not all of these coins could be turned back:") + "<br><br>" + QString::fromStdString(error.translated).toHtmlEscaped());
+                    return;
+                }
             }
         }
+
+        // A tenth is what the automatic target of a larger balance takes.
+        int nStakeLost{0};
+        walletModel->withCoinJoin([&](auto& client) { nStakeLost = client.getStakeLostPercent(); });
+        if (nStakeLost > 10 &&
+            (!ask(tr("Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.<br><br>"
+                     "A smaller target balance in Options can take less.<br><br>Do you want to start mixing?").arg(nStakeLost)) || !still_off())) return;
+
+        if (!unlock()) return;
 
         // The wallet can have received more while the question about the staking was open, or the passphrase was typed. From here on the target follows the
         // balance without a question, as it does while mixing runs: each attempt to make coins looks at it anew.

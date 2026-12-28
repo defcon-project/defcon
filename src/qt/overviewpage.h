@@ -285,6 +285,8 @@ private:
     void showCoinJoinGoal(const CoinJoinRows& rows);
     //! The rounds stand beside the field where there is room for them, and do not hold the card open.
     void placeCoinJoinRounds();
+    //! How many coins that were never mixed the user chose to keep, to be asked again only if there are more
+    size_t m_unmixed_kept{0};
     //! Sets and saves the target balance, as the options do.
     void setCoinJoinGoal(int goal);
     std::optional<int> m_goal_shown; //!< the target of the line; none in discreet mode, which hides it, nor in the classic themes

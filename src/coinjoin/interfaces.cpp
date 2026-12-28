@@ -55,6 +55,14 @@ public:
     {
         return m_clientman.GetStakeLostPercent();
     }
+    interfaces::CoinJoin::UnmixedCoins getUnmixedCoins() override
+    {
+        return m_clientman.GetUnmixedCoins();
+    }
+    bool returnUnmixedCoins(const interfaces::CoinJoin::UnmixedCoins& plan, bilingual_str& error) override
+    {
+        return m_clientman.ReturnUnmixedCoins(plan, error);
+    }
     bool startMixing() override
     {
         return m_clientman.StartMixing();

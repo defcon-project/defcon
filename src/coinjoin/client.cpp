@@ -1359,6 +1359,11 @@ bool CCoinJoinClientManager::DoAutomaticDenominating(ChainstateManager& chainman
         return false;
     }
 
+    if (!fDryRun && WaitsForReturned()) {
+        strAutoDenomResult = Untranslated("Waiting for a block with the coins that were turned back into ordinary money.");
+        return false;
+    }
+
     int nMnCountEnabled = m_dmnman.GetListAtChainTip().GetValidMNsCount();
 
     // If we've used 90% of the Masternode list then drop the oldest first ~30%
@@ -2381,6 +2386,172 @@ OrdinaryMoney GetOrdinaryMoney(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(w
     return money;
 }
 } // namespace
+
+namespace {
+//! The one address of the wallet that all the money of a transaction came from. None if there were others, or if it came out of the mixing.
+std::optional<CTxDestination> GetOrigin(const CWallet& wallet, const CTransaction& tx) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    std::optional<CTxDestination> origin;
+    for (const CTxIn& txin : tx.vin) {
+        const CWalletTx* const from{wallet.GetWalletTx(txin.prevout.hash)};
+        if (from == nullptr || txin.prevout.n >= from->tx->vout.size()) return std::nullopt;
+        const CTxOut& txout{from->tx->vout[txin.prevout.n]};
+        CTxDestination dest;
+        if (CoinJoin::IsKnownDenominationAmount(txout.nValue) || !(wallet.IsMine(txout) & ISMINE_SPENDABLE) || !ExtractDestination(txout.scriptPubKey, dest) ||
+            !std::holds_alternative<PKHash>(dest) || !(wallet.IsMine(dest) & ISMINE_SPENDABLE) || (origin && !(*origin == dest))) {
+            return std::nullopt;
+        }
+        origin = dest;
+    }
+    return origin;
+}
+
+//! The coins of 10.0001 that were never mixed and are free to go back, by the address that their money came from
+std::map<CTxDestination, std::vector<COutPoint>> GetFreeUnmixedCoins(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    std::map<CTxDestination, std::vector<COutPoint>> by_origin;
+    if (!wallet.IsDfcnScaleMixingOpen() || wallet.GetMixingTarget().target < CoinJoin::LARGE_COINS_TARGET) return by_origin;
+    // Where used addresses are avoided, what came back to one would not be spent any more.
+    if (wallet.IsWalletFlagSet(WALLET_FLAG_AVOID_REUSE)) return by_origin;
+    std::vector<COutput> coins;
+    wallet.AvailableCoins(coins);
+    std::map<uint256, std::optional<CTxDestination>> origins;
+    for (const COutput& out : coins) {
+        const COutPoint coin{out.tx->GetHash(), static_cast<uint32_t>(out.i)};
+        if (out.tx->tx->vout[out.i].nValue != CoinJoin::GetStandardDenominations().front() || !out.fSpendable || !out.fSolvable || out.nDepth < 1 ||
+            wallet.IsPromised(coin) || wallet.GetRealOutpointCoinJoinRounds(coin) != 0) {
+            continue;
+        }
+        const auto [origin, is_new]{origins.try_emplace(coin.hash)};
+        if (is_new) origin->second = GetOrigin(wallet, *out.tx->tx);
+        if (origin->second) by_origin[*origin->second].push_back(coin);
+    }
+    return by_origin;
+}
+
+//! Pays these coins to this address, not signed. None if the wallet cannot make it so that nothing else is spent or paid.
+CTransactionRef CreateReturn(CWallet& wallet, const CTxDestination& origin, const std::vector<COutPoint>& coins, CAmount amount, CAmount& fee) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    const CScript script{GetScriptForDestination(origin)};
+    CCoinControl coin_control;
+    coin_control.fAllowOtherInputs = false;
+    coin_control.fRequireAllInputs = true;
+    coin_control.destChange = origin; // there is none, but without this a key would be taken for it
+    for (const COutPoint& coin : coins) coin_control.Select(coin);
+    CTransactionRef tx;
+    int change_pos{-1};
+    bilingual_str error;
+    FeeCalculation fee_calculation;
+    if (!wallet.CreateTransaction({{script, amount, /*fSubtractFeeFromAmount=*/true}}, tx, fee, change_pos, error, coin_control, fee_calculation, /*sign=*/false)) return nullptr;
+    // What comes back is nothing that the wallet sets aside.
+    if (change_pos != -1 || tx->vin.size() != coins.size() || tx->vout.size() != 1 || tx->vout[0].scriptPubKey != script || tx->vout[0].nValue != amount - fee ||
+        CoinJoin::IsKnownDenominationOrCollateralAmount(tx->vout[0].nValue) || dmn_types::IsCollateralAmount(tx->vout[0].nValue)) return nullptr;
+    return tx;
+}
+} // namespace
+
+bool CCoinJoinClientManager::HasSession() const
+{
+    LOCK(cs_deqsessions);
+    return std::any_of(deqSessions.begin(), deqSessions.end(), [](const auto& session) { return session.GetState() != POOL_STATE_IDLE && session.GetState() != POOL_STATE_ERROR; });
+}
+
+interfaces::CoinJoin::UnmixedCoins CCoinJoinClientManager::GetUnmixedCoins() const
+{
+    static constexpr size_t KEPT{50};      // about what a target with larger coins has for this amount
+    static constexpr size_t WORTH_IT{100}; // of one address: that much money makes larger coins
+    static constexpr size_t MOST{500};     // of a transaction of standard size
+    const CAmount amount{CoinJoin::GetStandardDenominations().front()};
+    interfaces::CoinJoin::UnmixedCoins plan;
+    if (IsMixing() || HasSession() || !m_wallet->GetBroadcastTransactions()) return plan; // with -walletbroadcast=0 nobody would send what it makes
+    LOCK(m_wallet->cs_wallet);
+    const auto by_origin{GetFreeUnmixedCoins(*m_wallet)};
+    std::vector<size_t> counts;
+    for (const auto& [origin, coins] : by_origin) counts.push_back(coins.size());
+    counts = CoinJoin::ChooseReturned(std::move(counts), KEPT, WORTH_IT);
+    auto next{counts.begin()};
+    for (const auto& [origin, coins] : by_origin) {
+        const size_t count{*next++}, first{coins.size() - count};
+        if (count == 0) continue;
+        const size_t parts{(count + MOST - 1) / MOST};
+        for (size_t part{0}; part < parts; ++part) {
+            const std::vector<COutPoint> some(coins.begin() + first + count * part / parts, coins.begin() + first + count * (part + 1) / parts);
+            const CAmount sum{static_cast<CAmount>(some.size()) * amount};
+            CAmount fee{0};
+            CTransactionRef tx{CreateReturn(*m_wallet, origin, some, sum, fee)};
+            if (!tx) continue;
+            plan.coins += some.size();
+            plan.amount += sum;
+            plan.fee += fee;
+            plan.transactions.push_back(std::move(tx));
+        }
+    }
+    // The other small coins of the wallet can fill the target so that it has no room for larger ones all the same.
+    const CWallet::MixingTarget target{m_wallet->GetMixingTarget()};
+    const auto balance{m_wallet->GetBalance()};
+    const CAmount small_coins{balance.m_denominated_trusted + balance.m_denominated_untrusted_pending - plan.amount};
+    const CoinJoin::LargeCoins larger{CoinJoin::PlanLargeCoins(target.target, CoinJoin::GetSmallTarget(target.target, small_coins), /*largest=*/WORTH_IT * 10 * COIN,
+                                                               m_wallet->CountDfcnScaleCoins(target))};
+    if (CoinJoin::GetLargePart(larger) == 0) return {};
+    return plan;
+}
+
+bool CCoinJoinClientManager::ReturnUnmixedCoins(const interfaces::CoinJoin::UnmixedCoins& plan, bilingual_str& error)
+{
+    // No mixing and no session can begin before this returns: a command, an attempt of the wallet itself and a message of a masternode wait for the lock of
+    // the managers, which the caller has (CoinJoinWalletManager::DoForClient).
+    if (IsMixing() || HasSession()) {
+        error = _("Mixing in progress…");
+        return false;
+    }
+    for (const CTransactionRef& planned : plan.transactions) {
+        // The wallet is asked anew each time: other threads have it in between, and had it while the user was asked.
+        LOCK(m_wallet->cs_wallet);
+        if (m_wallet->IsLocked(/*fForMixing=*/true)) {
+            error = _("Wallet is locked.");
+            return false;
+        }
+        std::set<COutPoint> free;
+        for (const auto& [origin, coins] : GetFreeUnmixedCoins(*m_wallet)) free.insert(coins.begin(), coins.end());
+        if (!std::all_of(planned->vin.begin(), planned->vin.end(), [&](const CTxIn& txin) { return free.count(txin.prevout) > 0; })) {
+            error = Untranslated("One of the coins is not free any more.");
+            return false;
+        }
+        CMutableTransaction mtx{*planned};
+        if (!m_wallet->SignTransaction(mtx)) {
+            error = _("Signing transaction failed");
+            return false;
+        }
+        const CTransactionRef tx{MakeTransactionRef(std::move(mtx))};
+        if (m_wallet->GetWalletTx(tx->GetHash()) != nullptr) { // one that was abandoned, say
+            error = Untranslated("The wallet has this very transaction already.");
+            return false;
+        }
+        const auto result{m_wallet->CommitTransaction(tx, {}, {}, &error)};
+        if (result != CWallet::CommitResult::SUBMITTED && result != CWallet::CommitResult::RECORDED) {
+            const bool free_again{result == CWallet::CommitResult::REJECTED && m_wallet->AbandonTransaction(tx->GetHash())};
+            if (error.empty()) error = Untranslated(free_again ? "The transaction was not accepted. Its coins are free again." : "The transaction was not accepted. It is in the list of transactions.");
+            return false;
+        }
+        {
+            LOCK(m_returned_mutex);
+            m_returned.push_back(tx->GetHash());
+            m_returned_at = GetTime<std::chrono::seconds>();
+        }
+        WalletCJLogPrint(m_wallet, "CCoinJoinClientManager::%s -- %d coins that were never mixed are ordinary money again: %s\n", __func__, tx->vin.size(), tx->GetHash().ToString());
+    }
+    return true;
+}
+
+bool CCoinJoinClientManager::WaitsForReturned() const
+{
+    LOCK2(m_wallet->cs_wallet, m_returned_mutex);
+    if (GetTime<std::chrono::seconds>() - m_returned_at >= std::chrono::hours{1}) return false;
+    return std::any_of(m_returned.begin(), m_returned.end(), [&](const uint256& hash) EXCLUSIVE_LOCKS_REQUIRED(m_wallet->cs_wallet) {
+        const CWalletTx* const wtx{m_wallet->GetWalletTx(hash)};
+        return wtx != nullptr && !wtx->isAbandoned() && wtx->GetDepthInMainChain() == 0;
+    });
+}
 
 int CCoinJoinClientManager::GetStakeLostPercent() const
 {

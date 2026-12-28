@@ -4633,6 +4633,7 @@ public:
     int StakeLostPercent() const { return m_clientman.GetStakeLostPercent(); }
 
     void UseSavedKeysOnly() { m_clientman.UseSavedKeysOnly(); }
+    CCoinJoinClientManager& Client() { return m_clientman; }
 
     // The transactions that an attempt of a wallet makes, from U on or before; with what the coin toss says, if there is one
     std::vector<CTransactionRef> AttemptOf(CWallet& w, CCoinJoinClientSession& session, bool open, bool toss)
@@ -4955,6 +4956,239 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_automatic_target_without_a_locked_large_coin, L
         BOOST_CHECK(counted(true, 2) == 1 && counted(true, 16) == 0 && counted(false, 16) == 1);
     }
     CCoinJoinClientOptions::SetRounds(rounds_before);
+}
+
+// Fifty of the small coins stay, first of all those of addresses that have too few to go back, and a hundred or more of an address go or none. The order of the
+// addresses, which is by their hashes, makes no difference.
+BOOST_AUTO_TEST_CASE(coinjoin_chooses_coins_that_go_back)
+{
+    using Groups = std::vector<size_t>;
+    const auto back = [](const Groups& groups) { return CoinJoin::ChooseReturned(groups, 50, 100); };
+    BOOST_CHECK(back({100, 50}) == Groups({100, 0}) && back({50, 100}) == Groups({0, 100}));
+    BOOST_CHECK(back({149, 1}) == Groups({100, 0}) && back({1, 149}) == Groups({0, 100}));
+    BOOST_CHECK(back({150}) == Groups({100}) && back({149}) == Groups({0}) && back({}).empty());
+    BOOST_CHECK(back({80, 80, 80}) == Groups({0, 0, 0}));
+    BOOST_CHECK(back({110, 105, 5000}) == Groups({100, 100, 4965}));
+    BOOST_CHECK(back({120, 101, 110}) == Groups({120, 0, 110})); // the three together can leave 31
+    // The best of all choices, for up to four groups of up to seven coins, where three stay and four or more go
+    for (size_t code{0}; code < 8 * 8 * 8 * 8; ++code) {
+        const Groups groups{code % 8, code / 8 % 8, code / 64 % 8, code / 512};
+        const size_t all{std::accumulate(groups.begin(), groups.end(), size_t{0})};
+        size_t best{0};
+        for (size_t choice{0}; choice < 5 * 5 * 5 * 5; ++choice) {
+            size_t sum{0}, rest{choice};
+            bool can{true};
+            for (const size_t group : groups) {
+                const size_t of_it{rest % 5 == 0 ? 0 : rest % 5 + 3};
+                can &= of_it <= group;
+                sum += of_it;
+                rest /= 5;
+            }
+            if (can && all - std::min(all, sum) >= 3) best = std::max(best, sum);
+        }
+        const Groups chosen{CoinJoin::ChooseReturned(groups, 3, 4)};
+        BOOST_REQUIRE_EQUAL(chosen.size(), groups.size());
+        for (size_t i{0}; i < groups.size(); ++i) BOOST_REQUIRE(chosen[i] <= groups[i] && (chosen[i] == 0 || chosen[i] >= 4));
+        BOOST_REQUIRE_EQUAL(std::accumulate(chosen.begin(), chosen.end(), size_t{0}), best);
+    }
+}
+
+// Coins of 10.0001 that an older version made for a large target, and that nobody has mixed, go back to the addresses that their money came from: the
+// transactions of the plan that the user was shown, or none. Larger coins are made of that money then. A coin that was mixed, or that the user locked or a
+// payment was promised, stays, and so do fifty of them, and those of an address that has too few for larger ones.
+BOOST_FIXTURE_TEST_CASE(coinjoin_unmixed_coins_go_back, LargeCoinsTestSetup)
+{
+    struct Open { // all eight amounts
+        Consensus::Params& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
+        const int height{consensus.nV231ActivationHeight};
+        const std::optional<int> mixing_height{consensus.nDfcnScaleMixingHeightOverride};
+        void Set(bool open)
+        {
+            consensus.nV231ActivationHeight = 1;
+            consensus.nDfcnScaleMixingHeightOverride = open ? 1 : std::numeric_limits<int>::max();
+        }
+        ~Open()
+        {
+            consensus.nV231ActivationHeight = height;
+            consensus.nDfcnScaleMixingHeightOverride = mixing_height;
+        }
+    } network;
+    network.Set(true);
+    // As in a wallet that mixes: it is synced, has a backup, and waits for no block. The client's first round makes its session.
+    BOOST_REQUIRE(m_node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    m_node.mn_sync->SwitchToNextAsset();
+    BOOST_REQUIRE(m_node.mn_sync->IsBlockchainSynced());
+    CBlockIndex tip;
+    tip.nHeight = 100;
+    Client().UpdatedBlockTip(&tip);
+    wallet->nKeysLeftSinceAutoBackup = 1000;
+    const auto count = [&] { return WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.size()); };
+    const auto attempt = [&] {
+        const size_t before{count()};
+        Client().DoAutomaticDenominating(*m_node.chainman, *m_node.connman, *m_node.mempool);
+        return count() - before;
+    };
+
+    const CAmount TEN{CoinJoin::GetStandardDenominations().front()};
+    const CScript first{NewScript()}, second{NewScript()}, third{NewScript()};
+    const std::vector<CScript> poor{NewScript(), NewScript(), NewScript()};
+    std::vector<std::pair<CScript, CAmount>> money{{first, 7000 * COIN}, {first, 950 * COIN}, {second, 1700 * COIN}, {third, 1700 * COIN}};
+    for (const CScript& address : poor) money.emplace_back(address, 900 * COIN);
+    const CTransactionRef pay{PayOutputs(money, true)};
+    std::map<COutPoint, CScript> from; // where the money of each coin came from
+    std::set<COutPoint> free;
+    const auto split = [&](const CScript& address, CAmount amount, int coins) {
+        LockAllBut({OutputOf(pay, address, amount)});
+        std::vector<std::pair<CScript, CAmount>> outputs;
+        for (int i{0}; i < coins; ++i) outputs.emplace_back(NewScript(), TEN);
+        const CTransactionRef made{PayOutputs(outputs, true)};
+        std::vector<COutPoint> split;
+        for (uint32_t i{0}; i < made->vout.size(); ++i) {
+            if (made->vout[i].nValue != TEN) continue;
+            split.emplace_back(made->GetHash(), i);
+            from.emplace(split.back(), address);
+            free.insert(split.back());
+        }
+        BOOST_REQUIRE_EQUAL(split.size(), static_cast<size_t>(coins));
+        return split;
+    };
+    const auto offered = [&] { // by a wallet that sends what it makes; this one's transactions are only recorded
+        wallet->SetBroadcastTransactions(true);
+        const auto plan{Client().GetUnmixedCoins()};
+        wallet->SetBroadcastTransactions(false);
+        return plan;
+    };
+    const auto looks = [&] { return offered().coins; };
+
+    CCoinJoinClientOptions::SetAmount(6000);
+    for (const CScript& address : poor) split(address, 900 * COIN, 80);
+    LockAllBut(free);
+    BOOST_CHECK_EQUAL(looks(), 0U);
+    free.clear();
+
+    const std::vector<COutPoint> many{split(first, 7000 * COIN, 640)};
+    split(second, 1700 * COIN, 160);
+    const COutPoint locked{many[0]}, promised{many[1]}, mixed{MixOnce(many[2], TEN, NewScript())};
+    free.erase(locked);
+    free.erase(many[2]);
+    free.insert(mixed);
+    LockAllBut(free);
+    WITH_LOCK(wallet->cs_wallet, wallet->PromiseCoin(promised, TEN));
+    BOOST_REQUIRE_EQUAL(WITH_LOCK(wallet->cs_wallet, return wallet->GetRealOutpointCoinJoinRounds(mixed)), 1);
+
+    // Not where the network has only the five small amounts, nor for a target that has no large coins, or no room for them beside the other small ones, nor
+    // where used addresses are avoided, nor while mixing is on, or a session of it is not over.
+    network.Set(false);
+    BOOST_CHECK_EQUAL(looks(), 0U);
+    network.Set(true);
+    for (const int target : {1999, 3000}) {
+        CCoinJoinClientOptions::SetAmount(target);
+        BOOST_CHECK_EQUAL(looks(), 0U);
+    }
+    CCoinJoinClientOptions::SetAmount(6000);
+    wallet->SetWalletFlag(WALLET_FLAG_AVOID_REUSE);
+    BOOST_CHECK_EQUAL(looks(), 0U);
+    wallet->UnsetWalletFlag(WALLET_FLAG_AVOID_REUSE);
+    BOOST_REQUIRE(Client().StartMixing());
+    BOOST_CHECK_EQUAL(looks(), 0U);
+    LockAllBut({});
+    BOOST_CHECK_EQUAL(attempt(), 0U); // with nothing to make a collateral of
+    LockAllBut(free);
+    Client().StopMixing();
+    SetSessionStateForTest(Client(), POOL_STATE_QUEUE, /*session_id=*/7, /*masternode=*/nullptr);
+    BOOST_CHECK_EQUAL(looks(), 0U);
+    SetSessionStateForTest(Client(), POOL_STATE_IDLE, /*session_id=*/0, /*masternode=*/nullptr);
+
+    BOOST_CHECK_EQUAL(Client().GetUnmixedCoins().coins, 0U); // nobody would send them
+    const auto plan{offered()};
+    BOOST_CHECK_EQUAL(plan.coins, 747U);
+    BOOST_CHECK_EQUAL(plan.amount, 747 * TEN);
+    BOOST_CHECK(plan.fee > 0 && plan.fee < COIN / 100);
+    BOOST_REQUIRE_EQUAL(plan.transactions.size(), 3U); // the two addresses apart, and 500 at most in one, in equal parts
+    for (const CTransactionRef& tx : plan.transactions) BOOST_CHECK(tx->vin.size() >= 100 && tx->vin.size() <= 320);
+
+    // While the user is asked, a command starts the mixing, or the user locks a coin: nothing is sent then. More such coins come: they are not in the plan.
+    split(first, 950 * COIN, 90);
+    LockAllBut(free);
+    bilingual_str error;
+    const size_t before{count()};
+    const auto refused = [&] {
+        error = {};
+        return !Client().ReturnUnmixedCoins(plan, error) && !error.empty() && count() == before;
+    };
+    BOOST_REQUIRE(Client().StartMixing());
+    BOOST_CHECK(refused());
+    Client().StopMixing();
+    SetSessionStateForTest(Client(), POOL_STATE_QUEUE, /*session_id=*/7, /*masternode=*/nullptr);
+    BOOST_CHECK(refused());
+    SetSessionStateForTest(Client(), POOL_STATE_IDLE, /*session_id=*/0, /*masternode=*/nullptr);
+    const COutPoint one{plan.transactions.front()->vin.back().prevout};
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(one));
+    BOOST_CHECK(refused());
+    WITH_LOCK(wallet->cs_wallet, wallet->UnlockCoin(one));
+
+    BOOST_CHECK(Client().ReturnUnmixedCoins(plan, error));
+    BOOST_CHECK_EQUAL(count(), before + 3);
+    const auto sent_of = [&](const CTransactionRef& planned) {
+        LOCK(wallet->cs_wallet);
+        for (const auto& [_, wtx] : wallet->mapWallet) {
+            if (wtx.tx->vin.front().prevout == planned->vin.front().prevout) return wtx.tx;
+        }
+        return CTransactionRef{};
+    };
+    std::vector<CTransactionRef> returned;
+    CAmount came_back{0};
+    for (const CTransactionRef& planned : plan.transactions) {
+        const CTransactionRef sent{sent_of(planned)};
+        BOOST_REQUIRE(sent && sent->vout == planned->vout && sent->vout.size() == 1 && sent->vin.size() == planned->vin.size());
+        for (size_t i{0}; i < sent->vin.size(); ++i) {
+            BOOST_REQUIRE(sent->vin[i].prevout == planned->vin[i].prevout && !sent->vin[i].scriptSig.empty() && from.at(sent->vin[i].prevout) == sent->vout[0].scriptPubKey);
+        }
+        came_back += sent->vout[0].nValue;
+        returned.push_back(sent);
+    }
+    BOOST_CHECK_EQUAL(came_back, plan.amount - plan.fee);
+    BOOST_CHECK(!Spent(locked) && !Spent(promised) && !Spent(mixed));
+    BOOST_CHECK_EQUAL(looks(), 0U);
+    BOOST_CHECK(!Client().ReturnUnmixedCoins(plan, error)); // they are not there any more
+
+    // The next attempt makes nothing before that money is in a block, but waits for an hour at most. Then it makes larger coins of it.
+    std::set<COutPoint> back;
+    for (const CTransactionRef& tx : returned) back.emplace(tx->GetHash(), 0);
+    LockAllBut(back);
+    BOOST_REQUIRE(Client().StartMixing());
+    BOOST_CHECK(Client().WaitsForReturned());
+    BOOST_CHECK_EQUAL(attempt(), 0U);
+    const int64_t now{GetTime()};
+    SetMockTime(now + 3600);
+    BOOST_CHECK(!Client().WaitsForReturned());
+    SetMockTime(now);
+    for (const CTransactionRef& tx : returned) {
+        BOOST_CHECK(Client().WaitsForReturned());
+        Confirm(tx);
+    }
+    BOOST_CHECK(!Client().WaitsForReturned());
+    tip.nHeight = 200;
+    Client().UpdatedBlockTip(&tip);
+    std::set<uint256> known;
+    WITH_LOCK(wallet->cs_wallet, for (const auto& [hash, _] : wallet->mapWallet) known.insert(hash));
+    BOOST_CHECK(attempt() > 0);
+    Client().StopMixing();
+    int64_t larger{0};
+    WITH_LOCK(wallet->cs_wallet, for (const auto& [hash, wtx] : wallet->mapWallet) if (!known.count(hash)) larger += Count(wtx.tx, THOUSAND) + Count(wtx.tx, HUNDRED));
+    BOOST_CHECK(larger > 0);
+
+    // A transaction that the user has abandoned is not made a second time.
+    CCoinJoinClientOptions::SetAmount(50000);
+    const std::vector<COutPoint> others{split(third, 1700 * COIN, 160)};
+    LockAllBut({others.begin(), others.end()});
+    const auto again{offered()};
+    BOOST_REQUIRE_EQUAL(again.transactions.size(), 1U);
+    BOOST_REQUIRE(Client().ReturnUnmixedCoins(again, error));
+    BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->AbandonTransaction(sent_of(again.transactions[0])->GetHash())));
+    BOOST_CHECK(!Client().ReturnUnmixedCoins(again, error));
+    BOOST_CHECK(error.original.find("already") != std::string::npos);
+    SetMockTime(0);
 }
 
 // What the large coins leave of a smaller automatic target is made of money that does not stake, if there is enough of it at one address.

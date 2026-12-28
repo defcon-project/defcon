@@ -88,6 +88,12 @@ std::optional<LargeCoinsTx> ChooseLargeCoinsTx(const std::vector<CoinSource>& so
                                                CAmount stake_min, int64_t max_outputs);
 
 /**
+ * How many coins of each group go back to ordinary money, where `stay` of all of them stay, and `least` or more of a group go or none of it. That is as many as
+ * can be, in whatever order the groups come. `least` is not below `stay`.
+ */
+std::vector<size_t> ChooseReturned(std::vector<size_t> groups, size_t stay, size_t least);
+
+/**
  * About how much staking money the coins that a target lacks take out of staking, for good or because what is left of a coin is less than
  * `stake_min` or more than `stake_max`: in all the transactions that make the large ones, if the wallet makes those, and in the one that
  * makes the small ones. Rather too much than too little, with what these can go past the target and the fee. With automatic, the target is

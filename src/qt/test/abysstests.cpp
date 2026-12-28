@@ -15306,6 +15306,159 @@ void AbyssTests::coinJoinAsksForTarget()
     QCOMPARE(QSettings().value(key).toInt(), 10000);
 }
 
+void AbyssTests::coinJoinTurnsUnmixedBack()
+{
+    // A wallet with 160 coins of 10.0001 that were never mixed, as an older
+    // version made them for a large target: the Start button asks whether to
+    // turn them back into ordinary money. Cancel starts nothing, No starts with
+    // the coins as they are and is not asked again, Yes pays all but fifty of
+    // them back to the address that their money came from, and starts.
+    RestoreAppearance restore;
+    Theme("Abyss");
+    struct PutBack {
+        interfaces::Node& node;
+        const int amount{node.coinJoinOptions().getAmount()};
+        const bool enabled{node.coinJoinOptions().isEnabled()};
+        ~PutBack()
+        {
+            node.coinJoinOptions().setAmount(amount);
+            node.coinJoinOptions().setEnabled(enabled);
+        }
+    } put_back{m_node};
+    m_node.coinJoinOptions().setEnabled(true);
+    m_node.coinJoinOptions().setAmount(3000);
+    for (const bool encrypted : {false, true}) {
+        WalletFixture fixture(m_node, /*dummy_database=*/true);
+        struct PutBackHeights { // after the fixture, which makes the parameters of the network anew
+            Consensus::Params& consensus{const_cast<Consensus::Params&>(Params().GetConsensus())};
+            const int height{consensus.nV231ActivationHeight};
+            const std::optional<int> mixing_height{consensus.nDfcnScaleMixingHeightOverride};
+            const CAmount smallest{consensus.stakeValueRange[0]};
+            ~PutBackHeights()
+            {
+                consensus.stakeValueRange[0] = smallest;
+                consensus.nV231ActivationHeight = height;
+                consensus.nDfcnScaleMixingHeightOverride = mixing_height;
+            }
+        } heights;
+        heights.consensus.nV231ActivationHeight = heights.consensus.nDfcnScaleMixingHeightOverride.emplace(1);
+        heights.consensus.stakeValueRange[0] = MAX_MONEY; // nothing stakes: no question about that
+        const CAmount ten{10 * COIN + 10000};
+        const CBlockIndex* tip = WITH_LOCK(::cs_main, return fixture.chain.m_node.chainman->ActiveChain().Tip());
+        const CBlockIndex* deep = tip->GetAncestor(tip->nHeight - 10);
+        const auto new_script = [&fixture] {
+            CKey key;
+            key.MakeNewKey(true);
+            LegacyScriptPubKeyMan* spk_man = fixture.wallet->GetLegacyScriptPubKeyMan();
+            LOCK2(fixture.wallet->cs_wallet, spk_man->cs_KeyStore);
+            assert(spk_man->AddKeyPubKey(key, key.GetPubKey()));
+            return GetScriptForDestination(PKHash(key.GetPubKey()));
+        };
+        const auto add = [&](CMutableTransaction& tx) {
+            LOCK(fixture.wallet->cs_wallet);
+            fixture.wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+            return fixture.wallet->AddToWallet(MakeTransactionRef(tx), CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1)) != nullptr;
+        };
+        const CScript from = new_script();
+        CMutableTransaction pay, split;
+        pay.vin.emplace_back(COutPoint(uint256S("0100000000000000000000000000000000000000000000000000000000000000"), 0));
+        pay.vout.emplace_back(6000 * COIN, from);
+        QVERIFY(add(pay));
+        split.vin.emplace_back(COutPoint(pay.GetHash(), 0));
+        for (int i = 0; i < 160; ++i) split.vout.emplace_back(ten, new_script());
+        split.vout.emplace_back(4000 * COIN, new_script());
+        QVERIFY(add(split));
+        fixture.wallet->SetBroadcastTransactions(true); // or there is no offer
+        const SecureString passphrase{"coinjoin-unmixed-test"};
+        if (encrypted) QVERIFY(fixture.wallet->EncryptWallet(passphrase));
+        OverviewPage page;
+        page.setClientModel(fixture.client.get());
+        page.setWalletModel(fixture.model.get());
+        page.setBalance(fixture.model->wallet().getBalances());
+        QObject::connect(fixture.model.get(), &WalletModel::requireUnlock, &page, [&] { fixture.model->setWalletLocked(false, passphrase, /*fMixing=*/true); });
+        const auto locked = [&] { return fixture.model->getEncryptionStatus() == WalletModel::Locked; };
+        const auto left = [&] {
+            LOCK(fixture.wallet->cs_wallet);
+            int coins{0};
+            for (int i = 0; i < 160; ++i) coins += !fixture.wallet->IsSpent(split.GetHash(), i);
+            return coins;
+        };
+        bool mixing{false};
+        const auto press = [&](QMessageBox::StandardButton answer) { // returns what it asked
+            QStringList asked;
+            QTimer answers;
+            answers.setInterval(20);
+            QObject::connect(&answers, &QTimer::timeout, [&asked, answer] {
+                for (QWidget* window : QApplication::topLevelWidgets()) {
+                    auto* box = qobject_cast<QMessageBox*>(window);
+                    if (!box || !box->isVisible()) continue;
+                    asked << box->text() + (box->detailedText().isEmpty() ? QString() : " details: " + box->detailedText());
+                    if (auto* button = box->button(answer)) button->click(); else box->accept();
+                }
+            });
+            answers.start();
+            const bool pressed{QMetaObject::invokeMethod(&page, "toggleCoinJoin", Qt::DirectConnection)};
+            answers.stop();
+            if (!pressed || !fixture.model->withCoinJoin([&](auto& client) { mixing = client.isMixing(); })) asked << "not pressed";
+            return asked.join('|');
+        };
+        const QString unit{" " + BitcoinUnits::name(BitcoinUnits::DASH)};
+        const QString question{press(QMessageBox::Cancel)};
+        QVERIFY2(question.startsWith("110 coins of 10.0001" + unit + ", ") && question.count("ordinary money") == 1 && !question.contains("####"), qPrintable(question));
+        QVERIFY(!mixing && left() == 160 && locked() == encrypted);
+        page.setPrivacy(true);
+        const QString masked{press(QMessageBox::Cancel)};
+        page.setPrivacy(false);
+        const QStringList parts{masked.split(" details: ")};
+        QVERIFY2(parts.size() == 2 && parts[0].startsWith("#### coins of 10.0001" + unit + ", #### together") && parts[0].endsWith("The fee is ####.") && !parts[0].contains("110") &&
+                 parts[1].startsWith("110 coins"), qPrintable(masked));
+        // A command can lock the wallet after the answer: nothing is signed then.
+        if (encrypted) {
+            interfaces::CoinJoin::UnmixedCoins plan;
+            bilingual_str error;
+            bool done{true};
+            QVERIFY(fixture.model->withCoinJoin([&](auto& client) { plan = client.getUnmixedCoins(); done = client.returnUnmixedCoins(plan, error); }));
+            QVERIFY2(plan.coins == 110 && !done && !error.empty() && left() == 160, error.original.c_str());
+        }
+        QCOMPARE(press(QMessageBox::No), question);
+        QVERIFY(mixing && left() == 160);
+        QCOMPARE(press(QMessageBox::Cancel), QString()); // stops it
+        QCOMPARE(press(QMessageBox::Cancel), QString()); // asked and answered
+        QVERIFY(mixing);
+        QCOMPARE(press(QMessageBox::Cancel), QString());
+        if (encrypted) QVERIFY(fixture.model->setWalletLocked(true));
+
+        OverviewPage again; // as after the next start of the program
+        again.setClientModel(fixture.client.get());
+        again.setWalletModel(fixture.model.get());
+        again.setBalance(fixture.model->wallet().getBalances());
+        QTimer yes;
+        yes.setInterval(20);
+        QObject::connect(&yes, &QTimer::timeout, [&fixture] {
+            fixture.wallet->SetBroadcastTransactions(false); // the node does not have the test's coins: what is made of them is only recorded
+            for (QWidget* window : QApplication::topLevelWidgets()) {
+                auto* box = qobject_cast<QMessageBox*>(window);
+                if (box && box->isVisible() && box->button(QMessageBox::Yes)) box->button(QMessageBox::Yes)->click();
+            }
+        });
+        yes.start();
+        QVERIFY(QMetaObject::invokeMethod(&again, "toggleCoinJoin", Qt::DirectConnection));
+        yes.stop();
+        QVERIFY(fixture.model->withCoinJoin([&](auto& client) { mixing = client.isMixing(); client.stopMixing(); }));
+        QVERIFY(mixing && !locked());
+        QCOMPARE(left(), 50);
+        LOCK(fixture.wallet->cs_wallet);
+        int returned{0};
+        for (const auto& [hash, wtx] : fixture.wallet->mapWallet) {
+            if (hash == pay.GetHash() || hash == split.GetHash()) continue;
+            ++returned;
+            QVERIFY(wtx.tx->vin.size() == 110 && wtx.tx->vout.size() == 1 && wtx.tx->vout[0].scriptPubKey == from);
+            QVERIFY(wtx.tx->vout[0].nValue < 110 * ten && wtx.tx->vout[0].nValue > 110 * ten - COIN / 100);
+        }
+        QCOMPARE(returned, 1);
+    }
+}
+
 void AbyssTests::coinJoinGoalOnCard()
 {
     // While nothing is mixed, the card of Abyss has the target as a field to

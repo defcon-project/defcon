@@ -427,6 +427,11 @@ private:
     std::atomic<bool> m_session_at_work{false}; // see IsSessionAtWork
     std::atomic<int> m_denoms_at_work{0}; // see DenomsAtWork
 
+    //! The transactions that turned coins back since the wallet was loaded, and when the last one was made
+    mutable Mutex m_returned_mutex;
+    std::vector<uint256> m_returned GUARDED_BY(m_returned_mutex);
+    std::chrono::seconds m_returned_at GUARDED_BY(m_returned_mutex){0};
+
     //! The help for others (MayHelp), since the wallet was loaded
     mutable Mutex m_help_mutex;
     bool m_helping GUARDED_BY(m_help_mutex){false};
@@ -488,6 +493,19 @@ public:
     bool IsMixing() const;
     //! About how much of the wallet's staking money the coins that its mixing target lacks take out of staking, in percent, rounded up
     int GetStakeLostPercent() const;
+    //! Whether a session is not over yet, though mixing may be off: it can count on a coin that it has not locked
+    bool HasSession() const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+    //! A plan for the coins of 10.0001 that were never mixed, beside the fifty that a target with larger coins has a use for. An older version made thousands
+    //! for a large target. Few others mix that amount, and all of them count toward the target. They go back to the addresses that their money came from: no
+    //! new key is used, and nothing is linked that the transactions which made them do not link. Only confirmed coins of which it is known that all their
+    //! money came from one address of the wallet, none that is locked or promised to a payment, at least a hundred of an address, and only if the target
+    //! has room for larger coins of that money then.
+    interfaces::CoinJoin::UnmixedCoins GetUnmixedCoins() const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
+    //! Signs and sends the transactions of such a plan as they are, and none with a coin that is not free any more
+    bool ReturnUnmixedCoins(const interfaces::CoinJoin::UnmixedCoins& plan, bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_returned_mutex);
+    //! Whether that money still waits for a block, for an hour at most. Until then no coins are made of it: its transactions are so large that the mempool
+    //! would refuse another one that spends more than one of them, and that one would be sent again only hours later.
+    bool WaitsForReturned() const EXCLUSIVE_LOCKS_REQUIRED(!m_returned_mutex);
     void ResetPool() EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 
     //! Whether the node has no other wallet's client. The wallet manager says it, under the lock of its clients, which it also has during an attempt.
@@ -527,7 +545,7 @@ public:
 
     /// Passively run mixing in the background according to the configuration in settings
     bool DoAutomaticDenominating(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool,
-                                 bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_help_mutex);
+                                 bool fDryRun = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_help_mutex, !m_returned_mutex);
 
     bool TrySubmitDenominate(const CService& mnAddr, CConnman& connman) EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
     bool MarkAlreadyJoinedQueueAsTried(CCoinJoinQueue& dsq) const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
@@ -551,7 +569,7 @@ public:
     void UpdatedBlockTip(const CBlockIndex* pindex);
 
     void DoMaintenance(ChainstateManager& chainman, CConnman& connman, const CTxMemPool& mempool)
-        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_spent_inputs_mutex, !m_help_mutex);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions, !m_spent_inputs_mutex, !m_help_mutex, !m_returned_mutex);
 
     void GetJsonInfo(UniValue& obj) const EXCLUSIVE_LOCKS_REQUIRED(!cs_deqsessions);
 };
