@@ -2825,6 +2825,48 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_tally_leaves_dfcn_scale_candidates_out, CTransa
     BOOST_CHECK_EQUAL(cut_without.at(dest_e).nRankAmount, 400 * piece);
 }
 
+// At a high fee rate a second output costs so much that funds can be too little for two collateral amounts and too much for one. The maker leaves these alone,
+// as it does those of which something is left over that is no dust, for the rates of dust can be set to next to nothing.
+BOOST_FIXTURE_TEST_CASE(coinjoin_no_collateral_above_its_maximum, CTransactionBuilderTestSetup)
+{
+    struct Restore {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const CFeeRate dust{dustRelayFee};
+        ~Restore()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            dustRelayFee = dust;
+        }
+    } restore;
+    CCoinJoinClientOptions::SetEnabled(true);
+    // 1000 duffs a byte: about 191000 for one input and one output, 34000 for another output. The rate for dust is per kB.
+    struct Case { CAmount amount; size_t collaterals; CAmount dust; };
+    const CAmount usual{dustRelayFee.GetFeePerK()};
+    const std::vector<Case> cases{{207000, 1, usual}, {239000, 0, usual}, {252000, 2, usual}, {252001, 2, usual}, {252001, 0, 1}, {207000, 0, 0}};
+    std::vector<std::pair<CScript, CAmount>> outputs;
+    for (const auto& [amount, collaterals, dust] : cases) outputs.emplace_back(GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())), amount);
+    const CTransactionRef pay{PayOutputs(outputs, true)};
+    wallet->m_pay_tx_fee = CFeeRate(COIN / 100);
+    BOOST_REQUIRE(m_node.cj_ctx->walletman->DoForClient(wallet->GetName(), [&](CCoinJoinClientManager& clientman) {
+        CCoinJoinClientSession session(wallet, *m_node.cj_ctx->walletman, clientman, *m_node.dmnman, *m_node.mn_metaman,
+                                       *m_node.mn_sync, *m_node.llmq_ctx->isman, m_node.cj_ctx->queueman,
+                                       /*is_masternode=*/false);
+        for (size_t i{0}; i < cases.size(); ++i) {
+            const COutPoint coin{OutputOf(pay, outputs[i].first, cases[i].amount)};
+            LockAllBut({coin});
+            dustRelayFee = wallet->m_discard_rate = CFeeRate(cases[i].dust);
+            BOOST_CHECK_EQUAL(MakeCollateralAmountsForTest(session), cases[i].collaterals > 0);
+            BOOST_CHECK_EQUAL(Spent(coin), cases[i].collaterals > 0);
+            LOCK(wallet->cs_wallet);
+            for (const auto& [txid, wtx] : wallet->mapWallet) {
+                if (wtx.tx->vin.at(0).prevout != coin) continue;
+                BOOST_CHECK_EQUAL(wtx.tx->vout.size(), cases[i].collaterals);
+                for (const CTxOut& out : wtx.tx->vout) BOOST_CHECK_MESSAGE(CoinJoin::IsCollateralAmount(out.nValue), out.nValue);
+            }
+        }
+    }));
+}
+
 // CJ4-B2b1: the collateral maker and the denomination creator try the groups in v23.0.0's order, ranked with the
 // candidates, and never spend a candidate (design note § 2, § 8, § 9.4). Each scenario runs on its own coins, every other
 // coin locked; a session of the fixture's wallet without a masternode.
