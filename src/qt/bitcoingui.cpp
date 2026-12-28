@@ -3078,12 +3078,8 @@ void BitcoinGUI::setStakingStatus()
         // Without waiting for the chain lock: this tick runs on the GUI thread
         // every 1.5 s, and whoever holds that lock for long (a batch of headers
         // while the chain synchronizes, a flush, verifychain) would hold the
-        // window with it. A busy lock leaves the last answer, which changes
-        // once in a run, when the download ends.
-        if (const std::optional<bool> initial_download = m_node.tryIsInitialBlockDownload()) {
-            m_staking_initial_download = *initial_download;
-        }
-        gates.initial_download = m_staking_initial_download;
+        // window with it. The wallet views read the answer this keeps fresh.
+        gates.initial_download = clientModel->isInitialBlockDownload();
         gates.peers = m_node.getNodeCount(ConnectionDirection::Both);
         gates.last_pow_block = Params().GetConsensus().lastPowBlock;
         gates.tip_time = stakingTipTime();

@@ -11952,7 +11952,8 @@ void AbyssTests::stakingTickWhileAWalletLoads()
 void AbyssTests::stakingTickNoChainWait()
 {
     // The staking clock's tick runs on the GUI thread every 1.5 s, so it asks
-    // the node nothing behind the chain lock: while another thread holds
+    // the node nothing behind the chain lock (nor does the CoinJoin clock's
+    // tick, or the notice of a new transaction): while another thread holds
     // cs_main (a batch of headers during the synchronization, a flush,
     // verifychain) the tick returns at once and keeps the node's last answer
     // to the initial download question; with the lock free it takes the
@@ -12003,16 +12004,16 @@ void AbyssTests::stakingTickNoChainWait()
         QVERIFY(!m_node.tryIsInitialBlockDownload().has_value());
         window.setStakingStatus();
         QVERIFY2(holder.held, "the staking clock's first tick waited for the chain lock");
-        QVERIFY2(window.m_staking_initial_download, "no answer yet: the initial download counts as on");
+        QVERIFY2(fixture.client->m_cached_initial_download, "no answer yet: the initial download counts as on");
     }
     window.addWallet(fixture.model.get()); Settle(); // the wallet view's part of the tick runs too
     // The fixture's chain is past its initial download, and the lock is free:
     // the tick takes the node's answer over the starting value.
     QVERIFY2(!m_node.isInitialBlockDownload(), "the fixture's chain is past its initial download");
     QVERIFY(m_node.tryIsInitialBlockDownload() == std::optional<bool>(false));
-    window.m_staking_initial_download = true;
+    fixture.client->m_cached_initial_download = true;
     window.setStakingStatus();
-    QVERIFY2(!window.m_staking_initial_download, "the tick did not take the node's answer");
+    QVERIFY2(!fixture.client->m_cached_initial_download, "the tick did not take the node's answer");
     {
         // The lock held again: back at once, and the answer the node gave
         // stays. A busy lock must not bring the initial download back.
@@ -12021,10 +12022,57 @@ void AbyssTests::stakingTickNoChainWait()
         QVERIFY(!m_node.tryIsInitialBlockDownload().has_value());
         window.setStakingStatus();
         QVERIFY2(holder.held, "the staking clock's tick waited for the chain lock");
-        QVERIFY2(!window.m_staking_initial_download, "a busy lock brought the initial download back");
+        QVERIFY2(!fixture.client->m_cached_initial_download, "a busy lock brought the initial download back");
     }
     window.setStakingStatus();
-    QVERIFY(!window.m_staking_initial_download);
+    QVERIFY(!fixture.client->m_cached_initial_download);
+
+    // A payment to the wallet, and a height the CoinJoin clock has not seen
+    const QString own = fixture.model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "");
+    CMutableTransaction payment;
+    payment.vin.emplace_back(COutPoint(uint256S("0700000000000000000000000000000000000000000000000000000000000000"), 0));
+    payment.vout.emplace_back(COIN, GetScriptForDestination(DecodeDestination(own.toStdString())));
+    QVERIFY(fixture.wallet->AddToWallet(MakeTransactionRef(std::move(payment)), CWalletTx::Confirmation{}));
+    Settle();
+    QCOMPARE(fixture.model->getTransactionTableModel()->rowCount(QModelIndex()), 1);
+    auto* view = window.findChild<WalletView*>();
+    auto* overview = window.findChild<OverviewPage*>();
+    QVERIFY(view && overview);
+    int seen{0};
+    fixture.model->withCoinJoin([&](auto& client) { client.setCachedBlocks(0); });
+    struct RestoreTime {
+        const std::chrono::seconds before{GetMockTime()};
+        ~RestoreTime() { SetMockTime(before); }
+    } restore_time;
+    SetMockTime(GetTime<std::chrono::seconds>() + std::chrono::seconds{10}); // it works out the progress at most once in a second
+    QSignalSpy notices(view, &WalletView::incomingTransaction);
+    {
+        ChainLockHolder holder;
+        QVERIFY(holder.held);
+        overview->coinJoinStatus(true);
+        fixture.model->withCoinJoin([&](auto& client) { seen = client.getCachedBlocks(); });
+        QVERIFY2(holder.held, "the CoinJoin clock's tick waited for the chain lock");
+        QCOMPARE(seen, fixture.client->getNumBlocks());
+        view->processNewTransaction(QModelIndex(), 0, 0);
+        QVERIFY2(holder.held, "the notice of a new transaction waited for the chain lock");
+        QCOMPARE(notices.count(), 1);
+    }
+    {
+        // The download ended while the last answer is still from it, and the lock is busy: the notice comes once, late rather than never.
+        fixture.client->m_cached_initial_download = true;
+        std::atomic<bool> held{false};
+        std::thread briefly([&] {
+            LOCK(::cs_main);
+            held = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        });
+        for (int i{0}; i < 10000 && !held; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const bool was_held{held};
+        view->processNewTransaction(QModelIndex(), 0, 0);
+        briefly.join();
+        QVERIFY(was_held);
+        QCOMPARE(notices.count(), 2);
+    }
 }
 
 void AbyssTests::stakingTickNoWalletFrame()

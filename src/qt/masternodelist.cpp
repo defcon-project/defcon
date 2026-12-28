@@ -248,19 +248,21 @@ bool MasternodeList::updateDIP3List()
         return false;
     }
 
-    std::map<uint256, CTxDestination> mapCollateralDests;
-
-    {
-        // Get all UTXOs for each MN collateral in one go so that we can reduce locking overhead for cs_main
-        // We also do this outside of the below Qt list update loop to reduce cs_main locking time to a minimum
-        mnList.ForEachMN(false, [&](auto& dmn) {
-            CTxDestination collateralDest;
-            Coin coin;
-            if (clientModel->node().getUnspentOutput(dmn.collateralOutpoint, coin) && ExtractDestination(coin.out.scriptPubKey, collateralDest)) {
-                mapCollateralDests.emplace(dmn.proTxHash, collateralDest);
-            }
-        });
-    }
+    // The node looks a collateral up under the chain lock, and the address of one never changes: each is asked for once, not at every
+    // refresh, as long as its masternode is on the list. This is done before the update of the table below.
+    std::map<COutPoint, CTxDestination> collateral_dests;
+    mnList.ForEachMN(false, [&](auto& dmn) {
+        if (auto known = m_collateral_dests.extract(dmn.collateralOutpoint)) {
+            collateral_dests.insert(std::move(known));
+            return;
+        }
+        CTxDestination dest;
+        Coin coin;
+        if (clientModel->node().getUnspentOutput(dmn.collateralOutpoint, coin) && ExtractDestination(coin.out.scriptPubKey, dest)) {
+            collateral_dests.emplace(dmn.collateralOutpoint, dest);
+        }
+    });
+    m_collateral_dests = std::move(collateral_dests);
 
     LOCK(cs_dip3list);
 
@@ -341,8 +343,8 @@ bool MasternodeList::updateDIP3List()
         auto operatorRewardItem = std::make_unique<CMasternodeListWidgetItem<uint16_t>>(operatorRewardStr, dmn.nOperatorReward);
 
         QString collateralStr = tr("UNKNOWN");
-        auto collateralDestIt = mapCollateralDests.find(dmn.proTxHash);
-        if (collateralDestIt != mapCollateralDests.end()) {
+        auto collateralDestIt = m_collateral_dests.find(dmn.collateralOutpoint);
+        if (collateralDestIt != m_collateral_dests.end()) {
             collateralStr = QString::fromStdString(EncodeDestination(collateralDestIt->second));
         }
         auto collateralItem = std::make_unique<QTableWidgetItem>(collateralStr);

@@ -6,8 +6,11 @@
 #define BITCOIN_QT_MASTERNODELIST_H
 
 #include <primitives/transaction.h>
+#include <script/standard.h>
 #include <sync.h>
 #include <util/system.h>
+
+#include <map>
 
 #include <QMenu>
 #include <QTimer>
@@ -79,6 +82,9 @@ private:
     QString strCurrentFilterDIP3;
 
     bool mnListChanged{true};
+
+    //! The address of each listed masternode's collateral, as far as the node knew it.
+    std::map<COutPoint, CTxDestination> m_collateral_dests;
 
     CDeterministicMNCPtr GetSelectedDIP3MN();
 

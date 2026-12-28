@@ -350,8 +350,9 @@ void WalletView::unlockForStaking()
 
 void WalletView::processNewTransaction(const QModelIndex& parent, int start, int /*end*/)
 {
-    // Prevent balloon-spam when initial block download is in progress
-    if (!walletModel || !clientModel || clientModel->node().isInitialBlockDownload())
+    // Prevent balloon-spam when initial block download is in progress. Once it is over it stays over, and nothing here waits for the
+    // chain lock. Until then the kept answer may be old, and a notice that is left out for it does not come again: the node is asked.
+    if (!walletModel || !clientModel || (clientModel->isInitialBlockDownload() && clientModel->node().isInitialBlockDownload()))
         return;
 
     TransactionTableModel *ttm = walletModel->getTransactionTableModel();
