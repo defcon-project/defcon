@@ -509,11 +509,8 @@ class V23JointActivationPosMnTest(DashTestFramework):
                                     llmq_type_name="llmq_test", timeout=60, wait_proc=None):
         """For llmq_defcon: all sixty members hold a session, and every one's quorum connections are up.
 
-        The framework's version answers at the first masternode it finds with a
-        session and enough connections, which is all a three-member quorum
-        needs; a member with no session or an empty connection list passes it.
-        Here a member with no session is not counted, and the wait ends only
-        when sixty members are counted.
+        The framework's version leaves out a masternode with no session. Here
+        the wait ends only when sixty members are counted.
         """
         if llmq_type_name != Q60_NAME:
             return super().wait_for_quorum_connections(quorum_hash, expected_connections, mninfos,

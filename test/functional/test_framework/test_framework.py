@@ -1697,41 +1697,29 @@ class DashTestFramework(BitcoinTestFramework):
         self.wait_until(check_sporks_same, timeout=timeout, sleep=0.5)
 
     def wait_for_quorum_connections(self, quorum_hash, expected_connections, mninfos, llmq_type_name="llmq_test", timeout = 60, wait_proc=None):
-        def check_quorum_connections():
-            def ret():
-                if wait_proc is not None:
-                    wait_proc()
-                return False
+        """Wait until each of `mninfos` that takes part in the DKG has its connections. A member announces its messages once, so what
+        it sends before that can miss another member for good, and the DKG then waits for a contribution that never comes."""
+        def member_is_connected(node):
+            """None if the node has no session for this quorum."""
+            status = node.quorum("dkgstatus")
+            if not any(qs["llmqType"] == llmq_type_name and qs["status"]["quorumHash"] == quorum_hash for qs in status["session"]):
+                return None
+            for qc in status["quorumConnections"]:
+                if qc["llmqType"] == llmq_type_name and qc["quorumHash"] == quorum_hash and "quorumConnections" in qc:
+                    if sum(c["connected"] for c in qc["quorumConnections"]) < max(expected_connections, 1):
+                        return False
+                    # Of two connections to the same masternode one is about to be dropped, with what was announced on it.
+                    peers = [p["verified_proregtx_hash"] for p in node.getpeerinfo() if p.get("verified_proregtx_hash")]
+                    return len(peers) == len(set(peers))
+            return False
 
-            for mn in mninfos:
-                s = mn.node.quorum("dkgstatus")
-                for qs in s["session"]:
-                    if qs["llmqType"] != llmq_type_name:
-                        continue
-                    if qs["status"]["quorumHash"] != quorum_hash:
-                        continue
-                    for qc in s["quorumConnections"]:
-                        if "quorumConnections" not in qc:
-                            continue
-                        if qc["llmqType"] != llmq_type_name:
-                            continue
-                        if qc["quorumHash"] != quorum_hash:
-                            continue
-                        if len(qc["quorumConnections"]) == 0:
-                            continue
-                        cnt = 0
-                        for c in qc["quorumConnections"]:
-                            if c["connected"]:
-                                cnt += 1
-                        if cnt < expected_connections:
-                            return ret()
-                        return True
-                    # a session with no matching connections - not ok
-                    return ret()
-                # a node with no sessions - ok
-                pass
-            # no sessions at all - not ok
-            return ret()
+        def check_quorum_connections():
+            members = [connected for connected in (member_is_connected(mn.node) for mn in mninfos) if connected is not None]
+            if members and all(members):
+                return True
+            if wait_proc is not None:
+                wait_proc()
+            return False
 
         self.wait_until(check_quorum_connections, timeout=timeout, sleep=1)
 

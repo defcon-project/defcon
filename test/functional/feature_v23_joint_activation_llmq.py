@@ -308,13 +308,10 @@ class V23JointActivationLLMQTest(DashTestFramework):
         return txs[0]["poseServiceTx"]["commitment"], msg_hash, signature.hex()
 
     def wait_for_quorum_connections(self, quorum_hash, expected_connections, mninfos, llmq_type_name="llmq_test", timeout=60, wait_proc=None):
-        """For llmq_defcon: every member's quorum connections, not the first member's.
+        """For llmq_defcon: all of every member's quorum connections, not only the expected number.
 
-        The framework's version answers at the first masternode it finds with
-        a session and enough connections, which is all a three-member quorum
-        needs. A 60-member quorum relays its DKG messages over a sparse graph,
-        and the test mines into the contribute phase the moment this returns,
-        so nothing held that phase back until the members were connected. On a
+        A 60-member quorum relays its DKG messages over a sparse graph, and
+        the test mines into the contribute phase the moment this returns. On a
         network the init phase lasts two blocks of real time; here it lasts as
         long as this wait, and the first round of a run is the one where every
         connection is new.
