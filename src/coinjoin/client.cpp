@@ -2244,12 +2244,20 @@ bool CCoinJoinClientSession::MakeCollateralAmounts(const CompactTallyItem& tally
         CTransactionBuilderOutput* out = txBuilder.AddOutput();
         out->UpdateAmount(txBuilder.GetAmountLeft());
 
-        assert(CoinJoin::IsCollateralAmount(out->GetAmount()));
+        // Where the fee rate is so high that a second output costs more than twice the least collateral, the rest can be too much for this one.
+        if (!CoinJoin::IsCollateralAmount(out->GetAmount())) {
+            WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- No collateral amount at this fee rate: %s\n", __func__, txBuilder.ToString());
+            return false;
+        }
     }
 
     WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- Done with case %d: %s\n", __func__, nCase, txBuilder.ToString());
 
-    assert(txBuilder.IsDust(txBuilder.GetAmountLeft()));
+    // One duff can be left over. It goes to the fee, unless the rates for dust are set to next to nothing: then it is no dust.
+    if (!txBuilder.IsDust(txBuilder.GetAmountLeft())) {
+        WalletCJLogPrint(m_wallet, "CCoinJoinClientSession::%s -- What is left over is no dust at these rates: %s\n", __func__, txBuilder.ToString());
+        return false;
+    }
 
     bilingual_str strResult;
     if (!txBuilder.Commit(strResult)) {
