@@ -811,6 +811,94 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_balance_after_all_coins_are_released, CTransact
     BOOST_CHECK(counted_again);
 }
 
+// A mix that is abandoned gives its coins back: the mixed and the denominated balance have these, and not what the mix would have paid, too.
+BOOST_FIXTURE_TEST_CASE(coinjoin_an_abandoned_mix_counts_once, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        const int rounds{CCoinJoinClientOptions::GetRounds()};
+        ~RestoreOptions()
+        {
+            CCoinJoinClientOptions::SetEnabled(enabled);
+            CCoinJoinClientOptions::SetRounds(rounds);
+        }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    CCoinJoinClientOptions::SetRounds(1);
+    const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
+    const auto totals = [&] { // of the old and of the larger amounts: fully mixed, and all
+        CAmount mixed{0}, all{0};
+        const auto balance{wallet->GetBalance(/*min_depth=*/0, /*avoid_reuse=*/false, /*fAddLocked=*/false, /*coinControl=*/nullptr, &mixed, &all)};
+        return std::make_pair(balance.m_anonymized + mixed, balance.m_denominated_trusted + balance.m_denominated_untrusted_pending + all);
+    };
+    std::pair<CAmount, CAmount> once{0, 0};
+    for (const int bit : {0, 5}) { // 10.0001 and 100.001
+        const CAmount amount{CoinJoin::DenominationToAmount(1 << bit)};
+        const CScript script{new_script()};
+        COutPoint coin{OutputOf(PayOutputs({{script, amount}}, true), script, amount)};
+        if (bit == 0) { // a larger coin gets a round only in a mix with others: it stays unmixed here, and counts as denominated
+            for (int round{0}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) coin = MixOnce(coin, amount, new_script());
+            BOOST_REQUIRE(wallet->IsFullyMixed(coin));
+            once.first += amount;
+        }
+        once.second += amount;
+        BOOST_CHECK(totals() == once);
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(coin);
+        mtx.vout.emplace_back(amount, new_script());
+        BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->SignTransaction(mtx)));
+        const CTransactionRef mix{MakeTransactionRef(mtx)};
+        BOOST_REQUIRE(wallet->AddToWallet(mix, {}) != nullptr && Spent(coin));
+        BOOST_CHECK(totals() == once);
+        BOOST_REQUIRE(wallet->AbandonTransaction(mix->GetHash()) && !Spent(coin));
+        BOOST_CHECK(totals() == once);
+        // It can still come back: the wallet is told of it, as when it is in the mempool again.
+        wallet->transactionAddedToMempool(mix, /*nAcceptTime=*/GetTime(), /*mempool_sequence=*/0);
+        BOOST_REQUIRE(Spent(coin));
+        BOOST_CHECK(totals() == once);
+    }
+}
+
+// How many rounds the wallet counts for a coin of an old amount depends on which coins it was asked for before, as in v23.0.0. So the balance still asks for the
+// coins of an abandoned mix, of which it counts nothing.
+BOOST_FIXTURE_TEST_CASE(coinjoin_an_abandoned_mix_is_asked_for_its_rounds, CTransactionBuilderTestSetup)
+{
+    struct RestoreOptions {
+        const bool enabled{CCoinJoinClientOptions::IsEnabled()};
+        ~RestoreOptions() { CCoinJoinClientOptions::SetEnabled(enabled); }
+    } restore_options;
+    CCoinJoinClientOptions::SetEnabled(true);
+    const CAmount amount{CoinJoin::DenominationToAmount(1 << 0)};
+    const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
+    const auto spend = [&](const std::vector<COutPoint>& coins, const std::vector<CScript>& scripts) { // that amount to each, for no fee
+        CMutableTransaction mtx;
+        for (const COutPoint& coin : coins) mtx.vin.emplace_back(coin);
+        for (const CScript& script : scripts) mtx.vout.emplace_back(amount, script);
+        BOOST_REQUIRE(WITH_LOCK(wallet->cs_wallet, return wallet->SignTransaction(mtx)));
+        const CTransactionRef tx{MakeTransactionRef(mtx)};
+        BOOST_REQUIRE(wallet->AddToWallet(tx, {}) != nullptr);
+        return tx;
+    };
+    const CScript script{new_script()};
+    const COutPoint twenty{OutputOf(PayOutputs({{script, 2 * amount}}, true), script, 2 * amount)};
+    const CTransactionRef first{spend({twenty}, {new_script(), new_script()})};
+    Confirm(first);
+    const CTransactionRef both{spend({{first->GetHash(), 0}, {first->GetHash(), 1}}, {new_script(), new_script()})};
+    Confirm(both);
+    const COutPoint side{both->GetHash(), 0};
+    COutPoint end{both->GetHash(), 1};
+    for (int i{0}; i < 17; ++i) end = MixOnce(end, amount, new_script());
+    BOOST_REQUIRE_EQUAL(MAX_COINJOIN_ROUNDS + CCoinJoinClientOptions::GetRandomRounds(), 19); // the deepest that is asked for
+    // The abandoned mix has the only coin of the amount that is not spent when the balance is read.
+    BOOST_REQUIRE(wallet->AbandonTransaction(spend({side}, {new_script()})->GetHash()));
+    const CScript foreign{GetScriptForDestination(PKHash(uint160()))};
+    const CTransactionRef payment{spend({side, end}, {foreign, foreign})};
+    BOOST_CHECK_EQUAL(wallet->GetBalance().m_anonymized, 0);
+    BOOST_REQUIRE(wallet->AbandonTransaction(payment->GetHash()));
+    BOOST_CHECK_EQUAL(wallet->GetRealOutpointCoinJoinRounds(end), 18); // 19, if the end is the first one that is asked for
+    BOOST_CHECK_EQUAL(wallet->GetRealOutpointCoinJoinRounds(side), 1);
+}
+
 // CJ4-B2b2: the selector lists the wallet's coins for a DFCN-scale bit (5-7), as for an old one (CJ4-A turned these bits
 // away), while an nDenom that is no single bit of the wire table returns before any coin is listed, as in v23.0.0.
 // CWallet is final, so the listing is observed through its COINJOIN log line.
