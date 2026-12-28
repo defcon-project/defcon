@@ -61,6 +61,7 @@
 
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QIcon>
 #include <QImage>
 #include <QJsonObject>
@@ -89,6 +90,7 @@
 #include <QTextDocument> // for Qt::mightBeRichText
 #include <QThread>
 #include <QTimer>
+#include <QToolTip>
 #include <QUrlQuery>
 #include <QtGlobal>
 #include <QWindow>
@@ -1025,20 +1027,52 @@ ToolTipToRichTextFilter::ToolTipToRichTextFilter(int _size_threshold, QObject *p
 
 }
 
+//! The tooltip with a width to wrap at, if a line of it can be wider than the screen; nothing for the others.
+static QString WrappedToolTip(const QString& tooltip)
+{
+    const QFont font{QToolTip::font()};
+    const int letter{QFontMetrics(font).horizontalAdvance('x')};
+    QString text{Qt::mightBeRichText(tooltip) ? tooltip : "<qt style='white-space:pre'>" + tooltip.toHtmlEscaped().replace("\n", "<br>") + "</qt>"};
+    QTextDocument shown;
+    shown.setDefaultFont(font);
+    shown.setHtml(text);
+    if (shown.idealWidth() <= 100 * letter) return {};
+    return "<table width='" + QString::number(80 * letter) + "' cellspacing='0' cellpadding='0'><tr><td style='white-space:pre-wrap'>" +
+           text.replace("white-space:pre'", "white-space:pre-wrap'") + "</td></tr></table>";
+}
+
 bool ToolTipToRichTextFilter::eventFilter(QObject *obj, QEvent *evt)
 {
+    if (evt->type() == QEvent::ToolTip) {
+        auto* widget = qobject_cast<QWidget*>(obj);
+        const QString wrapped{widget && !widget->toolTip().isEmpty() ? WrappedToolTip(widget->toolTip()) : QString()};
+        if (!wrapped.isEmpty()) {
+            // As long as Qt shows the hint itself, which goes by the letters of it
+            const int duration{widget->toolTipDuration() > 0 ? widget->toolTipDuration() : 10000 + 40 * std::max(0, widget->toolTip().size() - 100)};
+            QToolTip::showText(static_cast<QHelpEvent*>(evt)->globalPos(), wrapped, widget, QRect(), duration);
+            return true;
+        }
+    }
     if(evt->type() == QEvent::ToolTipChange)
     {
         QWidget *widget = static_cast<QWidget*>(obj);
         QString tooltip = widget->toolTip();
         if(tooltip.size() > size_threshold && !tooltip.startsWith("<qt"))
         {
+            const QString envelope{"<qt style='white-space:pre'>"};
+            const int enveloped = tooltip.indexOf(envelope);
+            if (enveloped > 0) {
+                // Something was put before a tooltip that was here already, as the Overview does with an amount: only that part can need the escape.
+                const QString before{tooltip.left(enveloped)};
+                tooltip = (Qt::mightBeRichText(before) ? before : HtmlEscape(before, true)) + tooltip.mid(enveloped + envelope.size());
+                if (tooltip.endsWith("</qt>")) tooltip.chop(5);
+            }
             // Escape the current message as HTML and replace \n by <br> if it's not rich text
-            if(!Qt::mightBeRichText(tooltip))
+            else if(!Qt::mightBeRichText(tooltip))
                 tooltip = HtmlEscape(tooltip, true);
             // Envelop with <qt></qt> to make sure Qt detects every tooltip as rich text
             // and style='white-space:pre' to preserve line composition
-            tooltip = "<qt style='white-space:pre'>" + tooltip + "</qt>";
+            tooltip = envelope + tooltip + "</qt>";
             widget->setToolTip(tooltip);
             return true;
         }
