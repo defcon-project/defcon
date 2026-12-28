@@ -40,8 +40,12 @@ AppearanceWidget::AppearanceWidget(QWidget* parent) :
 
     updateWeightSlider();
 
-    // The label of an option to come, in the form so that its translations are kept.
-    ui->lblNightSky->hide();
+    // Written straight to the settings rather than left to the mapper, so the
+    // backdrop changes while the dialog is still open. Cancelling puts it back,
+    // the same way the theme and the fonts are put back.
+    m_prev_night_sky = QSettings().value("fNightSky");
+    ui->nightSky->setChecked(m_prev_night_sky.toBool());
+    showNightSkyOption();
 
     mapper = new QDataWidgetMapper(this);
     mapper->setSubmitPolicy(QDataWidgetMapper::ManualSubmit);
@@ -67,6 +71,11 @@ AppearanceWidget::AppearanceWidget(QWidget* parent) :
     connect(ui->fontWeightBoldSlider, &QSlider::valueChanged, [this](auto nValue) {
         updateFontWeightBold(nValue);
         showFontWeightNormal();
+    });
+
+    connect(ui->nightSky, &QCheckBox::toggled, [this](bool checked) {
+        QSettings().setValue("fNightSky", checked);
+        Q_EMIT appearanceChanged();
     });
 
     connect(ui->theme, &QComboBox::currentTextChanged, [=]() { Q_EMIT appearanceChanged(); });
@@ -99,6 +108,7 @@ AppearanceWidget::~AppearanceWidget()
         if (prevWeightBold != GUIUtil::getFontWeightBold()) {
             GUIUtil::setFontWeightBold(prevWeightBold);
         }
+        if (m_prev_night_sky.isValid()) QSettings().setValue("fNightSky", m_prev_night_sky); else QSettings().remove("fNightSky");
     }
     delete ui;
 }
@@ -137,8 +147,16 @@ void AppearanceWidget::updateTheme(const QString& theme)
             GUIUtil::loadTheme(true);
         }
         showFontWeightNormal();
+        showNightSkyOption();
         Q_EMIT themeChanged(newValue != prevTheme);
     }
+}
+
+void AppearanceWidget::showNightSkyOption()
+{
+    const bool modern = GUIUtil::isModernTheme();
+    ui->lblNightSky->setVisible(modern);
+    ui->nightSky->setVisible(modern);
 }
 
 void AppearanceWidget::updateFontFamily(int index)
