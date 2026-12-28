@@ -155,6 +155,11 @@ SendCoinsEntry::SendCoinsEntry(QWidget* parent) :
     connect(ui->deleteButton_is, &QPushButton::clicked, this, &SendCoinsEntry::deleteClicked);
     connect(ui->deleteButton_s, &QPushButton::clicked, this, &SendCoinsEntry::deleteClicked);
     connect(ui->useAvailableBalanceButton, &QPushButton::clicked, this, &SendCoinsEntry::useAvailableBalanceClicked);
+    connect(ui->amountHint, &QLabel::linkActivated, this, [this](const QString& link) {
+        setAmount(link.toLongLong());
+        ui->payAmount->setFocus();
+    });
+    connect(ui->payTo, &QValidatedLineEdit::textChanged, this, &SendCoinsEntry::addressChanged);
 }
 
 void SendCoinsEntry::updateThemePresentation(bool modern)
@@ -221,7 +226,7 @@ void SendCoinsEntry::updateThemePresentation(bool modern)
         destination->addWidget(ui->messageLabel, 8, 0, 1, 2);
         destination->addWidget(ui->messageTextLabel, 9, 0, 1, 2);
         ui->line->hide();
-        ui->gridLayout->addWidget(m_modern_content, 0, 0, 4, 2);
+        ui->gridLayout->addWidget(m_modern_content, 0, 0, 5, 2);
         m_modern_content->show();
     } else {
         ui->gridLayout->removeWidget(m_modern_content);
@@ -239,8 +244,8 @@ void SendCoinsEntry::updateThemePresentation(bool modern)
         destination->addWidget(ui->addAsLabel, 1, 1);
         destination->addWidget(ui->amountLabel, 2, 0);
         destination->addLayout(ui->horizontalLayoutAmount, 2, 1);
-        destination->addWidget(ui->messageLabel, 3, 0);
-        destination->addWidget(ui->messageTextLabel, 3, 1);
+        destination->addWidget(ui->messageLabel, 4, 0);
+        destination->addWidget(ui->messageTextLabel, 4, 1);
         ui->line->show();
     }
     // Repolish containers only; labels retain their registered GUIUtil fonts.
@@ -313,6 +318,7 @@ void SendCoinsEntry::clear()
     ui->messageTextLabel->clear();
     ui->messageTextLabel->hide();
     ui->messageLabel->hide();
+    setAmountHint(QString());
     // clear UI elements for unauthenticated payment request
     ui->payTo_is->clear();
     ui->memoTextLabel_is->clear();
@@ -414,7 +420,8 @@ QWidget *SendCoinsEntry::setupTabChain(QWidget *prev)
     QWidget* second = ui->checkboxSubtractFeeFromAmount;
     QWidget* third = ui->useAvailableBalanceButton;
     if (m_amount_row && m_amount_row->indexOf(ui->useAvailableBalanceButton) >= 0) std::swap(second, third);
-    QWidget::setTabOrder(w, second);
+    QWidget::setTabOrder(w, ui->amountHint);
+    QWidget::setTabOrder(ui->amountHint, second);
     QWidget::setTabOrder(second, third);
     QWidget::setTabOrder(third, ui->addressBookButton);
     QWidget::setTabOrder(ui->addressBookButton, ui->pasteButton);
@@ -448,6 +455,25 @@ void SendCoinsEntry::setAddress(const QString &address)
 void SendCoinsEntry::setAmount(const CAmount &amount)
 {
     ui->payAmount->setValue(amount);
+}
+
+void SendCoinsEntry::setAmountHint(const QString& html)
+{
+    if (html == m_amount_hint) return; // a link that the keyboard has reached stays reached
+    m_amount_hint = html;
+    ui->amountHint->setText(html);
+    GUIUtil::setLinkStyle(ui->amountHint, GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_COMMAND)); // which keeps this text, too, and no earlier one
+    ui->amountHint->setMinimumHeight(0);
+    ui->amountHint->setVisible(!html.isEmpty());
+    updateGeometry(); // at once, for the page that gives the recipients their room
+}
+
+void SendCoinsEntry::outdateAmountHint()
+{
+    if (m_amount_hint.isEmpty()) return;
+    const int height = ui->amountHint->height();
+    setAmountHint(" ");
+    ui->amountHint->setMinimumHeight(height);
 }
 
 bool SendCoinsEntry::isClear()

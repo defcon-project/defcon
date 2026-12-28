@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1062,6 +1063,10 @@ private:
     /** For a payment that fully mixed coins could not make: amounts that they can, as a sentence, or none. One below, and one above that the next
      *  larger sum of coins pays, each a round one. Each was tried with these coins and this fee rate, by the search that a payment of it ends with. */
     bilingual_str SuggestMixedAmounts(const CRecipient& recipient, const CCoinControl& coin_control, int nExtraPayloadSize);
+    /** Round amounts that these P2PKH coins can pay, the nearest to one that they cannot: below, and above, by the next larger sum of them. 0 where there
+     *  is none, all within the limit of every payment's fee. `can_be_made` has the last word on each. */
+    std::pair<CAmount, CAmount> NearestMixedAmounts(const CRecipient& recipient, const DenominationCount& coins, int input_bytes, const CFeeRate& rate,
+                                                    int nExtraPayloadSize, const std::function<bool(CAmount, CAmount)>& can_be_made) const;
 
     /**
      * Catch wallet up to current chain, scanning new blocks, updating the best
@@ -1511,6 +1516,11 @@ public:
      * @note passing nChangePosInOut as -1 will result in setting a random position
      */
     bool CreateTransaction(const std::vector<CRecipient>& vecSend, CTransactionRef& tx, CAmount& nFeeRet, int& nChangePosInOut, bilingual_str& error, const CCoinControl& coin_control, FeeCalculation& fee_calc_out, bool sign = true, int nExtraPayloadSize = 0);
+    /** For an amount that is being typed, to be paid by fully mixed coins without change: if they are enough for it but do not make it up, the round
+     *  amounts near it that they do, below and above, 0 where there is none. Otherwise, and where that is not certain, both are 0. It is certain only if no
+     *  sum of all these coins does, those that are locked or not confirmed among them. The amounts are of the others.
+     *  This goes by the wallet's own records, tries no payment and asks the node nothing: the thread of the user interface must not wait for that. */
+    std::pair<CAmount, CAmount> MixedAmountsInstead(const CRecipient& recipient, const CFeeRate& rate) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     //! Result of recording and optionally submitting a transaction. REFUSED: it was a payment from mixed coins with a fee above the limit of all others,
     //! and the node was not asked: it could not be saved, and counts as abandoned, or the wallet has it already or lacks the transaction of one of its coins,
     //! and nothing was recorded.

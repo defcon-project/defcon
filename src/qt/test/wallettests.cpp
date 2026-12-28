@@ -40,7 +40,9 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <future>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include <QAbstractButton>
@@ -895,6 +897,139 @@ void WalletTests::mixedPaymentWithChange()
     };
     const auto shown = [&options](CAmount value) { return BitcoinUnits::formatWithUnit(options.getDisplayUnit(), value); };
     const QString no_change_note{"no change output being allowed"};
+
+    // Before a payment is sent: shortly after an amount was typed, a line under it says what the coins can pay instead, and such an amount is typed by
+    // its link. There is no line where they can pay it, for more than one recipient or for picked coins, and a hidden page waits with it.
+    {
+        page.setClientModel(&client);
+        auto* const entry = qobject_cast<SendCoinsEntry*>(page.findChild<QVBoxLayout*>("entries")->itemAt(0)->widget());
+        auto* const field = entry->findChild<BitcoinAmountField*>("payAmount");
+        auto* const hint = entry->findChild<QLabel*>("amountHint");
+        QVERIFY(hint && hint->isHidden());
+        const auto link = [&options](CAmount value) { return QString("href=\"%1\">%2</a></span>").arg(value).arg(BitcoinUnits::formatWithUnit(options.getDisplayUnit(), value)); };
+        const auto says = [&](std::vector<CAmount> amounts) {
+            if (hint->isHidden()) return amounts.empty();
+            for (const CAmount value : amounts) if (!hint->text().contains(link(value))) return false;
+            return !amounts.empty() && hint->text().count("href") == int(amounts.size());
+        };
+        // still in its place, but with nothing in it
+        const auto blank = [&] { return !hint->isHidden() && !hint->text().contains("href") && !hint->text().contains("mixed coins"); };
+        entry->findChild<QCheckBox*>("checkboxSubtractFeeFromAmount")->setChecked(false); // whatever the settings say
+        field->setValue(150 * COIN);
+        QTest::qWait(800);
+        QVERIFY(says({}));
+        page.show();
+        QTRY_VERIFY2(says({100 * COIN, 200 * COIN}), qPrintable(hint->text()));
+        QVERIFY2(hint->text().contains(link(100 * COIN) + " or <span "), qPrintable(hint->text()));
+
+        // A change takes it away at once, also if the label gets another style meanwhile, and it comes again only a while after the last one.
+        field->setValue(151 * COIN);
+        QVERIFY(blank());
+        QEvent style_change(QEvent::StyleChange);
+        QApplication::sendEvent(hint, &style_change);
+        QVERIFY(blank());
+        QElapsedTimer since;
+        since.start();
+        QTRY_VERIFY(says({100 * COIN, 200 * COIN}));
+        QVERIFY(since.elapsed() >= 300);
+
+        // So it does with every other change of the payment: of its address, of the unit, and of the fee, the user's as well as the recommended one.
+        const auto changed = [&](const std::function<void()>& change, std::vector<CAmount> amounts) {
+            change();
+            const bool gone{blank()};
+            return gone && QTest::qWaitFor([&] { return says(amounts); }, 10000);
+        };
+        const std::vector<CAmount> usual{100 * COIN, 200 * COIN}, dear{COIN * 9999 / 100, COIN * 19999 / 100};
+        QVERIFY(changed([&] { entry->findChild<QValidatedLineEdit*>("payTo")->setText(QString::fromStdString(EncodeDestination(PKHash()))); }, usual));
+        const int unit{options.getDisplayUnit()};
+        QVERIFY(changed([&] { options.setDisplayUnit(int{BitcoinUnits::mDASH}); }, usual));
+        QVERIFY(changed([&] { options.setDisplayUnit(unit); }, usual));
+        auto* const custom_fee = page.findChild<BitcoinAmountField*>("customFee");
+        const CAmount fee_before{custom_fee->value()};
+        QVERIFY(changed([&] { page.findChild<QAbstractButton*>("radioCustomFee")->click(); }, usual));
+        QVERIFY(changed([&] { custom_fee->setValue(COIN / 100); }, dear));
+        QVERIFY(changed([&] { page.findChild<QAbstractButton*>("radioSmartFee")->click(); }, usual));
+        QVERIFY(changed([&] { custom_fee->setValue(fee_before); }, usual));
+        const auto recommend = [&](CAmount rate) { // as with the next block
+            wallet->m_fallback_fee = CFeeRate(rate);
+            page.updateSmartFeeLabel();
+        };
+        QVERIFY(changed([&] { recommend(COIN / 100); }, dear));
+        QVERIFY(changed([&] { recommend(0); }, {})); // no estimate, and no payment without one
+        recommend(DEFAULT_FALLBACK_FEE);
+        QTRY_VERIFY(says(usual));
+
+        // The page does not wait for a wallet that is busy: what is not known is not said, neither after a change of the payment nor where only the
+        // coins have changed, without a word.
+        for (const bool typed : {true, false}) {
+            for (size_t i{1}; !typed && i < mixed.size(); ++i) WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(mixed.at(i)));
+            std::promise<void> held, done;
+            std::thread busy([&] {
+                LOCK(wallet->cs_wallet);
+                held.set_value();
+                done.get_future().wait();
+            });
+            held.get_future().wait();
+            if (typed) field->setValue(152 * COIN);
+            bool nothing_said{QTest::qWaitFor(blank, 10000)};
+            QTest::qWait(1000);
+            nothing_said = nothing_said && blank();
+            done.set_value();
+            busy.join();
+            QVERIFY(nothing_said);
+            QTRY_VERIFY(says(typed ? usual : std::vector<CAmount>{100 * COIN}));
+        }
+
+        // What the coins can pay also changes without a word to the page: when they are locked or free again, and when CoinJoin is turned off.
+        WITH_LOCK(wallet->cs_wallet, wallet->UnlockAllCoins());
+        QTRY_VERIFY(says({100 * COIN, 200 * COIN}));
+        coinjoin.setEnabled(false);
+        QTRY_VERIFY(says({}));
+        coinjoin.setEnabled(true);
+        QTRY_VERIFY(says({100 * COIN, 200 * COIN}));
+        // Another mixed balance takes it away at once.
+        interfaces::WalletBalances balances{model.wallet().getBalances()};
+        Q_EMIT model.balanceChanged(balances);
+        QVERIFY(says({100 * COIN, 200 * COIN}));
+        balances.dfcn_scale_anonymized_balance -= amount;
+        Q_EMIT model.balanceChanged(balances);
+        QVERIFY(blank());
+        Q_EMIT model.balanceChanged(model.wallet().getBalances());
+        QTRY_VERIFY(says({100 * COIN, 200 * COIN}));
+
+        SendCoinsEntry* const second = page.addEntry();
+        QTRY_VERIFY(says({}));
+        page.removeEntry(second);
+        QTRY_VERIFY(says({100 * COIN, 200 * COIN}));
+        page.m_coin_control->Select(mixed.at(0));
+        page.coinControlUpdateLabels();
+        QTRY_VERIFY(says({}));
+        page.m_coin_control->UnSelectAll();
+        page.coinControlUpdateLabels();
+        QTRY_VERIFY(says({100 * COIN, 200 * COIN}));
+
+        // The mouse and the keyboard reach the links: Tab comes from the field to the line.
+        for (int y{2}; y < hint->height() && field->value() == 152 * COIN; y += 4) {
+            for (int x{2}; x < hint->width() && field->value() == 152 * COIN; x += 8) QTest::mouseClick(hint, Qt::LeftButton, Qt::NoModifier, {x, y});
+        }
+        QCOMPARE(field->value(), 100 * COIN);
+        QTRY_VERIFY(says({}));
+        field->setValue(150 * COIN);
+        QTRY_VERIFY(says(usual));
+        QWidget* next{field->nextInFocusChain()};
+        while (field->isAncestorOf(next) || !next->isVisibleTo(entry) || !(next->focusPolicy() & Qt::TabFocus)) next = next->nextInFocusChain();
+        QCOMPARE(next, static_cast<QWidget*>(hint));
+        QTest::keyClick(hint, Qt::Key_Tab);
+        QTest::keyClick(hint, Qt::Key_Return);
+        QCOMPARE(field->value(), 100 * COIN);
+        QTRY_VERIFY(says({}));
+        field->setValue(150 * COIN);
+        QTRY_VERIFY(says({100 * COIN, 200 * COIN}));
+        Q_EMIT hint->linkActivated(QString::number(200 * COIN));
+        QCOMPARE(field->value(), 200 * COIN);
+        QTRY_VERIFY(says({}));
+        page.hide();
+    }
 
     // It says why, and what comes back. Without a yes nothing is sent.
     const size_t known{WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.size())};

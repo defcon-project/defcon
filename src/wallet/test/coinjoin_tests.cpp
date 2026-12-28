@@ -3727,6 +3727,9 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_is_looked_for, CTransactionBuil
     BOOST_CHECK(keys() == keys_left);
     for (const CAmount amount : {2 * COIN, 5 * COIN, 50 * COIN, 99 * COIN, 103 * COIN}) {
         const auto amounts{named(amount, 1000)};
+        // While the amount is typed they are named without a payment, but where all coins are not enough, as for 103.
+        const auto typed{WITH_LOCK(wallet->cs_wallet, return wallet->MixedAmountsInstead({foreign(1), amount, false}, CFeeRate(1000)))};
+        BOOST_CHECK(typed == (amount == 103 * COIN ? std::pair<CAmount, CAmount>{0, 0} : std::make_pair(amounts.at(0), amounts.at(1))));
         BOOST_CHECK_EQUAL(amounts.size(), amount == 103 * COIN ? 1U : 2U);
         for (const CAmount can : amounts) BOOST_CHECK_MESSAGE(pay({{foreign(1), can, false}}, 1000) >= 0, FormatMoney(can));
     }
@@ -3772,10 +3775,11 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     const CAmount large{CoinJoin::DenominationToAmount(1 << 5)}, smaller{CoinJoin::DenominationToAmount(1 << 1)}; // 100.001 and 1.00001
     const auto new_script = [&] { return GetScriptForDestination(PKHash(NewWalletKey().GetPubKey())); };
     const auto foreign = [](unsigned char n) { return GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, n)))); };
-    // A coin, and mixes of it that are made up, as the wallet counts them
-    const auto new_mixed_coin = [&](CAmount amount, bool compressed = true, bool final = true) {
+    // A coin, and mixes of it that are made up, as the wallet counts them; the last one can be unconfirmed.
+    const auto new_mixed_coin = [&](CAmount amount, bool compressed = true, bool final = true, bool confirmed = true) {
         COutPoint coin;
-        for (int round{-1}; round < 1 + CCoinJoinClientOptions::GetRandomRounds(); ++round) {
+        const int rounds{1 + CCoinJoinClientOptions::GetRandomRounds()};
+        for (int round{-1}; round < rounds; ++round) {
             const CScript to{GetScriptForDestination(PKHash(NewWalletKey(compressed).GetPubKey()))};
             CMutableTransaction mtx;
             mtx.vin.emplace_back(COutPoint{InsecureRand256(), 0}, CScript(), final ? CTxIn::SEQUENCE_FINAL : 0);
@@ -3789,7 +3793,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
             std::sort(mtx.vout.begin(), mtx.vout.end(), CompareOutputBIP69());
             const CTransactionRef tx{MakeTransactionRef(mtx)};
             const CBlockIndex* block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
-            BOOST_REQUIRE(wallet->AddToWallet(tx, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+            BOOST_REQUIRE(wallet->AddToWallet(tx, confirmed || round + 1 < rounds ? CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1) : CWalletTx::Confirmation()));
             coin = OutputOf(tx, to, amount);
         }
         BOOST_REQUIRE(wallet->IsFullyMixed(coin));
@@ -3820,6 +3824,64 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     const CAmount most{COIN / 10 + COIN};
     BOOST_CHECK(pay(2 * large - most) == std::make_pair(most, std::string{}));
     BOOST_CHECK(refused(pay(2 * large - most - 1), "1.10"));
+    // What is said while an amount is typed: with the same limit, and only where the coins hold enough
+    const auto typed = [&](CAmount amount, CAmount rate = 1000, bool subtract_fee = false) {
+        LOCK(wallet->cs_wallet);
+        wallet->SetBroadcastTransactions(sends);
+        const auto amounts{wallet->MixedAmountsInstead({foreign(1), amount, subtract_fee}, CFeeRate(rate))};
+        wallet->SetBroadcastTransactions(false);
+        return amounts;
+    };
+    const std::pair<CAmount, CAmount> none{0, 0}, both{100 * COIN, 200 * COIN};
+    BOOST_CHECK(typed(150 * COIN) == both && typed(2 * large - most - 1) == both);
+    BOOST_CHECK(typed(2 * large - most) == none && typed(2 * large) == none && typed(250 * COIN) == none && typed(std::numeric_limits<CAmount>::max()) == none);
+    // All that a coin holds can be paid by it only if the recipient pays the fee.
+    BOOST_CHECK(typed(large) == both && typed(large, 1000, /*subtract_fee=*/true) == none);
+    // The amounts leave the network what it asks for: 191 bytes at 0.01 for a kB are more than the 0.001 beside 100. Nothing is named where it asks for more than 0.1.
+    const auto dear{typed(150 * COIN, COIN / 100)};
+    BOOST_CHECK(dear == std::make_pair(COIN * 9999 / 100, COIN * 19999 / 100));
+    for (const CAmount amount : {dear.first, dear.second}) BOOST_CHECK_GE(pay(amount, COIN / 100).first, 191000);
+    BOOST_CHECK(typed(150 * COIN, 100000000) == none);
+    // A coin that is locked, or not confirmed, is in no amount that is named. But one that would pay lets nobody say that the amount cannot be paid: it can be free soon.
+    const COutPoint locked{new_mixed_coin(smaller)};
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(locked));
+    BOOST_CHECK(typed(50 * COIN) == std::make_pair(CAmount{0}, 100 * COIN) && typed(COIN) == none);
+    WITH_LOCK(wallet->cs_wallet, wallet->UnlockCoin(locked));
+    BOOST_CHECK(typed(50 * COIN) == std::make_pair(COIN, 100 * COIN) && typed(COIN) == none);
+    // The rounds of a small coin are those that the wallet has worked out for its balance: they are not asked for here.
+    wallet->ClearCoinJoinRoundsCache();
+    BOOST_CHECK(typed(50 * COIN) == none);
+    wallet->GetBalance();
+    BOOST_CHECK(typed(50 * COIN) == std::make_pair(COIN, 100 * COIN));
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(locked));
+    BOOST_CHECK(typed(10 * COIN) == std::make_pair(CAmount{0}, 100 * COIN));
+    const COutPoint unconfirmed{new_mixed_coin(CoinJoin::DenominationToAmount(1 << 0), /*compressed=*/true, /*final=*/true, /*confirmed=*/false)}; // 10.0001
+    BOOST_CHECK(typed(10 * COIN) == none && typed(50 * COIN) == std::make_pair(CAmount{0}, 100 * COIN));
+    { // Confirmed, and locked: the wallet pays no more than 0.1 for want of a coin that can come any moment
+        LOCK(wallet->cs_wallet);
+        const CBlockIndex* block{WITH_LOCK(::cs_main, return m_node.chainman->ActiveChain()[m_node.chainman->ActiveChain().Height() - 10])};
+        const CTransactionRef last{wallet->mapWallet.at(unconfirmed.hash).tx};
+        BOOST_REQUIRE(wallet->AddToWallet(last, CWalletTx::Confirmation(CWalletTx::Status::CONFIRMED, block->nHeight, block->GetBlockHash(), 1)));
+        BOOST_REQUIRE(wallet->LockCoin(unconfirmed));
+    }
+    // A recipient who pays the fee gets something of an amount that is named: not for a coin that is worth less than that fee.
+    const COutPoint least{new_mixed_coin(CoinJoin::DenominationToAmount(1 << 3))}; // 0.0100001
+    BOOST_CHECK(typed(50 * COIN, 1000, /*subtract_fee=*/true) == std::make_pair(COIN / 100, 100 * COIN));
+    BOOST_CHECK(typed(50 * COIN, 6000000, /*subtract_fee=*/true) == std::make_pair(CAmount{0}, 100 * COIN));
+    WITH_LOCK(wallet->cs_wallet, wallet->LockCoin(least));
+    // Nothing is said while CoinJoin is off, nor under a higher limit that the user gave, nor where used addresses are avoided or another wallet signs.
+    CCoinJoinClientOptions::SetEnabled(false);
+    BOOST_CHECK(typed(150 * COIN) == none);
+    CCoinJoinClientOptions::SetEnabled(true);
+    wallet->m_default_max_tx_fee = DEFAULT_TRANSACTION_MAXFEE + 1;
+    BOOST_CHECK(typed(150 * COIN) == none);
+    wallet->m_default_max_tx_fee = DEFAULT_TRANSACTION_MAXFEE;
+    for (const uint64_t flag : {WALLET_FLAG_AVOID_REUSE, WALLET_FLAG_DISABLE_PRIVATE_KEYS}) {
+        wallet->SetWalletFlag(flag);
+        BOOST_CHECK(typed(150 * COIN) == none);
+        wallet->UnsetWalletFlag(flag);
+        BOOST_CHECK(typed(150 * COIN) == both);
+    }
     // Not if the recipient pays the fee
     BOOST_CHECK(refused(pay(large - COIN / 2, 1000, /*subtract_fee=*/true), "0.10"));
     // What the network asks for has its limit of 0.1, though the coin would hold enough for it: 191 * 100000 = 19100000 here.
@@ -3855,6 +3917,7 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_mixed_payment_can_hold_more, CTransactionBuil
     };
     BOOST_CHECK(pay(20000 * COIN) == std::make_pair(COIN / 5, std::string{}));
     names("10000.00 or 20000.10");
+    BOOST_CHECK(typed(15000 * COIN) == std::make_pair(10000 * COIN, 20000 * COIN + COIN / 10));
 
     // A coin of an uncompressed key is larger, and the search leaves it out. As it could cost less, the limit is what it was: below, one of these would pay with
     // 0.02, which no search finds, and the payment is not made with 0.92 instead.
