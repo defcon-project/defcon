@@ -120,6 +120,10 @@ WalletView::WalletView(QWidget* parent) :
     connect(overviewPage, &OverviewPage::outOfSyncWarningClicked, this, &WalletView::outOfSyncWarningClicked);
     connect(overviewPage, &OverviewPage::receiveClicked, this, &WalletView::receiveClicked);
     connect(overviewPage, &OverviewPage::sendMixedClicked, this, &WalletView::sendMixedClicked);
+    connect(overviewPage, &OverviewPage::mixesClicked, this, [this] {
+        transactionView->showMixes();
+        Q_EMIT transactionClicked(); // the window goes to the list
+    });
     connect(overviewPage, &OverviewPage::skyTierChanged, this, &WalletView::skyTierChanged);
     connect(overviewPage, &OverviewPage::stakingToggleRequested, this, &WalletView::toggleStaking);
     connect(overviewPage, &OverviewPage::stakingUnlockRequested, this, &WalletView::unlockForStaking);

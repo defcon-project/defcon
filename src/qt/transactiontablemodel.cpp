@@ -346,6 +346,18 @@ int TransactionTableModel::getChainLockHeight() const
     return cachedChainLockHeight;
 }
 
+qint64 TransactionTableModel::lastMixTime(int first, int last) const
+{
+    // The records themselves: index() would bring the status of every row up to date.
+    qint64 time{0};
+    const int end{last < 0 ? priv->cachedWallet.size() : std::min(last + 1, priv->cachedWallet.size())};
+    for (int row{first}; row < end; ++row) {
+        const TransactionRecord& record{priv->cachedWallet.at(row)};
+        if (record.type == TransactionRecord::CoinJoinMixing) time = std::max(time, record.time);
+    }
+    return time;
+}
+
 int TransactionTableModel::rowCount(const QModelIndex &parent) const
 {
     if (parent.isValid()) {

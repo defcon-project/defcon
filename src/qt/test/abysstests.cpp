@@ -14823,14 +14823,16 @@ void AbyssTests::coinJoinCardLayout()
         for (int row = 0; row < form->rowCount(); ++row) {
             for (const auto role : {QFormLayout::LabelRole, QFormLayout::FieldRole}) {
                 QLayoutItem* item = form->itemAt(row, role);
-                names << (item != nullptr && item->widget() != nullptr ? item->widget()->objectName() : QString("-"));
+                const QString name{item != nullptr && item->widget() != nullptr ? item->widget()->objectName() : QString()};
+                names << (name.isEmpty() ? QString("-") : name);
             }
         }
         return names.join(' ');
     };
     const QString status{"labelCoinJoinEnabledText labelCoinJoinEnabled"}, completion{"labelCompletitionText coinJoinProgress"},
         balance{"labelAnonymizedText labelAnonymized"}, goal{"labelAmountAndRoundsText labelAmountRounds"}, submitted{"labelSubmittedDenomText labelSubmittedDenom"};
-    const QString abyss{QStringList{balance, completion, goal, status, submitted}.join(' ')};
+    const QString last{"labelLastMixText -"}; // the field has no name
+    const QString abyss{QStringList{balance, completion, goal, status, last, submitted}.join(' ')};
     const QString classic{QStringList{status, completion, balance, goal, submitted}.join(' ')};
     const auto manager = [&node](const std::function<void(CCoinJoinClientManager&)>& func) {
         node.cj_ctx->walletman->DoForClient("", [&func](CCoinJoinClientManager& manager) { func(manager); });
@@ -15016,6 +15018,124 @@ void AbyssTests::coinJoinCardFits()
     GUIUtil::updateFonts();
     area.resize(1280, 850); Settle();
     QVERIFY(help->isVisible());
+}
+
+void AbyssTests::coinJoinCardLastMix()
+{
+    // When the last mix was: from the wallet's list as it is, from a mix that
+    // comes in, and from one that is taken out again, with a link to the list
+    // of the mixes.
+    const int backups = nWalletBackups;
+    const QVariant type = QSettings().value("transactionType"), date = QSettings().value("transactionDate");
+    const auto restore_state = interfaces::MakeHandler([backups, type, date] {
+        nWalletBackups = backups;
+        SetMockTime(0);
+        QSettings().setValue("transactionType", type);
+        QSettings().setValue("transactionDate", date);
+    });
+    nWalletBackups = 10;
+    RestoreAppearance restore;
+    Theme("Abyss");
+    WalletFixture fixture(m_node);
+    NodeContext& node = fixture.chain.m_node;
+    QVERIFY(node.netfulfilledman->LoadCache(/*load_cache=*/false)); // the switch asserts it
+    if (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+    fixture.wallet->nKeysLeftSinceAutoBackup = 1000;
+    const int64_t start{GetTime()};
+    SetMockTime(start);
+
+    // a mix of the wallet: a coin of a CoinJoin amount and one of another wallet, made into two of the same amount
+    const CAmount amount{(100 * COIN) + 100000}; // 100.001 DFCN
+    const auto own = [&] { return GetScriptForDestination(DecodeDestination(fixture.model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "").toStdString())); };
+    const auto made_up = [number = uint8_t{0}]() mutable {
+        uint256 hash;
+        *hash.begin() = ++number;
+        return COutPoint(hash, 0);
+    };
+    const auto add = [&](const CMutableTransaction& tx) {
+        const CTransactionRef added{MakeTransactionRef(tx)};
+        return fixture.wallet->AddToWallet(added, {}) != nullptr ? COutPoint(added->GetHash(), 0) : COutPoint();
+    };
+    auto next_made_up = made_up;
+    const auto mix = [&] {
+        CMutableTransaction coin, mixed;
+        coin.vin.emplace_back(next_made_up());
+        coin.vout.emplace_back(amount, own());
+        mixed.vin.emplace_back(add(coin));
+        mixed.vin.emplace_back(next_made_up());
+        mixed.vout.emplace_back(amount, own());
+        mixed.vout.emplace_back(amount, GetScriptForDestination(PKHash(uint160(std::vector<unsigned char>(20, 7)))));
+        return add(mixed).hash;
+    };
+    OverviewPage page;
+    page.setClientModel(fixture.client.get());
+    page.setWalletModel(fixture.model.get());
+    page.resize(1280, 850);
+    page.show(); Settle();
+    auto* words = page.findChild<QLabel*>("labelLastMixText");
+    auto* age = page.findChild<QLabel*>("labelLastMix");
+    auto* mixes = page.findChild<QPushButton*>("coinJoinMixes");
+    QVERIFY(words && age && mixes);
+    QSignalSpy clicked(&page, &OverviewPage::mixesClicked);
+    const auto look = [&page] { QMetaObject::invokeMethod(&page, "updateCoinJoinState"); Settle(); }; // the timer of the state line
+    const auto minutes = [](int n) { return OverviewPage::tr("%1 ago").arg(OverviewPage::tr("%n minutes", "", n)); };
+    page.coinJoinStatus(true); Settle();
+    look();
+    QVERIFY(words->isHidden() && mixes->parentWidget()->isHidden());
+
+    SetMockTime(start + 60);
+    const uint256 first{mix()};
+    QVERIFY(!first.IsNull());
+    Settle();
+    SetMockTime(start + 60 + 5 * 60);
+    look(); // the row comes with it, and moves on with it alone
+    QVERIFY(!words->isHidden() && !mixes->parentWidget()->isHidden() && !mixes->isHidden());
+    QCOMPARE(age->text(), minutes(5));
+    SetMockTime(start + 60 + 10 * 60);
+    look();
+    QCOMPARE(age->text(), minutes(10));
+    page.setPrivacy(true);
+    QVERIFY(words->isHidden() && age->parentWidget()->isHidden());
+    page.setPrivacy(false);
+    QVERIFY(!words->isHidden() && !age->parentWidget()->isHidden());
+    mixes->click();
+    QCOMPARE(clicked.count(), 1);
+
+    // A page made later reads it from the list. The classic themes do not have the row.
+    OverviewPage later;
+    later.setClientModel(fixture.client.get());
+    later.setWalletModel(fixture.model.get());
+    later.coinJoinStatus(true); Settle();
+    QCOMPARE(later.findChild<QLabel*>("labelLastMix")->text(), minutes(10));
+    Theme("Light"); Settle();
+    look();
+    QVERIFY(words->isHidden() && page.findChild<QFormLayout*>("coinJoinFormLayout")->indexOf(words) < 0);
+    Theme("Abyss"); Settle();
+    look();
+    QVERIFY(!words->isHidden());
+
+    // The link's list: the mixes, whatever was chosen before
+    const uint256 second{mix()};
+    Settle();
+    look();
+    QVERIFY(age->text() != minutes(10));
+    TransactionView list(nullptr);
+    list.setModel(fixture.model.get());
+    list.chooseType(0);
+    auto* table = list.findChild<QTableView*>("transactionView");
+    QVERIFY(table && table->model()->rowCount() > 2);
+    list.showMixes(); Settle();
+    QCOMPARE(table->model()->rowCount(), 2);
+
+    // Without the later one it is the first one again, and without that there is no row
+    const auto take_out = [&](const uint256& hash) {
+        fixture.model->getTransactionTableModel()->updateTransaction(QString::fromStdString(hash.ToString()), CT_DELETED, true);
+        look();
+    };
+    take_out(second);
+    QCOMPARE(age->text(), minutes(10));
+    take_out(first);
+    QVERIFY(words->isHidden() && mixes->parentWidget()->isHidden());
 }
 
 void AbyssTests::coinJoinProgressWithoutInputs()

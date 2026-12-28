@@ -85,6 +85,8 @@ public:
     bool processingQueuedTransactions() const { return fProcessingQueuedTransactions; }
     void updateChainLockHeight(int chainLockHeight);
     int getChainLockHeight() const;
+    //! When the latest of the CoinJoin mixes in these rows was made, or 0 if there is none; the last row may be -1 for the end.
+    qint64 lastMixTime(int first = 0, int last = -1) const;
 
 private:
     WalletModel *walletModel;

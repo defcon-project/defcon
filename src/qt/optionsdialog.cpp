@@ -410,6 +410,7 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->spendZeroConfChange, OptionsModel::SpendZeroConfChange);
     mapper->addMapping(ui->coinJoinSessions, OptionsModel::CoinJoinSessions);
     mapper->addMapping(ui->coinJoinRounds, OptionsModel::CoinJoinRounds);
+    ui->lblCoinJoinRoundsText->setToolTip(ui->lblCoinJoinRoundsText->toolTip() + "<br/>" + tr("If you raise it, coins that had fewer rounds count as mixed only after further ones."));
     mapper->addMapping(ui->coinJoinAmount, OptionsModel::CoinJoinAmount);
     mapper->addMapping(ui->coinJoinDenomsGoal, OptionsModel::CoinJoinDenomsGoal);
     mapper->addMapping(ui->coinJoinDenomsHardCap, OptionsModel::CoinJoinDenomsHardCap);

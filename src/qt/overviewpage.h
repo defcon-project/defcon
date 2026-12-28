@@ -20,6 +20,7 @@
 class ClientModel;
 class EmptyStateWidget;
 class TransactionFilterProxy;
+class TransactionTableModel;
 class TxViewDelegate;
 class WalletModel;
 
@@ -131,6 +132,8 @@ Q_SIGNALS:
     void receiveClicked();
     //! The CoinJoin card's link to the page that pays from mixed coins only was clicked.
     void sendMixedClicked();
+    //! The CoinJoin card's link to the list of the mixes was clicked.
+    void mixesClicked();
     //! The level in skyTier() changed; the window hands it to the sky.
     void skyTierChanged(int tier);
     //! The staking card's button: put this wallet's staking switch into the
@@ -289,6 +292,16 @@ private:
     QPushButton* m_coinjoin_help{nullptr};
     QPushButton* m_coinjoin_send{nullptr};
     int m_coinjoin_progress_width{0}; //!< the form's own maximum, for the classic themes
+    //! When the wallet's last mix was made, 0 if there was none, and Abyss's row for it, which the classic themes do not have.
+    qint64 m_last_mix{0};
+    qint64 m_last_mix_shown{0};
+    QPointer<TransactionTableModel> m_mixes_removed; //!< the list, if rows left it since it was last looked through
+    QLabel* m_last_mix_text{nullptr};
+    QWidget* m_last_mix_field{nullptr};
+    QLabel* m_last_mix_age{nullptr};
+    QPushButton* m_last_mix_show{nullptr};
+    void updateLastMix();
+    void updateLastMixAge();
     //! The help's link stands in the title's row, where there is room for it beside the note that the node is behind.
     void placeCoinJoinHelp();
     //! The mixed balance's letters, as large as the card's width lets them.

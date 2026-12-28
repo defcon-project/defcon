@@ -111,6 +111,7 @@ private Q_SLOTS:
     void coinJoinStateLine();
     void coinJoinCardStays();
     void coinJoinCardLayout();
+    void coinJoinCardLastMix();
     void coinJoinCardFits();
     void coinJoinProgressWithoutInputs();
     void coinJoinTargetWithLargeCoins();
