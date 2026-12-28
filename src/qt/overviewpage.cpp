@@ -215,7 +215,7 @@ private:
 class CoinJoinGoalBox : public QSpinBox
 {
 public:
-    static constexpr int MOST{100000}; //!< as in the options
+    static constexpr int MOST{1000000}; //!< as in the options
 
     //! `set` gets every target that the user has typed, once that is finished, or stepped to: also the one that the field had before, since a command can have
     //! set another one meanwhile. What the page shows in the field does not come back.
@@ -256,7 +256,7 @@ public:
     }
     void stepBy(int steps) override
     {
-        static constexpr std::array<int, 8> STEPS{AUTOMATIC_COINJOIN_AMOUNT, 1000, 2000, 5000, 10000, 20000, 50000, MOST};
+        static constexpr std::array<int, 11> STEPS{AUTOMATIC_COINJOIN_AMOUNT, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, MOST};
         const int from{m_typed.value_or(value())};
         int goal{from};
         for (; steps > 0; --steps) {
