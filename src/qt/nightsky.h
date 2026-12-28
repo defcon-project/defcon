@@ -19,13 +19,8 @@
  * stars. No node, wallet, clock or setting is read here.
  */
 namespace NightSky {
-//! The sky without its stars, as it is and as it is under a page card, whose own fill (of the stylesheet) covers a part of it.
-struct Grounds {
-    QImage open;
-    QImage under_card;
-};
-/** For an area of `pixels` device pixels shown at `dpr`. Opaque; null for an empty size. */
-Grounds renderGrounds(const QSize& pixels, qreal dpr);
+/** The sky without its stars, for an area of `pixels` device pixels shown at `dpr`. Opaque; null for an empty size. */
+QImage renderGround(const QSize& pixels, qreal dpr);
 
 struct Star {
     QPointF at;       //!< in logical pixels, from the area's upper left corner
@@ -37,8 +32,8 @@ struct Star {
 /** The stars of an area of this size in logical pixels. */
 std::vector<Star> stars(const QSize& area);
 
-//! Where a star stands: it is sharp everywhere, but dimmer behind a card, and dimmest behind text.
-enum class Place : unsigned char { OPEN, OPEN_TEXT, CARD, CARD_TEXT };
+//! Where a star stands: in the open, behind a card, whose fill lets it through, or behind text, where it does not shine.
+enum class Place : unsigned char { OPEN, CARD, TEXT };
 /** How much of a star shows at such a place: the opacity of its core and that at the middle of its glow. */
 struct Shine {
     qreal core;

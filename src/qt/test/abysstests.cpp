@@ -135,6 +135,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QListView>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -184,6 +185,7 @@
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <unordered_set>
 #include <vector>
 #ifdef USE_QRCODE
 #include <qrencode.h>
@@ -6907,17 +6909,44 @@ void AbyssTests::waveBackdrop()
     }
 }
 
+//! The least contrast (WCAG) of any colour that the pages of the present theme write in, on any pixel of a picture that is seen through a page card
+static double LeastOnCard(const QImage& picture, const QList<QColor>& colours)
+{
+    std::unordered_set<QRgb> grounds; // each once
+    for (int y = 0; y < picture.height(); ++y) {
+        const QRgb* line = reinterpret_cast<const QRgb*>(picture.constScanLine(y));
+        for (int x = 0; x < picture.width(); ++x) grounds.insert(line[x] & 0xffffff);
+    }
+    double least = grounds.empty() ? 0 : 21;
+    for (const QRgb under : grounds) {
+        const auto over = [](int fill, int below) { return qRound((fill * 89 + below * (255 - 89)) / 255.0); }; // the card's own colour, #0b1727 at 0.35
+        const QColor card(over(11, qRed(under)), over(23, qGreen(under)), over(39, qBlue(under)));
+        for (const QColor& colour : colours) least = std::min(least, Contrast(colour, card));
+    }
+    return least;
+}
+
+static QList<QColor> TextColours()
+{
+    using GUIUtil::ThemedColor;
+    QList<QColor> colours{QColor("#91a5bc")}; // the labels', of the stylesheet
+    for (const ThemedColor colour : {ThemedColor::DEFAULT, ThemedColor::UNCONFIRMED, ThemedColor::BAREADDRESS, ThemedColor::BLUE, ThemedColor::ORANGE, ThemedColor::RED,
+                                     ThemedColor::GREEN, ThemedColor::TX_STATUS_OPENUNTILDATE}) colours << GUIUtil::getThemedQColor(colour);
+    return colours;
+}
+
 void AbyssTests::translucentCards()
 {
-    // Q03: in Abyss the page cards are matte glass: they cover 55 % of a blurred
-    // copy of the waves under them. A card's own fill is #0b1727 at 0.55 (Qt
-    // keeps int(0.55 * 255) = 140): painted alone with its children onto a
+    // In Abyss the page cards are clear glass: they cover 35 % of the waves
+    // under them. A card's own fill is #0b1727 at 0.35 (Qt keeps
+    // int(0.35 * 255) = 89): painted alone with its children onto a
     // transparent image, a good share of the card's inside is that colour at
     // that alpha; an opaque card has none. The controls on a
     // card keep their opaque fill; the Receive request history lets its card
-    // show through. In the window, a card's pixel is its fill over the blurred
-    // picture there, that is not flat, and the muted text keeps its contrast on
-    // it. A classic theme has no such card.
+    // show through. In the window, a card's pixel is its fill over the waves'
+    // own picture there, without their light edges behind text; that is not
+    // flat, and the muted text keeps its contrast on it. A classic theme has no
+    // such card.
     RestoreAppearance restore;
     const QString app_name = QCoreApplication::applicationName();
     std::unique_ptr<const NetworkStyle> style(NetworkStyle::instantiate(Params().NetworkIDString()));
@@ -6948,7 +6977,7 @@ void AbyssTests::translucentCards()
     }
     Settle();
 
-    constexpr int fill_alpha{140};
+    constexpr int fill_alpha{89};
     const QColor fill(11, 23, 39);
     const auto is_fill = [&](QRgb pixel) {
         return std::abs(qAlpha(pixel) - fill_alpha) <= 2 && std::abs(qRed(pixel) - fill.red()) <= 2 &&
@@ -6994,7 +7023,7 @@ void AbyssTests::translucentCards()
         const QRgb centre = image.pixel(image.width() / 2, image.height() / 2);
         qInfo("TRANSLUCENT_CARD %s: %d %% fill, centre ARGB %d,%d,%d,%d", object, int(share * 100),
               qAlpha(centre), qRed(centre), qGreen(centre), qBlue(centre));
-        if (share < 0.15) problems << QString("%1: %2 % of it is the 0.55 fill").arg(object).arg(int(share * 100));
+        if (share < 0.15) problems << QString("%1: %2 % of it is the 0.35 fill").arg(object).arg(int(share * 100));
     };
     // The commonest pixels of an image (ARGB), for a failure message.
     const auto commonest = [](const QImage& image) {
@@ -7017,7 +7046,7 @@ void AbyssTests::translucentCards()
     for (const char* object : {"networkCard", "frame", "frameStaking", "frameCoinJoin", "frame_2"}) check_card(overview, object);
 
     // In the window the waves show through the Recent transactions card: its
-    // fill over the blurred picture's pixel, wherever the card alone shows its
+    // fill over the picture's pixel, wherever the card alone shows its
     // fill, and the picture there not one flat colour. A point may be a few
     // levels off (rounding of the two blends) and, at a fractional scale, a few
     // points fall on glyph edges the card painted alone and in place a pixel
@@ -7036,7 +7065,7 @@ void AbyssTests::translucentCards()
         const QImage shown = window.grab().toImage().convertToFormat(QImage::Format_ARGB32);
         const QImage alone = alone_image(recent);
         const qreal dpr = alone.devicePixelRatio();
-        const QImage backdrop = WaveBackdrop::renderBlurred(central->m_wave.size(), dpr);
+        const QImage backdrop = WaveBackdrop::render(central->m_wave.size(), dpr), calm = WaveBackdrop::render(central->m_wave.size(), dpr, /*highlights=*/false);
         const QPoint area = central->mapTo(&window, central->waveArea().topLeft());
         const QPoint origin = recent->mapTo(&window, QPoint(0, 0));
         // Only where the card is on show (the scroll area may cut it off; review r1, R2).
@@ -7059,9 +7088,11 @@ void AbyssTests::translucentCards()
                 }
                 const QRgb under = backdrop.pixel(behind_it), over = shown.pixel(at);
                 const auto blend = [&](int card, int behind) { return (card * fill_alpha + behind * (255 - fill_alpha)) / 255; };
-                const bool close = std::abs(qRed(over) - blend(fill.red(), qRed(under))) <= 6 &&
-                                   std::abs(qGreen(over) - blend(fill.green(), qGreen(under))) <= 6 &&
-                                   std::abs(qBlue(over) - blend(fill.blue(), qBlue(under))) <= 6;
+                const auto on = [&](QRgb behind) {
+                    return std::abs(qRed(over) - blend(fill.red(), qRed(behind))) <= 6 && std::abs(qGreen(over) - blend(fill.green(), qGreen(behind))) <= 6 &&
+                           std::abs(qBlue(over) - blend(fill.blue(), qBlue(behind))) <= 6;
+                };
+                const bool close = on(under) || on(calm.pixel(behind_it));
                 ++points;
                 if (!close && off++ == 0) first_off = QString("at %1,%2 %3 over %4").arg(x).arg(y).arg(QColor(over).name(), QColor(under).name());
                 darkest = std::min(darkest, qBlue(under));
@@ -7084,7 +7115,7 @@ void AbyssTests::translucentCards()
         QVERIFY2(least_contrast >= 4.5, qPrintable(QString::number(least_contrast)));
         // The finished picture follows the backdrop (review r1 and r2, R3):
         // over the lighter half of the backdrop the points are lighter in the
-        // window too, by the card's (255 - 140) / 255 of the difference, at
+        // window too, by the card's (255 - 89) / 255 of the difference, at
         // least half of it; a flat cover over the card shows none of it.
         std::sort(samples.begin(), samples.end());
         const size_t half = samples.size() / 2;
@@ -7139,7 +7170,7 @@ void AbyssTests::translucentCards()
     QVERIFY(history && table && table->isVisible());
     const QRect viewport(table->viewport()->mapTo(history, QPoint(0, 0)), table->viewport()->size());
     const double table_share = fill_share(history, viewport);
-    if (table_share < 0.3) problems << QString("recentRequestsView: %1 % of it is the card's 0.55 fill").arg(int(table_share * 100));
+    if (table_share < 0.3) problems << QString("recentRequestsView: %1 % of it is the card's 0.35 fill").arg(int(table_share * 100));
     // A plain and a striped row (review r2, R5), each away from its text (the
     // label column stretches; its right end is empty), nothing selected: the
     // plain one is the card's fill, the striped one the stripe's tint over it,
@@ -7189,27 +7220,18 @@ void AbyssTests::translucentCards()
     }
 }
 
-void AbyssTests::matteGlass()
+void AbyssTests::clearCards()
 {
-    // Q03: under a page card the backdrop shows a blurred copy of the waves,
-    // and beside it the waves as they are, wherever the card stands by then:
-    // after it has moved, at the edge of a scroll area, in another size. The
-    // copy is worked out once for a size, and not before a card is on show.
-    // The muted text keeps its contrast on every pixel of it.
+    // The waves show through a page card as they are, and behind text without
+    // their light edges: there every colour that a page writes in keeps its
+    // contrast on every pixel, in small and large windows. What is behind text
+    // follows the text, and each picture is worked out once for a size.
     RestoreAppearance restore;
     Theme("Abyss");
-    for (const auto& [size, scale] : {std::pair{QSize(662, 600), 1.0}, {QSize(1245, 916), 1.0}, {QSize(1920, 1440), 1.0}, {QSize(3600, 2060), 1.0}, {QSize(2179, 1603), 1.75}}) {
-        const QImage blurred = WaveBackdrop::renderBlurred(size, scale);
-        double least = 21;
-        for (int y = 0; y < blurred.height(); y += 3) {
-            for (int x = 0; x < blurred.width(); x += 3) {
-                const QRgb under = blurred.pixel(x, y);
-                const auto over = [](int fill, int below) { return qRound((fill * 140 + below * (255 - 140)) / 255.0); }; // the card's own colour, #0b1727 at 0.55
-                least = std::min(least, Contrast(QColor("#91a5bc"), QColor(over(11, qRed(under)), over(23, qGreen(under)), over(39, qBlue(under)))));
-            }
-        }
-        qInfo("GLASS_CONTRAST %dx%d at %.2f: %.2f", size.width(), size.height(), scale, least);
-        QVERIFY(least >= 6.5);
+    for (const auto& [size, scale] : {std::pair{QSize(662, 600), 1.0}, {QSize(480, 900), 1.0}, {QSize(1245, 916), 1.0}, {QSize(1920, 1440), 1.0}, {QSize(3600, 2060), 1.0}, {QSize(2179, 1603), 1.75}}) {
+        const double least = LeastOnCard(WaveBackdrop::render(size, scale, /*highlights=*/false), TextColours());
+        qInfo("CARD_CONTRAST %dx%d at %.2f: %.2f", size.width(), size.height(), scale, least);
+        QVERIFY2(least >= 4.5, qPrintable(QString::number(least)));
     }
     // What Qt itself asks the backdrop to paint: a picture that is grabbed is painted anew as a whole.
     struct Painted : QObject {
@@ -7224,88 +7246,84 @@ void AbyssTests::matteGlass()
     backdrop.setObjectName("walletContainer");
     backdrop.resize(900, 600);
     backdrop.setBackdrop(StarfieldWidget::Backdrop::WAVES);
-    auto* view = new QScrollArea(&backdrop);
-    view->setFrameShape(QFrame::NoFrame);
-    view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    view->setStyleSheet("background: transparent; border: none;");
-    view->setGeometry(100, 250, 700, 300);
-    auto* page = new QWidget;
-    page->resize(700, 900);
-    view->setWidget(page);
-    auto* card = new QFrame(page); // without a fill of its own, by the rule above
-    card->setGeometry(50, 40, 600, 200);
+    auto* card = new QFrame(&backdrop);
+    card->setStyleSheet("background: transparent; border: none; color: transparent;");
+    card->setGeometry(100, 200, 700, 350);
+    StarfieldWidget::addGlassCard(card);
+    auto* text = new QLabel("words", card);
+    text->setWordWrap(true); // takes its whole width and height
+    text->hide();
+    auto* list = new QListWidget(card);
+    list->hide();
+    for (const char* row : {"one", "two", "three", "four"}) {
+        auto* item = new QListWidgetItem(row, list);
+        item->setSizeHint(QSize(100, 30));
+    }
     backdrop.show(); Settle();
     const qreal dpr = backdrop.devicePixelRatioF();
-    // What is wrong where, if `glass` (empty if there is none) is where the blurred copy shows
-    const auto wrong = [&](const QRect& glass) -> QString {
-        const QImage grabbed = backdrop.grab().toImage();
-        const QImage sharp = WaveBackdrop::render(backdrop.m_wave.size(), dpr), blurred = WaveBackdrop::renderBlurred(backdrop.m_wave.size(), dpr);
-        const auto close_to = [](QRgb a, QRgb b, int by) {
-            return std::abs(qRed(a) - qRed(b)) <= by && std::abs(qGreen(a) - qGreen(b)) <= by && std::abs(qBlue(a) - qBlue(b)) <= by;
-        };
-        int beside = 0, told_apart = 0;
-        for (int y = 2; y < backdrop.height() - 2; y += 5) {
-            for (int x = 2; x < backdrop.width() - 2; x += 5) {
-                const bool under = glass.adjusted(12, 12, -12, -12).contains(x, y);
-                if (!under && glass.adjusted(-2, -2, 2, 2).contains(x, y)) continue; // its edge and corners
-                const QPoint at(qRound(x * dpr), qRound(y * dpr));
-                const QRgb got = grabbed.pixel(at), expected = (under ? blurred : sharp).pixel(at);
-                if (!close_to(got, expected, 2)) return QString("%1,%2: %3, not the %4 picture's %5").arg(x).arg(y).arg(QColor(got).name(), under ? "blurred" : "sharp", QColor(expected).name());
-                beside += under ? 0 : 1;
-                told_apart += under && !close_to(blurred.pixel(at), sharp.pixel(at), 5) ? 1 : 0;
+    QImage before = backdrop.grab().toImage().convertToFormat(QImage::Format_RGB32);
+    backdrop.installEventFilter(&painted);
+    // What is wrong by now, if `words` (in the backdrop) is where the text stands: with a pixel, or with one that is another than at the last look, and that
+    // Qt has not asked the backdrop to paint since then.
+    const auto wrong = [&](const QRect& words) -> QString {
+        const QRegion asked = std::exchange(painted.region, QRegion());
+        const QImage shown = backdrop.grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const QImage lit = WaveBackdrop::render(backdrop.m_wave.size(), dpr), calm = WaveBackdrop::render(backdrop.m_wave.size(), dpr, /*highlights=*/false);
+        const bool same_size = before.size() == shown.size();
+        int told_apart = 0;
+        for (int y = 0; y < shown.height(); ++y) {
+            for (int x = 0; x < shown.width(); ++x) {
+                const QPointF at = QPointF(x + 0.5, y + 0.5) / dpr;
+                const bool behind = QRectF(words).contains(at);
+                const QRgb expected = (behind ? calm : lit).pixel(x, y);
+                if (shown.pixel(x, y) != expected) return QString("%1,%2 (behind text: %3): %4, not %5").arg(x).arg(y).arg(behind).arg(QColor(shown.pixel(x, y)).name(), QColor(expected).name());
+                if (same_size && before.pixel(x, y) != expected && !asked.contains(QPoint(static_cast<int>(at.x()), static_cast<int>(at.y())))) return QString("%1,%2 was not painted again").arg(x).arg(y);
+                told_apart += behind && calm.pixel(x, y) != lit.pixel(x, y) ? 1 : 0;
             }
         }
-        if (beside < 1000) return QString("only %1 points beside the card").arg(beside);
-        return glass.isEmpty() || told_apart >= 50 ? QString() : QString("the two pictures differ at %1 points only").arg(told_apart);
+        before = shown;
+        painted.region = QRegion(); // of the picture above
+        return words.isEmpty() || told_apart >= 50 ? QString() : QString("no light edge behind the text: %1 pixels").arg(told_apart);
     };
     QString problem = wrong(QRect());
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
-    QCOMPARE(backdrop.m_glass_redraws, 0);
-    StarfieldWidget::addGlassCard(card);
-    StarfieldWidget::addGlassCard(card); // once is enough
-    backdrop.update(); Settle();
-    problem = wrong(QRect(150, 290, 600, 200));
+    QVERIFY(backdrop.m_calm_wave.isNull()); // not before a text needs it
+    const QRect first(400, 330, 200, 120), second(560, 300, 200, 120); // the light edges cross both
+    text->setGeometry(first.translated(-card->pos()));
+    text->show(); Settle();
+    QVERIFY(!painted.region.isEmpty() && !painted.region.contains(QPoint(150, 100))); // Qt asks for a part only
+    problem = wrong(first);
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
-    backdrop.installEventFilter(&painted);
-    // Whether it was, since the last question, where the card had been and where it is by now
-    const auto repainted = [&](const QRect& before, const QRect& after) {
-        const QRegion left = (QRegion(before) + after) - std::exchange(painted.region, QRegion());
-        return left.isEmpty();
-    };
-    card->move(20, 60); Settle();
-    QVERIFY(repainted(QRect(150, 290, 600, 200), QRect(120, 310, 600, 200)));
-    problem = wrong(QRect(120, 310, 600, 200));
+    text->move(second.topLeft() - card->pos()); Settle();
+    problem = wrong(second);
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
-    painted.region = QRegion();
-    view->verticalScrollBar()->setValue(100); Settle(); // its upper 40 are above the scroll area
-    QVERIFY(repainted(QRect(120, 310, 600, 200), QRect(120, 250, 600, 160)));
-    problem = wrong(QRect(120, 250, 600, 160));
+    text->hide(); Settle();
+    problem = wrong(QRect());
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
-    QCOMPARE(backdrop.m_glass_redraws, 1);
+    // The rows of a list are text, too, but not the room below them.
+    list->setGeometry(first.translated(-card->pos()).adjusted(0, 0, 0, 60));
+    list->show(); Settle();
+    for (const int rows : {4, 3}) {
+        problem = wrong(QRect(first.topLeft(), QSize(first.width(), rows * 30)));
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
+        delete list->takeItem(rows - 1); Settle();
+    }
+    list->hide(); Settle();
+    problem = wrong(QRect());
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    QCOMPARE(backdrop.m_wave_redraws, 1);
+    text->show();
     backdrop.resize(1000, 700); Settle();
-    problem = wrong(QRect(120, 250, 600, 160));
+    problem = wrong(second);
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
-    QCOMPARE(backdrop.m_glass_redraws, 2);
-    painted.region = QRegion();
-    card->hide(); Settle();
-    QVERIFY(repainted(QRect(120, 250, 600, 160), QRect()));
-    problem = wrong(QRect());
-    QVERIFY2(problem.isEmpty(), qPrintable(problem));
-    painted.region = QRegion();
-    card->show(); Settle();
-    QVERIFY(repainted(QRect(), QRect(120, 250, 600, 160)));
-    delete card; Settle();
-    QVERIFY(repainted(QRect(120, 250, 600, 160), QRect()));
-    problem = wrong(QRect());
-    QVERIFY2(problem.isEmpty(), qPrintable(problem));
-    QCOMPARE(backdrop.m_glass_redraws, 2);
+    QCOMPARE(backdrop.m_wave_redraws, 2);
 }
 
-void AbyssTests::matteGlassOnSendPages()
+void AbyssTests::starsOnSendPages()
 {
-    // Q03: the Send page has its cards in Abyss. The page that pays from mixed
-    // coins keeps the plain form there, without cards: nothing is blurred.
+    // The Send page has its cards in Abyss, and the stars behind them shine
+    // through. The page that pays from mixed coins keeps the plain form there,
+    // without cards: its stars are those of the open sky, or behind text.
     RestoreAppearance restore;
     Theme("Abyss");
     WalletFixture fixture(m_node);
@@ -7313,7 +7331,7 @@ void AbyssTests::matteGlassOnSendPages()
         StarfieldWidget backdrop;
         backdrop.setObjectName("walletContainer");
         backdrop.resize(1200, 800);
-        backdrop.setBackdrop(StarfieldWidget::Backdrop::WAVES);
+        backdrop.setBackdrop(StarfieldWidget::Backdrop::NIGHT_SKY);
         auto* send = new SendCoinsDialog(mixed, &backdrop);
         send->setWindowFlags(Qt::Widget); // a page, as in the wallet's stack, not a window of its own
         send->setModel(fixture.model.get());
@@ -7323,17 +7341,29 @@ void AbyssTests::matteGlassOnSendPages()
         const auto recipients = send->findChildren<QFrame*>("SendCoins");
         QCOMPARE(recipients.size(), 2);
         QVERIFY(std::any_of(recipients.begin(), recipients.end(), [&](const QFrame* card) { return backdrop.isAncestorOf(card) && !card->visibleRegion().isEmpty(); })); // the page may scroll
+        (void)backdrop.grab();
         QCOMPARE(backdrop.m_wave_redraws, 1);
-        QCOMPARE(backdrop.m_glass_redraws, mixed ? 0 : 1);
+        const auto on_card = [](NightSky::Place place) { return place == NightSky::Place::CARD; };
+        QCOMPARE(std::any_of(backdrop.m_star_places.begin(), backdrop.m_star_places.end(), on_card), !mixed);
+        // Also on a recipient's own card, as far as it is in view
+        for (const QFrame* card : recipients) {
+            const QRect shown = card->visibleRegion().boundingRect().translated(card->mapTo(&backdrop, QPoint(0, 0)));
+            if (shown.height() < 60) continue;
+            int stars = 0;
+            for (size_t i = 0; i < backdrop.m_stars.size(); ++i) {
+                if (shown.adjusted(1, 1, -1, -1).contains(backdrop.m_stars[i].at.toPoint())) stars += on_card(backdrop.m_star_places[i]);
+            }
+            QVERIFY2(mixed ? stars == 0 : stars > 0, qPrintable(QString("%1 stars").arg(stars)));
+        }
     }
 }
 
 void AbyssTests::nightSky()
 {
     // Q02: the night sky stands still and is the same on every start; a larger
-    // area shows more of the same stars. A star is sharp everywhere, dimmer
-    // behind a card, and dimmest behind text, where the muted colour keeps its
-    // contrast. Which one it is follows the cards and the labels as they are.
+    // area shows more of the same stars. A star is sharp everywhere, shines
+    // through a card, and does not shine behind text, where each colour keeps
+    // its contrast. Which one it is follows the cards and the labels as they are.
     using NightSky::Place;
     RestoreAppearance restore;
     Theme("Abyss");
@@ -7345,32 +7375,30 @@ void AbyssTests::nightSky()
     for (const NightSky::Star& star : stars) {
         QVERIFY(star.radius >= 0.5 && star.radius <= 1.6 && star.brightness > 0.17 && star.brightness <= 1);
         QVERIFY(star.tint.blue() >= 210 && star.tint.red() >= 200); // white, a little blue or a little warm
-        const double open = NightSky::shine(star, Place::OPEN).core, card = 0.45 * NightSky::shine(star, Place::CARD).core;
-        const double text = NightSky::shine(star, Place::OPEN_TEXT).core, card_text = 0.45 * NightSky::shine(star, Place::CARD_TEXT).core;
-        QVERIFY2(open <= 1 && card <= 0.5 && card < open && text < 0.05 && card_text < 0.08 && text < open && card_text < card,
-                 qPrintable(QString("%1 %2 %3 %4").arg(open).arg(card).arg(text).arg(card_text)));
-        QVERIFY(0.45 * NightSky::shine(star, Place::CARD).glow < NightSky::shine(star, Place::OPEN).glow);
+        // What the card's fill leaves of it: at least as much as of one that is no brighter there, and never all
+        const double open = NightSky::shine(star, Place::OPEN).core, card = 0.65 * NightSky::shine(star, Place::CARD).core;
+        QVERIFY2(open <= 1 && card <= 0.65 && card >= 0.65 * open, qPrintable(QString("%1 %2").arg(open).arg(card)));
+        QVERIFY(0.65 * NightSky::shine(star, Place::CARD).glow <= NightSky::shine(star, Place::OPEN).glow);
+        QVERIFY(NightSky::shine(star, Place::TEXT).core == 0 && NightSky::shine(star, Place::TEXT).glow == 0);
         glowing += star.glows ? 1 : 0;
     }
     QVERIFY2(glowing > 10 && glowing < static_cast<int>(stars.size()) / 10, qPrintable(QString::number(glowing)));
-    QVERIFY(NightSky::renderGrounds(QSize(0, 10), 1).open.isNull());
+    QVERIFY(NightSky::renderGround(QSize(0, 10), 1).isNull());
 
-    // The muted text on the lightest point of both grounds, with a star right behind it (WCAG AA: 4.5)
-    const NightSky::Grounds grounds = NightSky::renderGrounds(QSize(1245, 916), 1);
-    QCOMPARE(grounds.open.size(), QSize(1245, 916));
-    double on_sky = 21, on_card = 21;
-    for (int y = 0; y < grounds.open.height(); y += 2) {
-        for (int x = 0; x < grounds.open.width(); x += 2) {
-            const auto with_star = [](QRgb ground, double opacity, double cover) { // a white one; and the card's fill over both
-                const auto channel = [&](int value, int fill) { return qRound((value + (255 - value) * opacity) * (1 - cover) + fill * cover); };
-                return QColor(channel(qRed(ground), 11), channel(qGreen(ground), 23), channel(qBlue(ground), 39));
-            };
-            on_sky = std::min(on_sky, Contrast(QColor("#91a5bc"), with_star(grounds.open.pixel(x, y), 0.045, 0)));
-            on_card = std::min(on_card, Contrast(QColor("#91a5bc"), with_star(grounds.under_card.pixel(x, y), 0.075 / 0.45, 0.55)));
-        }
+    // Every colour of a text on the lightest point of a card on it, and the muted one of the open sky (WCAG AA: 4.5). The red of an outgoing amount has a
+    // little less on the lightest part of the Milky Way, as before.
+    const QImage ground = NightSky::renderGround(QSize(1245, 916), 1);
+    QCOMPARE(ground.size(), QSize(1245, 916));
+    QList<QColor> colours = TextColours();
+    const QColor red = GUIUtil::getThemedQColor(GUIUtil::ThemedColor::RED);
+    QCOMPARE(colours.removeAll(red), 1);
+    const double on_card = LeastOnCard(ground, colours), red_on_card = LeastOnCard(ground, {red});
+    double on_sky = 21;
+    for (int y = 0; y < ground.height(); y += 2) {
+        for (int x = 0; x < ground.width(); x += 2) on_sky = std::min(on_sky, Contrast(QColor("#91a5bc"), QColor(ground.pixel(x, y))));
     }
-    qInfo("NIGHT_SKY_CONTRAST on the sky %.2f, on a card %.2f", on_sky, on_card);
-    QVERIFY2(on_sky >= 4.5 && on_card >= 4.5, qPrintable(QString("%1 and %2").arg(on_sky).arg(on_card)));
+    qInfo("NIGHT_SKY_CONTRAST on the sky %.2f, on a card %.2f, the red there %.2f", on_sky, on_card, red_on_card);
+    QVERIFY2(on_sky >= 4.5 && on_card >= 4.5 && red_on_card >= 4.3, qPrintable(QString("%1, %2 and %3").arg(on_sky).arg(on_card).arg(red_on_card)));
 
     StarfieldWidget backdrop;
     backdrop.setObjectName("walletContainer");
@@ -7394,7 +7422,7 @@ void AbyssTests::nightSky()
             const QPoint at(static_cast<int>(backdrop.m_stars[i].at.x()), static_cast<int>(backdrop.m_stars[i].at.y()));
             if (!backdrop.rect().contains(at)) continue;
             const QRect on_page = card->isVisible() ? card->geometry() : QRect(), words = text->isVisible() ? QRect(text->mapTo(&backdrop, QPoint(0, 0)), text->size()) : QRect();
-            const Place expected = words.contains(at) ? Place::CARD_TEXT : on_page.contains(at) ? Place::CARD : Place::OPEN;
+            const Place expected = words.contains(at) ? Place::TEXT : on_page.contains(at) ? Place::CARD : Place::OPEN;
             // The text's edge is a little wider than its words.
             if (backdrop.m_star_places[i] != expected && !(words.adjusted(-2, -2, 2, 2).contains(at) && !words.contains(at))) return std::array<int, 4>{};
             ++found[static_cast<int>(expected)];
@@ -7402,7 +7430,7 @@ void AbyssTests::nightSky()
         return found;
     };
     std::array<int, 4> found = places();
-    QVERIFY2(found[int(Place::OPEN)] > 100 && found[int(Place::CARD)] > 30 && found[int(Place::CARD_TEXT)] > 30, "the stars' places");
+    QVERIFY2(found[int(Place::OPEN)] > 100 && found[int(Place::CARD)] > 30 && found[int(Place::TEXT)] > 30, "the stars' places");
     QCOMPARE(backdrop.m_wave_redraws, 1);
     const QImage still = backdrop.grab().toImage();
     QVERIFY(still == backdrop.grab().toImage());
@@ -7413,25 +7441,31 @@ void AbyssTests::nightSky()
     }
     QVERIFY(backdrop.m_star_places == judged);
     QVERIFY(still == backdrop.grab().toImage());
-    // Where words go, only their own part is painted again: the stars at its edge are judged anew, too. One stands beside these.
-    const QRect short_text(446, 470, 140, 30);
-    auto* short_words = new QLabel("words", page);
-    short_words->setWordWrap(true);
-    short_words->setGeometry(short_text);
-    short_words->show(); Settle();
-    (void)backdrop.grab();
-    for (const bool there : {true, false}) {
-        if (!there) { short_words->hide(); Settle(); }
-        int at_edge = 0;
-        for (size_t i = 0; i < backdrop.m_stars.size(); ++i) {
-            const QPoint at(static_cast<int>(backdrop.m_stars[i].at.x()), static_cast<int>(backdrop.m_stars[i].at.y()));
-            if (!short_text.adjusted(-2, -2, 2, 2).contains(at) || short_text.contains(at)) continue;
-            QVERIFY(backdrop.m_star_places[i] == (there ? Place::CARD_TEXT : Place::CARD));
-            ++at_edge;
-        }
-        QVERIFY(at_edge > 0);
+    // A star that would reach behind words, or behind those of a button, from beside them does not show. Where they go, only their own part is painted
+    // again: that star is judged anew, too, and painted as a whole.
+    const auto near_star = std::find_if(backdrop.m_stars.begin(), backdrop.m_stars.end(), [](const NightSky::Star& star) {
+        return QRect(430, 120, 150, 360).contains(star.at.toPoint()) && star.at.x() + star.radius > std::floor(star.at.x()) + 1.3;
+    });
+    QVERIFY(near_star != backdrop.m_stars.end());
+    const Place& its_place = backdrop.m_star_places[near_star - backdrop.m_stars.begin()];
+    const QRect beside(static_cast<int>(near_star->at.x()) + 1, static_cast<int>(near_star->at.y()) - 15, 90, 30);
+    const QImage without = backdrop.grab().toImage();
+    auto* words = new QLabel("words", page);
+    words->setWordWrap(true);
+    for (QWidget* widget : std::initializer_list<QWidget*>{words, new QPushButton("words", page)}) {
+        widget->setStyleSheet("color: transparent;");
+        widget->setGeometry(beside);
+        QVERIFY(its_place == Place::CARD);
+        widget->show(); Settle();
+        QVERIFY(its_place == Place::TEXT);
+        const QImage shown = backdrop.grab(beside).toImage().convertToFormat(QImage::Format_RGB32);
+        const qreal dpr = backdrop.devicePixelRatioF();
+        QVERIFY(shown == NightSky::renderGround(backdrop.m_wave.size(), dpr).convertToFormat(QImage::Format_RGB32).copy(QRect(beside.topLeft() * dpr, beside.size() * dpr)));
+        widget->hide(); Settle();
+        QVERIFY(its_place == Place::CARD);
+        QVERIFY(without == backdrop.grab().toImage());
+        delete widget;
     }
-    delete short_words; Settle();
     auto* box = new QCheckBox("a box", card); // its words count as text, too
     box->setGeometry(330, 20, 160, 300);
     box->show(); Settle();
@@ -7440,7 +7474,7 @@ void AbyssTests::nightSky()
     for (size_t i = 0; i < backdrop.m_stars.size(); ++i) {
         const QPoint at(static_cast<int>(backdrop.m_stars[i].at.x()), static_cast<int>(backdrop.m_stars[i].at.y()));
         if (!QRect(430, 120, 160, 300).contains(at)) continue;
-        QVERIFY(backdrop.m_star_places[i] == Place::CARD_TEXT);
+        QVERIFY(backdrop.m_star_places[i] == Place::TEXT);
         ++in_box;
     }
     QVERIFY2(in_box > 15, qPrintable(QString::number(in_box)));
@@ -7448,7 +7482,17 @@ void AbyssTests::nightSky()
     card->move(300, 150); Settle();
     (void)backdrop.grab();
     found = places();
-    QVERIFY2(found[int(Place::CARD_TEXT)] > 30, "the stars' places after the card has moved");
+    QVERIFY2(found[int(Place::TEXT)] > 30, "the stars' places after the card has moved");
+    {
+        // Behind the words there is the sky alone, no star, nor the glow of one beside them.
+        text->setStyleSheet("color: transparent;");
+        const QRect behind = QRect(text->mapTo(&backdrop, QPoint(0, 0)), text->size()) & backdrop.rect();
+        const QImage shown = backdrop.grab(behind).toImage().convertToFormat(QImage::Format_RGB32);
+        const qreal dpr = backdrop.devicePixelRatioF();
+        QVERIFY(shown == NightSky::renderGround(backdrop.m_wave.size(), dpr).convertToFormat(QImage::Format_RGB32).copy(QRect(behind.topLeft() * dpr, behind.size() * dpr)));
+        text->setStyleSheet(QString());
+        Settle();
+    }
     card->hide(); Settle();
     (void)backdrop.grab();
     found = places();
