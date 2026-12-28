@@ -292,7 +292,9 @@ void WalletView::refreshStakingStatus()
         status.locked = walletModel->getEncryptionStatus() == WalletModel::Locked;
         // The thread's last word on this wallet, an atomic it writes on each
         // pass: which of several wallets is really staking, and why one is not.
-        if (const std::shared_ptr<CWallet> wallet = GetWallet(name)) status.wallet_state = wallet->m_is_staking.load();
+        // Not looked up among all wallets: the thread that loads another one
+        // has the lock of them all and waits for this one.
+        if (const CWallet* wallet = walletModel->wallet().wallet()) status.wallet_state = wallet->m_is_staking.load();
     }
     overviewPage->setStakingStatus(status);
 }

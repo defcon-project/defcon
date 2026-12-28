@@ -186,6 +186,8 @@
 #include <qrencode.h>
 #endif
 
+extern RecursiveMutex cs_wallets; // the lock of all wallets, in wallet/wallet.cpp
+
 namespace {
 // All model state is disposable; the original node context is restored even
 // when a QVERIFY returns early. No real wallet or on-disk chain is opened.
@@ -11733,6 +11735,58 @@ void AbyssTests::stakingTipTime()
     QCOMPARE(window.stakingTipTime(), now - 30);
     fixture.client->m_test_hook_fill = nullptr;
     Settle();
+}
+
+// The thread that loads a wallet has the lock of all wallets and waits for the GUI thread, so the staking clock's tick must not
+// wait for that lock, nor for the staking thread that waits for it. Before, both stood still for good.
+void AbyssTests::stakingTickWhileAWalletLoads()
+{
+    const QString app_name = QCoreApplication::applicationName();
+    std::unique_ptr<const NetworkStyle> style(NetworkStyle::instantiate(Params().NetworkIDString()));
+    QCoreApplication::setApplicationName(app_name);
+    QVERIFY(style);
+    WalletFixture fixture(m_node);
+    interfaces::BlockAndHeaderTipInfo tip{};
+    BitcoinGUI window(m_node, style.get());
+    window.setClientModel(fixture.client.get(), &tip);
+    const auto detach = interfaces::MakeHandler([&window] { window.setClientModel(nullptr); });
+    window.addWallet(fixture.model.get());
+    Settle();
+
+    // Has the lock of all wallets until it goes, for 20 seconds at most, and the staking thread's list is rebuilt meanwhile
+    struct LoadingWallet {
+        std::atomic<bool> held{false};
+        std::atomic<bool> done{false};
+        std::thread loading, staking;
+        LoadingWallet() : loading([this] {
+            LOCK(cs_wallets);
+            held = true;
+            for (int i = 0; i < 2000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            held = false;
+        })
+        {
+            for (int i = 0; i < 10000 && !held; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ~LoadingWallet()
+        {
+            done = true;
+            loading.join();
+            if (staking.joinable()) staking.join();
+        }
+    } other;
+    QVERIFY(other.held);
+    window.setStakingStatus();
+    QVERIFY2(other.held, "the staking clock's tick waited for the wallet that is loaded");
+    // The balloon about a transaction, which says the wallet's name if there are several
+    window.incomingTransaction("date", BitcoinUnits::DASH, COIN, "type", "address", "label", "name");
+    window.showIncomingTransactions();
+    QVERIFY(window.incomingTransactions.empty());
+    QVERIFY2(other.held, "the balloon about a transaction waited for the wallet that is loaded");
+    // The view's part of the tick. (The window's own looks first whether the list is in use, and leaves the views out then.)
+    other.staking = std::thread([] { MultiwalletMaintenance(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300)); // it waits for the wallets now
+    window.walletFrame->setStakingStatus(OverviewPage::StakingStatus{});
+    QVERIFY2(other.held, "the staking clock's tick waited for the staking thread");
 }
 
 void AbyssTests::stakingTickNoChainWait()

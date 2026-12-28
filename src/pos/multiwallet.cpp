@@ -12,8 +12,13 @@ int stakable_sz;
 RecursiveMutex stakable_mutex;
 std::vector<CStakeWallet> stakable_wallets;
 
+// The wallets are asked for before the list's lock is taken, here and below. The thread that loads a wallet has the lock of
+// all wallets and waits for the window, and the window asks this list which wallets stake: nobody may have the list and wait
+// for the wallets.
+
 void MultiwalletInitialize()
 {
+    const std::vector<std::shared_ptr<CWallet>> loaded_wallets{GetWallets()};
     LOCK(stakable_mutex);
 
     // The miner re-enters here when ThreadStakeMiner restarts it after an
@@ -31,7 +36,7 @@ void MultiwalletInitialize()
     stakable_wallets.clear();
     const Consensus::Params& params = Params().GetConsensus();
 
-    for (auto p : GetWallets())
+    for (const auto& p : loaded_wallets)
     {
         CStakeWallet wallet(p, (Consensus::Params&) params);
         if (was_staking.count(wallet.GetName())) {
@@ -48,6 +53,7 @@ void MultiwalletInitialize()
 
 void MultiwalletMaintenance()
 {
+    const std::vector<std::shared_ptr<CWallet>> loaded_wallets{GetWallets()};
     LOCK(stakable_mutex);
 
     std::vector<CStakeWallet> temp_wallets;
@@ -57,7 +63,7 @@ void MultiwalletMaintenance()
     stakable_wallets.clear();
     const Consensus::Params& params = Params().GetConsensus();
 
-    for (auto p : GetWallets())
+    for (const auto& p : loaded_wallets)
     {
         CStakeWallet wallet(p, (Consensus::Params&) params);
         wallet.StakingDisabled();
