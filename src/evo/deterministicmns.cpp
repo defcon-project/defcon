@@ -20,6 +20,8 @@
 #include <dbwrapper.h>
 #include <script/standard.h>
 #include <shutdown.h>
+#include <span.h>
+#include <streams.h>
 #include <util/string.h>
 #include <util/time.h>
 #include <validation.h>
@@ -38,6 +40,47 @@ static const std::string DB_LIST_DIFF = "dmn_D5";
 const std::string& CDeterministicMNManager::ListSnapshotDbKey() { return DB_LIST_SNAPSHOT; }
 const std::string& CDeterministicMNManager::ListDiffDbKey() { return DB_LIST_DIFF; }
 static const std::string DB_LIST_REPAIRED = "dmn_R1";
+
+namespace {
+//! A list diff as its bytes in the database. EvoDB keeps what it was given until the next full flush and limits the
+//! serialized size of that; one updated masternode takes hundreds of bytes in a CDeterministicMNListDiff, and a few here.
+struct SerializedListDiff {
+    std::vector<unsigned char> bytes;
+
+    template <typename Stream>
+    void Serialize(Stream& s) const
+    {
+        s.write(MakeByteSpan(bytes));
+    }
+
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        bytes.resize(s.size());
+        s.read(MakeWritableByteSpan(bytes));
+    }
+};
+
+void WriteListDiff(CEvoDB& evodb, const uint256& block_hash, const CDeterministicMNListDiff& diff)
+{
+    SerializedListDiff serialized;
+    CVectorWriter{SER_DISK, CLIENT_VERSION, serialized.bytes, 0} << diff;
+    evodb.Write(std::make_pair(DB_LIST_DIFF, block_hash), serialized);
+}
+
+/** As CEvoDB::Read: false if there is no such record or it cannot be decoded; a failing database throws. */
+bool ReadListDiff(CEvoDB& evodb, const uint256& block_hash, CDeterministicMNListDiff& diff)
+{
+    SerializedListDiff serialized;
+    if (!evodb.Read(std::make_pair(DB_LIST_DIFF, block_hash), serialized)) return false;
+    try {
+        CDataStream{serialized.bytes, SER_DISK, CLIENT_VERSION} >> diff;
+    } catch (const std::exception&) {
+        return false;
+    }
+    return true;
+}
+} // namespace
 
 uint64_t CDeterministicMN::GetInternalId() const
 {
@@ -697,7 +740,7 @@ bool CDeterministicMNManager::ProcessBlock(const CBlock& block, gsl::not_null<co
         oldList = GetListForBlockInternal(pindex->pprev);
         diff = oldList.BuildDiff(newList);
 
-        m_evoDb.Write(std::make_pair(DB_LIST_DIFF, newList.GetBlockHash()), diff);
+        WriteListDiff(m_evoDb, newList.GetBlockHash(), diff);
         if ((nHeight % DISK_SNAPSHOT_PERIOD) == 0 || pindex->pprev == m_initial_snapshot_index) {
             m_evoDb.Write(std::make_pair(DB_LIST_SNAPSHOT, newList.GetBlockHash()), newList);
             mnListsCache.emplace(newList.GetBlockHash(), newList);
@@ -748,7 +791,7 @@ bool CDeterministicMNManager::UndoBlock(gsl::not_null<const CBlockIndex*> pindex
     CDeterministicMNListDiff diff;
     {
         LOCK(cs);
-        if (!m_evoDb.Read(std::make_pair(DB_LIST_DIFF, blockHash), diff) && pindex->pprev != nullptr &&
+        if (!ReadListDiff(m_evoDb, blockHash, diff) && pindex->pprev != nullptr &&
             DeploymentActiveAt(*pindex, Params().GetConsensus(), Consensus::DEPLOYMENT_DIP0003)) {
             // Every block connected with DIP0003 active stored a diff (see GetListForBlockInternal), so a
             // missing or unreadable one is damaged local history, not a block without changes: taken as
@@ -1221,7 +1264,7 @@ CDeterministicMNList CDeterministicMNManager::GetListForBlockInternal(gsl::not_n
         }
 
         CDeterministicMNListDiff diff;
-        if (!m_evoDb.Read(std::make_pair(DB_LIST_DIFF, pindex->GetBlockHash()), diff)) {
+        if (!ReadListDiff(m_evoDb, pindex->GetBlockHash(), diff)) {
             // Every block connected with DIP0003 active stores a diff, so only
             // the block the list starts after -- the last one before activation,
             // or genesis -- may have neither a snapshot nor a diff. Above it the
@@ -2334,7 +2377,7 @@ CDeterministicMNManager::RecalcDiffsResult CDeterministicMNManager::RecalculateA
                 for (int nHeight = tail_start->nHeight + 1; nHeight <= stop_index->nHeight; ++nHeight) {
                     const CBlockIndex* pIndex = stop_index->GetAncestor(nHeight);
                     CDeterministicMNListDiff diff;
-                    if (!pIndex || !m_evoDb.Read(std::make_pair(DB_LIST_DIFF, pIndex->GetBlockHash()), diff)) {
+                    if (!pIndex || !ReadListDiff(m_evoDb, pIndex->GetBlockHash(), diff)) {
                         result.verification_errors.push_back(
                             strprintf("Failed to read diff at height %d past the last snapshot", nHeight));
                         break;
@@ -2495,7 +2538,7 @@ bool CDeterministicMNManager::VerifySnapshotPair(
             }
 
             CDeterministicMNListDiff diff;
-            if (!m_evoDb.Read(std::make_pair(DB_LIST_DIFF, pIndex->GetBlockHash()), diff)) {
+            if (!ReadListDiff(m_evoDb, pIndex->GetBlockHash(), diff)) {
                 result.verification_errors.push_back(strprintf("Failed to read diff at height %d", nHeight));
                 return false;
             }
