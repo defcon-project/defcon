@@ -62,7 +62,8 @@ void setDormantForTests(bool dormant);
  *
  * While the sky rests (SkyTiers::dormant) the widget shows the wave backdrop
  * instead: one still picture (WaveBackdrop) for the area beside the sidebar,
- * no star field, no timer.
+ * no star field, no timer. Under the page cards, which are matte glass, it
+ * shows a blurred copy of that picture.
  */
 class StarfieldWidget : public QWidget
 {
@@ -76,6 +77,10 @@ public:
      *  sky's level and animation settings are kept and not shown. */
     void setWaves(bool waves);
     bool waves() const { return m_waves; }
+    /** A page card that is matte glass in Abyss: the backdrop of the window it
+     *  is in paints the blurred waves under it, wherever it stands by then. The
+     *  card's own fill, of the stylesheet, lets them through. */
+    static void addGlassCard(QWidget* card);
     /** Off freezes motion and settles twinkle, and the sky keeps the time it
      *  had. On resumes continuously; the sky and the Moon catch up to the
      *  current date on the next tick. */
@@ -162,6 +167,7 @@ private:
     void paintMilkyWay(QPainter& painter, const Projection& projection, qreal strength) const;
     void paintMoon(QPainter& painter);
     void paintScene(QPainter& painter);
+    void paintGlass(QPainter& painter, const QRect& area, const QRegion& region);
     void invalidateImages();
 
     QVector<Star> m_stars;
@@ -172,6 +178,8 @@ private:
     QPixmap m_wave;           //!< The wave backdrop for m_wave_area's size and the pixel ratio.
     QRect m_wave_area;        //!< Where the wave backdrop was last painted.
     int m_wave_redraws{0};    //!< How often the wave backdrop was computed; tests watch it.
+    QPixmap m_glass;          //!< Its blurred copy, for the same size and pixel ratio, once a card needs it.
+    int m_glass_redraws{0};   //!< How often that was computed; tests watch it.
     QImage m_nebula;          //!< The level 7 cloud at its quarter resolution, computed once.
     qint64 m_clock_reference_ms{0};
     QTimer* m_timer{nullptr};

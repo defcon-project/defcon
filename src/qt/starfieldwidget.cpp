@@ -25,6 +25,7 @@
 #include <QTimeZone>
 #include <QTimer>
 #include <QToolBar>
+#include <QTransform>
 
 #include <algorithm>
 #include <array>
@@ -1017,6 +1018,54 @@ void StarfieldWidget::paintComet(QPainter& painter, qint64 motion_ms) const
     painter.drawEllipse(head, 9, 9);
 }
 
+namespace {
+//! The corners of the page cards in the stylesheet
+constexpr qreal CARD_RADIUS = 10;
+
+QVector<QWidget*>& glassCards()
+{
+    static QVector<QWidget*> cards;
+    return cards;
+}
+} // namespace
+
+void StarfieldWidget::addGlassCard(QWidget* card)
+{
+    if (glassCards().contains(card)) return;
+    glassCards().append(card);
+    QObject::connect(card, &QObject::destroyed, [card] { glassCards().removeOne(card); });
+}
+
+void StarfieldWidget::paintGlass(QPainter& painter, const QRect& area, const QRegion& region)
+{
+    // A card is not opaque, so Qt repaints what is under it whenever it moves,
+    // changes its size, appears or goes: its place is looked up then.
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (const QWidget* card : glassCards()) {
+        if (!card->isVisible() || !isAncestorOf(card)) continue;
+        const QRect place(card->mapTo(this, QPoint(0, 0)), card->size());
+        QRect shown = place & area; // a scroll area cuts it off
+        for (const QWidget* up = card->parentWidget(); up != this; up = up->parentWidget()) shown &= QRect(up->mapTo(this, QPoint(0, 0)), up->size());
+        if (!region.intersects(shown)) continue;
+        if (m_glass.isNull()) {
+            QImage blurred = WaveBackdrop::renderBlurred(m_wave.size(), m_wave.devicePixelRatioF());
+            if (blurred.isNull()) break; // then the cards let the waves through as they are
+            blurred.setDevicePixelRatio(1); // a brush goes by the pixels, scaled below
+            m_glass = QPixmap::fromImage(blurred);
+            ++m_glass_redraws;
+        }
+        QBrush brush(m_glass);
+        const qreal scale = 1 / m_wave.devicePixelRatioF();
+        brush.setTransform(QTransform::fromTranslate(area.left(), area.top()).scale(scale, scale));
+        painter.setClipRect(shown);
+        painter.setBrush(brush);
+        painter.drawRoundedRect(place, CARD_RADIUS, CARD_RADIUS);
+    }
+    painter.restore();
+}
+
 void StarfieldWidget::paintEvent(QPaintEvent* event)
 {
     // A stylesheet does not paint a QWidget subclass automatically. Ask the
@@ -1034,6 +1083,7 @@ void StarfieldWidget::paintEvent(QPaintEvent* event)
         if (m_wave.size() != pixels || !qFuzzyCompare(m_wave.devicePixelRatioF(), dpr)) {
             m_wave = QPixmap::fromImage(WaveBackdrop::render(pixels, dpr));
             ++m_wave_redraws;
+            m_glass = QPixmap();
         }
         // The sidebar moved the area (a wider wallet selector, a layout
         // direction): this event may cover a part only, the rest follows.
@@ -1042,6 +1092,7 @@ void StarfieldWidget::paintEvent(QPaintEvent* event)
             update();
         }
         painter.drawPixmap(area.topLeft(), m_wave);
+        paintGlass(painter, area, event->region());
         return;
     }
     if (!m_steady.isNull() && !qFuzzyCompare(m_steady.devicePixelRatioF(), devicePixelRatioF())) invalidateImages();
@@ -1189,6 +1240,7 @@ void StarfieldWidget::invalidateImages()
     m_moon = QPixmap();
     m_moon_phase_bucket = -1;
     m_wave = QPixmap();
+    m_glass = QPixmap();
 }
 
 void StarfieldWidget::dropField()
