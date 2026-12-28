@@ -127,7 +127,9 @@ bool CCoinJoinBroadcastTx::IsValidStructure() const
     if (tx->vin.size() != tx->vout.size()) {
         return false;
     }
-    if (tx->vin.size() < size_t(CoinJoin::GetMinPoolParticipants())) {
+    // On a devnet two were enough in earlier versions, and still are for a masternode that runs one: whoever relays such a mix is not to blame.
+    const int participants{Params().IsTestChain() ? 2 : CoinJoin::GetMinPoolParticipants()};
+    if (tx->vin.size() < size_t(participants)) {
         return false;
     }
     if (tx->vin.size() > CoinJoin::GetMaxPoolInputOutputCount()) {
