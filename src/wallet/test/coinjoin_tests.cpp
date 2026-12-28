@@ -1290,6 +1290,37 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_a_failed_backup_is_not_forgotten, CTransactionB
     BOOST_CHECK(nWalletBackups == -1);
 }
 
+// An unlock that turns the backups on again keeps as many as the start does: as many as were asked for, ten at most, also for a number that no int holds.
+BOOST_FIXTURE_TEST_CASE(coinjoin_an_unlock_keeps_as_many_backups_as_the_start, CTransactionBuilderTestSetup)
+{
+    // The settings that are forced here outlive a fixture: the next test in the same process would have them, too.
+    struct RestoreOptions {
+        const int backups{nWalletBackups};
+        std::map<std::string, util::SettingsValue> forced;
+        RestoreOptions() { gArgs.LockSettings([this](const util::Settings& settings) { forced = settings.forced_settings; }); }
+        ~RestoreOptions()
+        {
+            nWalletBackups = backups;
+            gArgs.LockSettings([this](util::Settings& settings) { settings.forced_settings = forced; });
+        }
+    } restore_options;
+    gArgs.ForceSetArg("-keypool", "2");
+    const SecureString passphrase{"coinjoin-test-passphrase"};
+    CWallet locked(m_node.chain.get(), m_node.coinjoin_loader.get(), "locked", std::make_unique<BackedUpDatabase>());
+    WITH_LOCK(locked.cs_wallet, locked.SetupLegacyScriptPubKeyMan());
+    BOOST_REQUIRE(locked.EncryptWallet(passphrase));
+    const std::vector<std::pair<std::string, int>> asked_and_kept{{"1", 1}, {"10", 10}, {"11", 10}, {"20", 10}, {"3000000000", 10}, {"4294967296", 10}, {"0", 0}, {"-5", 0}};
+    for (const auto& [asked, kept] : asked_and_kept) {
+        gArgs.ForceSetArg("-createwalletbackups", asked);
+        BOOST_REQUIRE(CWallet::InitAutoBackup());
+        BOOST_CHECK_EQUAL(nWalletBackups.load(), kept);
+        BOOST_REQUIRE(locked.Lock());
+        if (kept > 0) nWalletBackups = -2; // as the backup of a locked wallet leaves it: where none is asked for, none is made
+        BOOST_CHECK(locked.Unlock(passphrase));
+        BOOST_CHECK_EQUAL(nWalletBackups.load(), kept);
+    }
+}
+
 // What mixing does now, and since when the wallet has finished no mix.
 BOOST_FIXTURE_TEST_CASE(coinjoin_what_mixing_does, CTransactionBuilderTestSetup)
 {
