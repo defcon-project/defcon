@@ -110,6 +110,7 @@ private Q_SLOTS:
     void coinJoinProgressWithoutInputs();
     void coinJoinTargetWithLargeCoins();
     void coinJoinAsksForStakes();
+    void coinJoinAsksForTarget();
     void sendBalanceKeyless();
     void balanceBlankLine();
     void stakingWindow();

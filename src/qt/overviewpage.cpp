@@ -2463,21 +2463,43 @@ void OverviewPage::toggleCoinJoin(){
             return;
         }
 
+        const auto ask = [&](const QString& question, const QString& details = {}) {
+            QMessageBox box(QMessageBox::Question, strCoinJoinName, question, QMessageBox::Yes | QMessageBox::Cancel, this);
+            box.setDefaultButton(QMessageBox::Cancel);
+            if (!details.isEmpty()) box.setDetailedText(details);
+            return box.exec() == QMessageBox::Yes;
+        };
+        // A command can have started the mixing while a question was open, or unloaded the wallet: nothing is started then.
+        const auto still_off = [&] { return walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); }) && !mixing; };
+
+        // A target that the wallet has chosen is asked for once, and again when it is a larger one. The default needs no question: it is what a
+        // version that chooses none has saved by itself.
+        int nAgreed{std::max(QSettings().value("nCoinJoinAutomaticConfirmed").toInt(), DEFAULT_COINJOIN_AMOUNT)};
+        const auto target_agreed = [&] {
+            while (still_off()) { // a command can start it while the question is open, and the target can grow
+                const interfaces::WalletMixingProgress chosen{walletModel->wallet().getMixingProgress()};
+                const int nTarget{int(chosen.target / COIN)};
+                if (!chosen.automatic_target || nTarget <= nAgreed) return true;
+                // Discreet mode hides it on the page, too, as it tells about how much the wallet has: only the details name it, which the user has to open.
+                const QString zeros{"." + QString(BitcoinUnits::decimals(nDisplayUnit), '0')};
+                const QString strTarget{m_privacy ? "#### " + BitcoinUnits::name(nDisplayUnit) :
+                                                    BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, chosen.target, false, BitcoinUnits::SeparatorStyle::ALWAYS).remove(zeros)};
+                if (!ask(tr("The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.<br><br>"
+                            "You can set another target balance in Options.<br><br>Do you want to start mixing?").arg(strTarget),
+                         m_privacy ? BitcoinUnits::formatWithUnit(nDisplayUnit, chosen.target, false, BitcoinUnits::SeparatorStyle::ALWAYS).remove(zeros) : QString())) return false;
+                nAgreed = nTarget;
+                QSettings().setValue("nCoinJoinAutomaticConfirmed", nTarget);
+            }
+            return false;
+        };
+        if (!target_agreed()) return;
+
         // A tenth is what the automatic target of a larger balance takes.
         int nStakeLost{0};
         walletModel->withCoinJoin([&](auto& client) { nStakeLost = client.getStakeLostPercent(); });
         if (nStakeLost > 10 &&
-            QMessageBox::question(this, strCoinJoinName,
-                tr("Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.<br><br>"
-                   "A smaller target balance in Options can take less.<br><br>Do you want to start mixing?").arg(nStakeLost),
-                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
-            return;
-        }
-        // A command can have started it while the question was open: what follows would stop it then.
-        if (nStakeLost > 10) {
-            walletModel->withCoinJoin([&](auto& client) { mixing = client.isMixing(); });
-            if (mixing) return;
-        }
+            (!ask(tr("Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.<br><br>"
+                     "A smaller target balance in Options can take less.<br><br>Do you want to start mixing?").arg(nStakeLost)) || !still_off())) return;
 
         // if wallet is locked, ask for a passphrase
         if (walletModel->getEncryptionStatus() == WalletModel::Locked)
@@ -2495,18 +2517,21 @@ void OverviewPage::toggleCoinJoin(){
             }
         }
 
+        // The wallet can have received more while the question about the staking was open, or the passphrase was typed. From here on the target follows the
+        // balance without a question, as it does while mixing runs: each attempt to make coins looks at it anew.
+        if (!target_agreed()) return;
     }
 
     walletModel->withCoinJoin([&](auto& client) {
         client.resetCachedBlocks();
-        if (client.isMixing()) {
+        if (mixing) { // what the button said, whatever a command has done since
             ui->toggleCoinJoin->setText(tr("Start %1").arg(strCoinJoinName));
             client.resetPool();
             client.stopMixing();
             m_coinjoin_stopped = false; // not by itself
         } else {
-            ui->toggleCoinJoin->setText(tr("Stop %1").arg(strCoinJoinName));
             client.startMixing();
+            ui->toggleCoinJoin->setText((client.isMixing() ? tr("Stop %1") : tr("Start %1")).arg(strCoinJoinName));
         }
         m_coinjoin_mixing = client.isMixing();
     });
