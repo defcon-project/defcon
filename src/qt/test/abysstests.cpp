@@ -971,11 +971,12 @@ void AbyssTests::overviewResponsive()
                 QCOMPARE(total->font().pointSizeF(), fitted);
                 // At 2560px a large scaled duffs amount and watch-only column
                 // can still require shrinking. Give the cap test enough room
-                // and assert that premise, independently of the no-clip cases.
-                page.resize(4096, 850);
+                // and assert that premise, independently of the no-clip cases:
+                // the page leaves out the total's indent and two pixels more.
+                page.resize(5120, 850);
                 Settle();
                 const QFont cap = GUIUtil::getFont(GUIUtil::FontWeight::Bold, false, 26);
-                QVERIFY(QFontMetricsF(cap).horizontalAdvance(total->text()) <= total->contentsRect().width() - 2 * total->margin());
+                QVERIFY(QFontMetricsF(cap).horizontalAdvance(total->text()) <= total->contentsRect().width() - 2 * total->margin() - std::max(0, total->indent()) - 2);
                 QVERIFY(total->height() >= total->minimumSizeHint().height());
                 QCOMPARE(total->font().pointSizeF(), cap.pointSizeF());
             }
