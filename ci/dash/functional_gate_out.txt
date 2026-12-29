@@ -127,7 +127,6 @@ p2p_ibd_txrelay.py
 p2p_initial_headers_sync.py
 p2p_invalid_locator.py
 p2p_invalid_messages.py
-p2p_leak.py
 p2p_leak_tx.py
 p2p_message_capture.py
 p2p_net_deadlock.py
@@ -135,7 +134,6 @@ p2p_nobloomfilter_messages.py
 p2p_node_network_limited.py
 p2p_permissions.py
 p2p_ping.py
-p2p_quorum_data.py
 p2p_sendtxrcncl.py
 p2p_timeouts.py
 p2p_v2_misbehaving.py

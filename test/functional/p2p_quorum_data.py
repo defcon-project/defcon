@@ -3,6 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+import copy
 import time
 
 from test_framework.messages import msg_qgetdata, msg_qwatch
@@ -56,16 +57,11 @@ def assert_qdata(qdata, qgetdata, error, len_vvec=0, len_contributions=0):
 
 def wait_for_banscore(node, peer_id, expected_score):
     def get_score():
-        for peer in node.getpeerinfo():
-            if peer["id"] == peer_id:
-                if (peer["banscore"] == expected_score):
-                    # The score matches the one we expected.
-                    # Wait a bit to make sure it won't change
-                    # to avoid false positives.
-                    time.sleep(1)
-                return peer["banscore"]
-        return None
-    wait_until_helper(lambda: get_score() == expected_score, timeout=6)
+        return next((peer["banscore"] for peer in node.getpeerinfo() if peer["id"] == peer_id), None)
+    wait_until_helper(lambda: get_score() == expected_score, timeout=6, timeout_factor=node.timeout_factor)
+    # Wait a bit, and look again, to make sure that it does not change
+    time.sleep(1)
+    assert_equal(get_score(), expected_score)
 
 
 def p2p_connection(node, uacomment=None):
@@ -81,7 +77,7 @@ def get_p2p_id(node, uacomment=None):
                 if p["subver"] == p2p.strSubVer:
                     return p["id"]
         return None
-    wait_until_helper(lambda: get_id() is not None, timeout=10)
+    wait_until_helper(lambda: get_id() is not None, timeout=10, timeout_factor=node.timeout_factor)
     return get_id()
 
 
@@ -106,7 +102,8 @@ class QuorumDataInterface(P2PInterface):
             assert_qdata(self.get_qdata(), qgetdata, expected_error, len_vvec, len_contributions)
 
     def wait_for_qmessage(self, message=None, timeout=3, message_expected=True):
-        wait_until_helper(lambda: self.message_count[message] > 0, timeout=timeout, lock=p2p_lock, do_assert=message_expected)
+        wait_until_helper(lambda: self.message_count[message] > 0, timeout=timeout, lock=p2p_lock, do_assert=message_expected,
+                          timeout_factor=self.timeout_factor if message_expected else 1)
         if not message_expected:
             assert self.message_count[message] == 0
         self.message_count[message] = 0
@@ -210,26 +207,23 @@ class QuorumDataMessagesTest(DashTestFramework):
             force_request_expire()
             assert mn1.node.quorum("getdata", id_p2p_mn1, 100, quorum_hash, 0x03, mn1.proTxHash)
             p2p_mn1.wait_for_qmessage("qgetdata")
-            qdata_invalid_request = qdata_valid
+            qdata_invalid_request = copy.deepcopy(qdata_valid)
             qdata_invalid_request.data_mask = 2
             p2p_mn1.send_message(qdata_invalid_request)
             wait_for_banscore(mn1.node, id_p2p_mn1, 30)
-            # - Invalid verification vector
-            force_request_expire()
-            assert mn1.node.quorum("getdata", id_p2p_mn1, 100, quorum_hash, 0x03, mn1.proTxHash)
-            p2p_mn1.wait_for_qmessage("qgetdata")
-            qdata_invalid_vvec = qdata_valid
-            qdata_invalid_vvec.quorum_vvec.pop()
-            p2p_mn1.send_message(qdata_invalid_vvec)
-            wait_for_banscore(mn1.node, id_p2p_mn1, 40)
-            # - Invalid contributions
-            force_request_expire()
-            assert mn1.node.quorum("getdata", id_p2p_mn1, 100, quorum_hash, 0x03, mn1.proTxHash)
-            p2p_mn1.wait_for_qmessage("qgetdata")
-            qdata_invalid_contribution = qdata_valid
-            qdata_invalid_contribution.enc_contributions.pop()
-            p2p_mn1.send_message(qdata_invalid_contribution)
-            wait_for_banscore(mn1.node, id_p2p_mn1, 50)
+            # - A verification vector, then contributions, of a wrong size: the peer is dropped at once
+            for part in ("quorum_vvec", "enc_contributions"):
+                force_request_expire()
+                assert mn1.node.quorum("getdata", id_p2p_mn1, 100, quorum_hash, 0x03, mn1.proTxHash)
+                p2p_mn1.wait_for_qmessage("qgetdata")
+                qdata_invalid_size = copy.deepcopy(qdata_valid)
+                getattr(qdata_invalid_size, part).pop()
+                with mn1.node.assert_debug_log([f"invalid {'quorum verification' if part == 'quorum_vvec' else 'encrypted contribution'} vector size"], timeout=10):
+                    p2p_mn1.send_message(qdata_invalid_size)
+                    p2p_mn1.wait_for_disconnect()
+                p2p_mn1 = p2p_connection(mn1.node)
+                id_p2p_mn1 = get_p2p_id(mn1.node)
+                mnauth(mn1.node, id_p2p_mn1, fake_mnauth_1[0], fake_mnauth_1[1])
             mn1.node.disconnect_p2ps()
             mn2.node.disconnect_p2ps()
 
@@ -242,6 +236,11 @@ class QuorumDataMessagesTest(DashTestFramework):
             qgetdata_invalid_quorum = msg_qgetdata(int(mn2.node.getblockhash(0), 16), 100, 0x01, protx_hash_int)
             qgetdata_invalid_no_member = msg_qgetdata(quorum_hash_int, 100, 0x02, quorum_hash_int)
             p2p_mn2.test_qgetdata(qgetdata_invalid_type, QUORUM_TYPE_INVALID)
+            # No quorum of an unknown type can exist, so the peer is answered and then dropped. The other errors can be honest.
+            p2p_mn2.wait_for_disconnect()
+            p2p_mn2 = p2p_connection(mn2.node)
+            id_p2p_mn2 = get_p2p_id(mn2.node)
+            mnauth(mn2.node, id_p2p_mn2, fake_mnauth_2[0], fake_mnauth_2[1])
             p2p_mn2.test_qgetdata(qgetdata_invalid_block, QUORUM_BLOCK_NOT_FOUND)
             p2p_mn2.test_qgetdata(qgetdata_invalid_quorum, QUORUM_NOT_FOUND)
             p2p_mn2.test_qgetdata(qgetdata_invalid_no_member, MASTERNODE_IS_NO_MEMBER)
@@ -369,9 +368,10 @@ class QuorumDataMessagesTest(DashTestFramework):
 
         def test_watchquorums():
             self.log.info("Test -watchquorums support")
-            for extra_args in [[], ["-watchquorums"]]:
+            for watching in (False, True):  # on by default (DEFAULT_WATCH_QUORUMS)
+                unwanted = 0 if watching else 10
                 force_request_expire()
-                self.restart_node(0, self.extra_args[0] + extra_args)
+                self.restart_node(0, self.extra_args[0] + ([] if watching else ["-watchquorums=0"]))
                 for i in range(self.num_nodes - 1):
                     self.connect_nodes(0, i + 1)
                 p2p_node0 = p2p_connection(node0)
@@ -384,11 +384,11 @@ class QuorumDataMessagesTest(DashTestFramework):
                 assert node0.quorum("getdata", id_p2p_node0, 100, quorum_hash, 0x01)
                 p2p_node0.wait_for_qmessage("qgetdata")
                 p2p_node0.send_message(p2p_mn2.get_qdata())
-                wait_for_banscore(node0, id_p2p_node0, (1 - len(extra_args)) * 10)
+                wait_for_banscore(node0, id_p2p_node0, unwanted)
                 # Non-masternodes should bump peer's score for qwatch no matter
                 # whether they (non-masternodes) are watching or not.
                 p2p_node0.send_message(msg_qwatch())
-                wait_for_banscore(node0, id_p2p_node0, (1 - len(extra_args)) * 10 + 10)
+                wait_for_banscore(node0, id_p2p_node0, unwanted + 10)
                 node0.disconnect_p2ps()
                 mn2.node.disconnect_p2ps()
 
