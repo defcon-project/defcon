@@ -112,8 +112,18 @@ PeerMsgRet CCoinJoinClientQueueManager::ProcessDSQueue(const CNode& peer, CConnm
             return tl::unexpected{10};
         }
 
-        // Only one of the sessions there submits below, but the wait is over for each.
-        if (dsq.fReady) m_walletman.ForEachCJClientMan([&dmn](auto& clientman) { clientman->QueueReady(dmn->proTxHash); });
+        if (dsq.fReady) {
+            {
+                // Nobody begins to help the queue from here on: for a request that comes after its mix the masternode would open a new one. The message can be late,
+                // and the next queue there open by now: it is about one that was announced in an earlier second, for the same amount.
+                LOCK(cs_vecqueue);
+                for (auto& queue : vecCoinJoinQueue) {
+                    if (!queue.fReady && queue.masternodeOutpoint == dsq.masternodeOutpoint && queue.nDenom == dsq.nDenom && queue.nTime < dsq.nTime) queue.fFull = true;
+                }
+            }
+            // Only one of the sessions there submits below, but the wait is over for each: also for one that has begun just before the mark.
+            m_walletman.ForEachCJClientMan([&dmn](auto& clientman) { clientman->QueueReady(dmn->proTxHash); });
+        }
 
         // if the queue is ready, submit if we can
         if (dsq.fReady &&
@@ -1478,7 +1488,7 @@ bool CCoinJoinClientSession::HelpOthers(ChainstateManager& chainman, const CTxMe
     // Those that the walk for its own coins has tried and passed in this attempt, then the others
     std::vector<CCoinJoinQueue> queues;
     std::copy_if(of_others.begin(), of_others.end(), std::back_inserter(queues), [&](const CCoinJoinQueue& dsq) {
-        return coins.count(dsq.nDenom) > 0 && !dsq.fReady && GetAdjustedTime() <= dsq.nTime + MAX_AGE;
+        return coins.count(dsq.nDenom) > 0 && !dsq.fFull && !dsq.fReady && GetAdjustedTime() <= dsq.nTime + MAX_AGE;
     });
     const size_t tried{queues.size()};
     const auto untried{m_queueman->GetQueuesToHelp(bits, MAX_AGE)};
@@ -1509,7 +1519,7 @@ bool CCoinJoinClientSession::HelpOthers(ChainstateManager& chainman, const CTxMe
         if (!prepared && PrepareAttempt(chainman, mempool, m_wallet->GetBalance().m_denominated_untrusted_pending, /*fOrdinaryCollateralOnly=*/true,
                                         /*past_target=*/true)) return false;
     }
-    if (static_cast<size_t>(it - queues.begin()) >= tried && !m_queueman->TryQueue(dsq)) {
+    if (!m_queueman->TryQueue(dsq, /*again=*/static_cast<size_t>(it - queues.begin()) < tried)) {
         if (!prepared) UnlockCoins();
         return false;
     }
