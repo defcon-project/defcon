@@ -286,7 +286,8 @@ void CommandBrowser::load()
             if (m_entries[i].topic != topic) continue;
             auto* item = new QTreeWidgetItem(group, {m_entries[i].name});
             item->setData(0, ENTRY_ROLE, static_cast<uint>(i));
-            item->setToolTip(0, m_entries[i].summary);
+            // As rich text, whose lines Qt wraps: some are several hundred letters long. Some commands have none.
+            if (!m_entries[i].summary.isEmpty()) item->setToolTip(0, "<qt>" + GUIUtil::HtmlEscape(m_entries[i].summary) + "</qt>");
         }
         group->setExpanded(featuredTopics().contains(topic));
     }

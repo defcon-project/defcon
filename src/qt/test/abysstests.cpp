@@ -16030,6 +16030,51 @@ void AbyssTests::coinJoinGoalOnCard()
     QVERIFY2(!box->isVisible() && line->isVisible() && line->text().contains("####"), qPrintable(line->text()));
     page.setPrivacy(false); Settle();
     QVERIFY(box->isVisible());
+
+    // The line names the target with the rounds in each unit, also in the one that has no decimals.
+    const auto shown = [line] {
+        QTextDocument document;
+        document.setHtml(line->text());
+        return document.toPlainText().remove(' ').remove(QChar(0x2009));
+    };
+    const auto after_amount = [](int display, int rounds) { return QString(BitcoinUnits::name(display) + "/" + OverviewPage::tr("%n Rounds", "", rounds).remove(' ')); };
+    const auto as_set = [&](int goal, int display, int rounds) { return QString(QString::number(goal * COIN / BitcoinUnits::factor(display)) + after_amount(display, rounds)); };
+    const int unit_before{fixture.options->getDisplayUnit()}, rounds_before{options.getRounds()};
+    const auto restore_rounds = interfaces::MakeHandler([&options, rounds_before] { options.setRounds(rounds_before); });
+    for (const int display : {BitcoinUnits::DASH, BitcoinUnits::duffs}) {
+        fixture.options->setDisplayUnit(display);
+        options.setAmount(7000);
+        tick();
+        const QString worked_out{shown()}; // about 5, which is what it has
+        QVERIFY2(line->isVisible() && worked_out.endsWith(after_amount(display, rounds_before)) && worked_out != as_set(7000, display, rounds_before), qPrintable(line->text()));
+        // While mixing is on and the node is behind, a command sets other rounds, or the user another unit, or a command another target: the line has that,
+        // and what was worked out again once it is as it was. The page's timer does that, which goes no further during the sync.
+        fixture.model->withCoinJoin([](auto& client) { client.startMixing(); });
+        tick();
+        node.mn_sync->Reset(/*fForce=*/true, /*fNotifyReset=*/false);
+        QVERIFY(!fixture.client->masternodeSync().isBlockchainSynced());
+        const auto timer = [&page] { page.coinJoinStatus(); Settle(); };
+        options.setRounds(rounds_before + 1);
+        timer();
+        QVERIFY2(!box->isVisible() && line->toolTip().isEmpty() && shown() == as_set(7000, display, rounds_before + 1), qPrintable(line->text()));
+        options.setRounds(rounds_before);
+        timer();
+        QVERIFY2(shown() == worked_out, qPrintable(line->text()));
+        fixture.options->setDisplayUnit(BitcoinUnits::mDASH); Settle();
+        QVERIFY2(shown() == as_set(7000, BitcoinUnits::mDASH, rounds_before), qPrintable(line->text()));
+        fixture.options->setDisplayUnit(display);
+        timer();
+        QVERIFY2(shown() == worked_out, qPrintable(line->text()));
+        options.setAmount(8000);
+        timer();
+        QVERIFY2(shown() == as_set(8000, display, rounds_before) && line->toolTip().isEmpty(), qPrintable(line->text()));
+        fixture.model->withCoinJoin([](auto& client) { client.stopMixing(); });
+        while (!fixture.client->masternodeSync().isBlockchainSynced()) node.mn_sync->SwitchToNextAsset();
+    }
+    fixture.options->setDisplayUnit(unit_before);
+    options.setAmount(7000);
+    tick();
+    QVERIFY(box->isVisible());
     Theme("Light"); Settle();
     QVERIFY(field->isHidden() && line->parentWidget() == page.findChild<QFrame*>("frameCoinJoin"));
     Theme("Abyss"); Settle(); tick();
