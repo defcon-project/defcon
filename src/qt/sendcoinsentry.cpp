@@ -137,9 +137,6 @@ SendCoinsEntry::SendCoinsEntry(QWidget* parent) :
 
     // normal dash address field
     GUIUtil::setupAddressWidget(ui->payTo, this, true);
-    // Without the focus proxy that this sets: Tab stops at a widget that hands the focus on, and this one, at the end of
-    // the page's chain, led back to its address. setFocus() below goes to the address itself.
-    setFocusProxy(nullptr);
 
     GUIUtil::setFont({ui->payToLabel,
                      ui->labellLabel,

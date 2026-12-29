@@ -183,6 +183,8 @@ namespace GUIUtil
     QFont fixedPitchFont(bool use_embedded_font = false);
 
     // Set up widget for address
+    // (No focus proxy of the parent: the Tab key stops at a widget that hands its focus on, and would go to the address from the parent's
+    // last field, over those before the address.)
     void setupAddressWidget(QValidatedLineEdit *widget, QWidget *parent, bool fAllowURI = false);
 
     // Setup appearance settings if not done yet
@@ -624,17 +626,23 @@ namespace GUIUtil
 
     typedef ClickableProgressBar ProgressBar;
 
+    /**
+     * The delegate of a form's QDataWidgetMapper with manual submit. It keeps the Tab key in a field whose text is not
+     * acceptable yet. With `tab_moves_on` the key goes on like in any other field: only for a form that checks each of
+     * its fields when it is saved (the options do not check the range of a proxy port there).
+     */
     class ItemDelegate : public QItemDelegate
     {
         Q_OBJECT
     public:
-        ItemDelegate(QObject* parent) : QItemDelegate(parent) {}
+        explicit ItemDelegate(QObject* parent, bool tab_moves_on = false) : QItemDelegate(parent), m_tab_moves_on(tab_moves_on) {}
 
     Q_SIGNALS:
         void keyEscapePressed();
 
     private:
         bool eventFilter(QObject *object, QEvent *event) override;
+        const bool m_tab_moves_on;
     };
 
     // Fix known bugs in QProgressDialog class.
