@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>سماء الليل:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>دع بعض أخفت النجوم في خلفية Abyss تتوهج وتخفت برفق. عند تعطيل هذا الخيار تبقى السماء وتتوقف الحركة.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>تحريك</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>توليد مفتاح HD &lt;b&gt;مفعّل&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>لا تشارك أي محفظة في التحصيص (%n)</numerusform><numerusform>تشارك محفظة واحدة (%n) في التحصيص</numerusform><numerusform>تشارك محفظتان (%n) في التحصيص</numerusform><numerusform>تشارك %n محافظ في التحصيص</numerusform><numerusform>تشارك %n محفظةً في التحصيص</numerusform><numerusform>تشارك %n محفظة في التحصيص</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>التحصيص متعثر</translation>
@@ -1563,17 +1559,20 @@
         <translation>لم تُحدَّد بعد في هذا الإصدار الكتلة التي يبدأ عندها خلط هذه الفئات.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;أساسيات %1&lt;/h3&gt;&lt;p&gt;تجعل ميزة %1 تتبّع مصدر عملات DFCN التي تملكها أصعب بكثير. فهي تخلط عملاتك بعملات مستخدمين آخرين لشبكة DeFCoN في معاملات مشتركة. لا تغادر عملاتك محفظتك أبدًا، ولا يستطيع إنفاقها سواك.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;كيف يعمل الخلط&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;تقسّم محفظتك جزءًا من رصيدك إلى فئات قياسية تزيد قيمها قليلًا على 0.001 و0.01 و0.1 و1 و10 DFCN، مثل 10.0001 DFCN. يستخدم الجميع الفئات نفسها، فتبدو العملات متشابهة.&lt;/li&gt;&lt;li&gt;تختار محفظتك إحدى هذه الفئات وتنضم إلى جلسة خلط قيد الانتظار لدى ماسترنود، أو تطلب من ماسترنود تختاره عشوائيًا بدء جلسة جديدة.&lt;/li&gt;&lt;li&gt;عندما يبلغ عدد المشاركين المنضمين %2 على الأقل، يجمع الماسترنود عملاتهم في معاملة واحدة. تتحقق كل محفظة من الجزء الخاص بها فقط وتوقّعه، وتسترد المبالغ نفسها على عناوين جديدة تخصّها.&lt;/li&gt;&lt;li&gt;كل جلسة مكتملة هي جولة واحدة. تكرّر محفظتك ذلك عدة مرات. يمكنك ضبط عدد جولات الخلط والرصيد المستهدف في «خيارات».&lt;/li&gt;&lt;li&gt;يعمل الخلط في الخلفية ما دامت المحفظة مفتوحة. وعند الإرسال من رصيد %1 تكون عملاتك قد اختلطت بالفعل.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;معلومات مفيدة&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;التحصيص:&lt;/b&gt; العملات التي تطابق قيمتها تمامًا إحدى الفئات القياسية أو إحدى الفئات الأكبر أدناه لا تكسب مكافآت التحصيص، سواء أكانت مختلطة أم لا. ولا يجمع التحصيص أبدًا هذه العملات أو ضمانات الخلط مع عملاتك الأخرى. يحدّد الرصيد المستهدف في «خيارات» المبلغ التقريبي الذي يُخلط بالفئات القياسية.&lt;/li&gt;&lt;li&gt;&lt;b&gt;الرسوم:&lt;/b&gt; معاملات الخلط مجانية. يتطلب إنشاء الفئات القياسية دفع رسوم شبكة عادية صغيرة. ومن حين لآخر يُدفع للشبكة ضمان ضئيل يبلغ نحو 0.0001 DFCN لمنع إساءة الاستخدام.&lt;/li&gt;&lt;li&gt;&lt;b&gt;الخصوصية:&lt;/b&gt; يرى الماسترنود الذي يدير الجلسة العملات المشاركة فيها، ولا ضمان لأن يكون المشاركون الآخرون أشخاصًا مختلفين. كلما زاد عدد الجولات صَعُب تتبّع عملاتك. وقد يؤدي إرسال عملات مختلطة كثيرة معًا في دفعة واحدة إلى الربط بينها مجددًا.&lt;/li&gt;&lt;li&gt;&lt;b&gt;المحفظة المشفرة:&lt;/b&gt; إذا كانت المحفظة مقفلة عند بدء الخلط، فستطلب عبارة المرور وتفتح قفلها للخلط فقط، لذا يظل الإرسال يتطلب عبارة المرور.&lt;/li&gt;&lt;li&gt;&lt;b&gt;النسخ الاحتياطي:&lt;/b&gt; تستخدم كل جولة ما يصل إلى 9 عناوين جديدة. تتطلب ميزة %1 تفعيل النسخ الاحتياطي التلقائي للمحفظة، وهو مفعّل افتراضيًا.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;أساسيات %1&lt;/h3&gt;&lt;p&gt;تجعل ميزة %1 تتبّع مصدر عملات DFCN التي تملكها أصعب بكثير. فهي تخلط عملاتك بعملات مستخدمين آخرين لشبكة DeFCoN في معاملات مشتركة. لا تغادر عملاتك محفظتك أبدًا، ولا يستطيع إنفاقها سواك.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;كيف يعمل الخلط&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;تقسّم محفظتك جزءًا من رصيدك إلى فئات قياسية تزيد قيمها قليلًا على 0.001 و0.01 و0.1 و1 و10 DFCN، مثل 10.0001 DFCN. يستخدم الجميع الفئات نفسها، فتبدو العملات متشابهة.&lt;/li&gt;&lt;li&gt;تختار محفظتك إحدى هذه الفئات وتنضم إلى جلسة خلط قيد الانتظار لدى ماسترنود، أو تطلب من ماسترنود تختاره عشوائيًا بدء جلسة جديدة.&lt;/li&gt;&lt;li&gt;عندما يبلغ عدد المشاركين المنضمين %2 على الأقل، يجمع الماسترنود عملاتهم في معاملة واحدة. تتحقق كل محفظة من الجزء الخاص بها فقط وتوقّعه، وتسترد المبالغ نفسها على عناوين جديدة تخصّها.&lt;/li&gt;&lt;li&gt;كل جلسة مكتملة هي جولة واحدة. تكرّر محفظتك ذلك عدة مرات. يمكنك ضبط عدد جولات الخلط والرصيد المستهدف في «خيارات».&lt;/li&gt;&lt;li&gt;يعمل الخلط في الخلفية ما دامت المحفظة مفتوحة. وعند الإرسال من رصيد %1 تكون عملاتك قد اختلطت بالفعل.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;معلومات مفيدة&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;التحصيص:&lt;/b&gt; العملات التي تطابق قيمتها تمامًا إحدى الفئات القياسية أو إحدى الفئات الأكبر أدناه لا تكسب مكافآت التحصيص، سواء أكانت مختلطة أم لا. ولا يجمع التحصيص أبدًا هذه العملات أو ضمانات الخلط مع عملاتك الأخرى. يحدّد الرصيد المستهدف في «خيارات» المبلغ التقريبي الذي يُخلط.&lt;/li&gt;&lt;li&gt;&lt;b&gt;الرسوم:&lt;/b&gt; معاملات الخلط مجانية. يتطلب إنشاء الفئات القياسية دفع رسوم شبكة عادية صغيرة. ومن حين لآخر يُدفع للشبكة ضمان ضئيل يبلغ نحو 0.0001 DFCN لمنع إساءة الاستخدام.&lt;/li&gt;&lt;li&gt;&lt;b&gt;الخصوصية:&lt;/b&gt; يرى الماسترنود الذي يدير الجلسة العملات المشاركة فيها، ولا ضمان لأن يكون المشاركون الآخرون أشخاصًا مختلفين. كلما زاد عدد الجولات صَعُب تتبّع عملاتك. وقد يؤدي إرسال عملات مختلطة كثيرة معًا في دفعة واحدة إلى الربط بينها مجددًا.&lt;/li&gt;&lt;li&gt;&lt;b&gt;المحفظة المشفرة:&lt;/b&gt; إذا كانت المحفظة مقفلة عند بدء الخلط، فستطلب عبارة المرور وتفتح قفلها للخلط فقط، لذا يظل الإرسال يتطلب عبارة المرور.&lt;/li&gt;&lt;li&gt;&lt;b&gt;النسخ الاحتياطي:&lt;/b&gt; تستخدم كل جولة ما يصل إلى 9 عناوين جديدة. تتطلب ميزة %1 تفعيل النسخ الاحتياطي التلقائي للمحفظة، وهو مفعّل افتراضيًا.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;الفئات الأكبر&lt;/b&gt;&lt;p&gt;للمبالغ الكبيرة ثلاث فئات إضافية هي 100.001 و1000.01 و10000.1 DFCN. تخلط محفظتك عملات هذه الفئات لكنها لا تنشئها. يمكنك إنشاؤها بدفعة عادية واحدة ترسلها إلى نفسك. لا تستخدم هذه الطريقة إلا في محفظة تكون عناوين الاستلام والفكة فيها عناوين P2PKH تخصّها ويمكنها الإنفاق منها، كما هو الحال افتراضيًا. فقد لا تتعرّف المحفظة التي أُعطيت واصفات نشطة أخرى على العملات التي ترسلها إلى نفسها.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;أنشئ عنوان استلام جديدًا لكل عملة تريدها، ثم أنشئ عنوانًا إضافيًا.&lt;/li&gt;&lt;li&gt;في صفحة «إرسال»، أضف مستلمًا لكل عنوان من هذه العناوين. ادفع بالضبط 100.001 أو 1000.01 أو 10000.1 DFCN لعنوان كل عملة و0.01 DFCN للعنوان الأخير، مع تعطيل «طرح الرسوم من المبلغ» لكل مستلم.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 من تلك اللحظة، وما دام الخلط مفعّلًا، تخلط محفظتك كل عملة من هذه الفئات تحتفظ بها على عنوان من هذا النوع، أيًا كان الرصيد المستهدف. لاستبعاد عملة، اقفلها قبل بدء الخلط. فعّل ميزات التحكم في العملات في «خيارات»، ثم استخدم «مدخلات…» في صفحة «إرسال».&lt;/p&gt;&lt;ul&gt;&lt;li&gt;مبلغ 0.01 DFCN هو مال عادي مخصّص لضمانات خلط هذه الفئات. إذا لم يتبقَّ في محفظتك رصيد عادي غير مختلط لتغطية هذه الضمانات، فقد يتأخر خلط هذه الفئات.&lt;/li&gt;&lt;li&gt;يمكن إنفاق هذه العملات في دفعة عادية مثل أي عملة أخرى، سواء أكانت مختلطة أم لا. اقفل العملات التي تريد الاحتفاظ بها قبل بدء الخلط، أو اختر عملات الدفعة بنفسك. أثناء تشغيل الخلط، اختر عملات لا تنتمي إلى الفئات القياسية ولا إلى الفئات الأكبر، ولا تقفل أو تنفق أي عملة من هذه الفئات تنتظر الخلط حتى تنتهي جلستها، فقد يكلّفك فقدان الجلسة لعملتها مبلغ الضمان.&lt;/li&gt;&lt;li&gt;تحتاج الجلسة إلى محافظ أخرى تخلط الفئة نفسها في الوقت نفسه، لذا قد يطول انتظار الفئة الأكبر لجولاتها.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;مساعدة الآخرين:&lt;/b&gt; عندما لا تتبقّى في محفظتك عملات من فئة معيّنة لخلطها، يمكنها أن تعرض عملة مختلطة من الفئة نفسها للمشاركة في جلسة خلط مفتوحة يجريها آخرون. ما دامت المحفظة مفتوحة، تبادر إلى ذلك 20 مرة يوميًا على الأكثر. ولا تفعل ذلك إلا إذا كان الخلط مفعّلًا ولم تكن أي محفظة أخرى مفتوحة ولم يمضِ أكثر من يومين على آخر مرة بدأت فيها جلسة خلط لعملاتها الخاصة. لا تختار المحفظة هذه العملة للدفعات ما دامت محجوزة لتلك الجلسة. لا تفتح قفلها ولا تنفقها يدويًا في هذه الأثناء، فقد تفشل جلسة الخلط وقد تُفرض عليك رسوم بسيطة. إذا خُلِطت العملة، تعود إلى عنوان جديد يخصّك وتظلّ عادةً محسوبة ضمن العملات المختلطة.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;المبلغ المراد خلطه&lt;/b&gt;&lt;p&gt;تبلغ قيمة أكبر فئة قياسية نحو 10 DFCN، لذا تناسب الفئات القياسية وحدها المبالغ الصغيرة. يصل الرصيد المستهدف في «خيارات» إلى 10,000 DFCN، أي ألف عملة مختلطة أو أكثر، ولعدد العملات في الدفعة الواحدة حدّ أقصى، فلا يمكن أن تتجاوز قيمة الدفعة الواحدة من عملات الفئات القياسية نحو 6,700 DFCN. للمبالغ التي تتجاوز ذلك، استخدم الفئات الأكبر.&lt;/p&gt;&lt;p&gt;لا توجد فكة عند الدفع من رصيد %1. يجب أن يغطّي مجموع قيم العملات المختلطة المبلغ الذي ترسله، ويذهب ما يتبقّى إلى الرسوم التي لا يمكن أن تتجاوز 0.1 DFCN افتراضيًا. عند استخدام عملات الفئات الأكبر، عطّل «طرح الرسوم من المبلغ» لكل مستلم وأرسل مبلغًا يقلّ قليلًا عن مجموع قيم العملات. الفرق هو الرسوم، لذا يجب أن يغطّي رسوم الشبكة العادية وألّا يتجاوز حدّ الرسوم في المحفظة. أو احتفظ بعملات من الفئات القياسية لتكملة المبلغ المتبقّي.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;الفئات الأكبر&lt;/b&gt;&lt;p&gt;للمبالغ الكبيرة ثلاث فئات إضافية هي 100.001 و1000.01 و10000.1 DFCN. %1 من تلك اللحظة، إذا كان الرصيد المستهدف 2,000 DFCN أو أكثر، تُنشئ محفظتك أيضًا عملات من هذه الفئات لبلوغ ذلك الرصيد، وتُنشئ بالفئات القياسية ما لا يتجاوز نحو 600 DFCN، ما لم يكن لديها بالفعل أكثر من ذلك بالفئات القياسية. تُنشأ كل عملة من أموال عنوان واحد. وإذا لم يكفِ رصيد أي عنوان بمفرده لإنشاء عملة، تُنشئ المحفظة ما يعادل قيمتها بالفئات القياسية أيضًا. كما تُنشئ بالفئات القياسية ما يزيد على 1,000 عملة من كل فئة من الفئات الأكبر. تُعطى الأولوية للأموال التي لا تشارك في التحصيص. وإذا قسّمت المحفظة عملة تشارك في التحصيص، فيمكن لما تبقّى منها أن يشارك في التحصيص مجددًا بعد نحو ساعة إذا كانت قيمته لا تزال كافية.&lt;/p&gt;&lt;p&gt;ما دام الخلط مفعّلًا، تخلط محفظتك كل عملة من هذه الفئات تحتفظ بها على عنوان P2PKH يخصّها، أيًا كان الرصيد المستهدف. لاستبعاد عملة، اقفلها قبل بدء الخلط. فعّل ميزات التحكم في العملات في «خيارات»، ثم استخدم «مدخلات…» في صفحة «إرسال».&lt;/p&gt;&lt;ul&gt;&lt;li&gt;تُنشئ محفظتك ضمانات خلط هذه الفئات من أموال عادية غير مختلطة. وإذا لم يتبقَّ لديها شيء من هذه الأموال لتغطية الضمانات، فقد يتأخر خلط هذه الفئات.&lt;/li&gt;&lt;li&gt;يمكن إنفاق هذه العملات في دفعة عادية مثل أي عملة أخرى، سواء أكانت مختلطة أم لا. اقفل العملات التي تريد الاحتفاظ بها قبل بدء الخلط، أو اختر عملات الدفعة بنفسك. أثناء تشغيل الخلط، اختر عملات لا تنتمي إلى الفئات القياسية ولا إلى الفئات الأكبر، ولا تقفل أو تنفق أي عملة من هذه الفئات تنتظر الخلط حتى تنتهي جلستها، فقد يكلّفك فقدان الجلسة لعملتها مبلغ الضمان.&lt;/li&gt;&lt;li&gt;تحتاج الجلسة إلى محافظ أخرى تخلط الفئة نفسها في الوقت نفسه، لذا قد يطول انتظار الفئة الأكبر لجولاتها.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;المبلغ المراد خلطه&lt;/b&gt;&lt;p&gt;تبلغ قيمة أكبر فئة قياسية نحو 10 DFCN، لذا تناسب الفئات القياسية وحدها المبالغ الصغيرة. لعدد العملات في الدفعة الواحدة حدّ أقصى، فلا يمكن أن تتجاوز قيمة الدفعة الواحدة من عملات الفئات القياسية نحو 6,700 DFCN.&lt;/p&gt;&lt;p&gt;تحدّد محفظتك الرصيد المستهدف بنفسها من بين 1,000 و10,000 و100,000 DFCN، فتختار أكبر مبلغ منها لا يتجاوز عُشر رصيدك، أو 1,000 DFCN إذا كان عُشر رصيدك أقلّ من ذلك. لا تُحتسب العملات المقفلة، سواء أقفلتها بنفسك أم قُفلت كضمان لماسترنود. يمكنك تحديد رصيد مستهدف آخر في «خيارات» بحدّ أقصى قدره 1,000,000 DFCN. إذا بلغ الرصيد المستهدف 2,000 DFCN أو أكثر، تُنشئ محفظتك أيضًا عملات من الفئات الأكبر لبلوغه بمجرد بدء خلط هذه الفئات. لا تشارك العملات المخصّصة للخلط في التحصيص، ولا يشارك فيه أيضًا ما تبقّى من عملة قُسّمت لإنشائها إذا كانت قيمة المتبقّي أقل من الحد الأدنى للحصة، وهو 10,000 DFCN على الشبكة الرئيسية.&lt;/p&gt;&lt;p&gt;لا توجد فكة عادةً عند الدفع من رصيد %1. يجب أن يغطّي مجموع قيم العملات المختلطة المبلغ الذي ترسله، ويذهب ما يتبقّى إلى الرسوم التي لا يمكن أن تتجاوز 1.1 DFCN افتراضيًا. عند استخدام عملات الفئات الأكبر، عطّل «طرح الرسوم من المبلغ» لكل مستلم وأرسل مبلغًا يقلّ قليلًا عن مجموع قيم العملات. الفرق هو الرسوم، لذا يجب أن يغطّي رسوم الشبكة العادية وألّا يتجاوز حدّ الرسوم في المحفظة. أو احتفظ بعملات من الفئات القياسية لتكملة المبلغ المتبقّي. وإذا تعذّر تكوين المبلغ المطلوب من هذه العملات، فيمكن لمحفظتك عادةً الدفع مع إعادة الفكة إليك على هيئة أموال غير مختلطة. وتطلب موافقتك أولًا.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>جولات الخلط</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>تُنشئ محفظتك عملات للخلط لا يتجاوز مجموع قيمها هذا المبلغ تقريبًا. وتخلط أيضًا ما لديها بالفعل من عملات الفئات الأكبر.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>الرصيد المستهدف</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>الحد الأقصى 10,000 DFCN. تبلغ قيمة أكبر فئة قياسية نحو 10 DFCN، لذا فإن تحديد رصيد مستهدف أكبر سيقسّم رصيدك إلى آلاف العملات. تُخلط عملات الفئات 100.001 و1000.01 و10000.1 DFCN بمعزل عن هذا الرصيد المستهدف.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>عدد المدخلات التي تُنشأ لكل فئة.&lt;br/&gt;خفّض هذه الأعداد إذا أردت مدخلات أقل من الفئات الصغيرة.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>المدخلات لكل فئة</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>محاولة إنشاء هذا العدد على الأقل من المدخلات لكل فئة.&lt;br/&gt;خفّض هذا العدد إذا أردت مدخلات أقل من الفئات الصغيرة.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>يؤدي تمكين التقليم إلى تقليل مساحة القرص المطلوبة بشكل كبير لتخزين المعاملات. لا تزال جميع الكتل مصدق عليها بشكل كامل. تتطلب العودة عن هذا الإعداد إعادة تنزيل سلسلة الكتل بالكامل.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>يمثّل هذا المبلغ العتبة التي يتوقف عند بلوغها خلط الفئات القياسية.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>تعيين المنفذ باستخدام &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;عرض</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>عند اختيار «تلقائي»، يكون الرصيد المستهدف 1,000 أو 10,000 أو 100,000 DFCN. تختار محفظتك أكبر مبلغ من هذه المبالغ لا يتجاوز عُشر رصيدك، أو 1,000 DFCN إذا كان عُشر رصيدك أقلّ من ذلك. لا تُحتسب العملات المقفلة، سواء أقفلتها بنفسك أم قُفلت كضمان لماسترنود.&lt;br/&gt;يمكنك تحديد رصيد مستهدف آخر بحدّ أقصى قدره 1,000,000 DFCN. إذا بلغ الرصيد المستهدف 2,000 DFCN أو أكثر، تُنشئ محفظتك أيضًا عملات من فئات 100.001 و1000.01 و10000.1 DFCN لبلوغه بمجرد أن تبدأ الشبكة بخلط هذه الفئات. لا تتجاوز قيمة أيٍّ من هذه العملات نحو عُشر الرصيد المستهدف. تُنشأ كل عملة من أموال عنوان واحد. وتُنشئ المحفظة بالفئات القياسية ما تبقّى وما لا يكفي رصيد أي عنوان بمفرده لإنشائه. وتبلغ قيمة أكبر فئة قياسية نحو 10 DFCN.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>تلقائي</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>عدد المدخلات التي تُنشأ لكل فئة قياسية.&lt;br/&gt;خفّض هذه الأعداد إذا أردت مدخلات أقل من الفئات الصغيرة.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>محاولة إنشاء هذا العدد على الأقل من المدخلات لكل فئة قياسية.&lt;br/&gt;خفّض هذا العدد إذا أردت مدخلات أقل من الفئات الصغيرة.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>است&amp;خدام وكيل SOCKS5 منفصل للوصول إلى الأقران عبر خدمات Tor onion:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>الافتراضي</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>إذا زدت عدد جولات الخلط، فلن تُعدّ العملات التي مرّت بعدد أقل من الجولات مختلطة إلا بعد أن تمرّ بجولات إضافية.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>تأكيد استعادة الخيارات</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>عنوان الوكيل المقدَّم غير صالح.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>القيم المستخدمة حاليًا بدلًا من القيم المحفوظة أعلاه (يمكن تعيينها بأمر أو من سطر الأوامر أو في ملف التكوين):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>إظهار بطاقة %1 التي يبدأ الخلط منها</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>إرسال عملات مختلطة</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>آخر خلط:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>تلقائي</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>لا توجد معاملات حديثة</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>في تجمّع الذاكرة</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>مستوى سماء الليل: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>هناك %1 من العملات بقيمة %2 لكل منها، ومجموعها %3، لم تُخلط قط. قليلون غيرك يخلطون عملات بهذه القيمة، لذا قد يستغرق خلطها كلها وقتًا طويلًا جدًا.&lt;br&gt;&lt;br&gt;هل تريد تحويلها أولًا إلى أموال عادية؟ يمكن بعد ذلك استخدام هذه الأموال لإنشاء عملات أكبر لرصيدك المستهدف. الرسوم: %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>أعلى مستوى.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>تعذّر تحويل بعض هذه العملات:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>التالي: %1 بدءًا من %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>أعلى مستوى</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>المستوى التالي عند %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>تتّسع سماء الليل خلف المحفظة مع زيادة الرصيد: %1 الآن.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>لا تكسب العملات المخصّصة للخلط مكافآت التحصيص. وعند إنشائها، يخرج من التحصيص نحو %1% من الأموال المشاركة فيه.&lt;br&gt;&lt;br&gt;وقد يقلّ المبلغ المستبعَد إذا خفّضت الرصيد المستهدف في «خيارات».&lt;br&gt;&lt;br&gt;هل تريد بدء الخلط؟</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>جارٍ البحث عن عملات للتحصيص.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>تشارك هذه المحفظة في التحصيص. وتحصل على مكافأة عن كل كتلة تنشئها بالتحصيص.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>تُستبعد العملات ما دامت غير ناضجة أو حديثة جدًا، أو كانت قيمتها أقل من الحد الأدنى للحصة أو أعلى من حدّها الأقصى، أو تساوي بالضبط قيمة ضمان ماسترنود أو قيمة إحدى فئات CoinJoin، مثل 10000.1.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>تُستبعد العملات ما دامت غير ناضجة أو حديثة جدًا، أو كانت قيمتها أقل من الحد الأدنى للحصة أو أعلى من حدّها الأقصى، أو تساوي بالضبط ضمان ماسترنود.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>تشارك هذه المحفظة في التحصيص. وتحصل على مكافأة عن كل كتلة تنشئها بالتحصيص.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>متوسط جولات الخلط للمدخلات المقوَّمة: %5 من %n جولة</numerusform><numerusform>متوسط جولات الخلط للمدخلات المقوَّمة: %5 من جولة واحدة (%n)</numerusform><numerusform>متوسط جولات الخلط للمدخلات المقوَّمة: %5 من جولتين (%n)</numerusform><numerusform>متوسط جولات الخلط للمدخلات المقوَّمة: %5 من %n جولات</numerusform><numerusform>متوسط جولات الخلط للمدخلات المقوَّمة: %5 من %n جولةً</numerusform><numerusform>متوسط جولات الخلط للمدخلات المقوَّمة: %5 من %n جولة</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>النسخ الاحتياطي التلقائي للمحفظة معطّل</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>كانت إحدى المحافظ مقفلة عند إنشاء نسختها الاحتياطية.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>محفظة أخرى تقوم بالخلط الآن. الرصيد المستهدف مشترك بين كل المحافظ، لذلك لا يمكن تغييره هنا إلا بعد توقف ذلك الخلط.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>تتطلب جلسة الخلط وجود عدة مشاركين في الوقت نفسه، لذا قد تستغرق بعض الوقت.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>مساعدة الآخرين على الخلط</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>عرضت المحفظة إحدى عملاتك المختلطة للمشاركة في جلسة خلط يجريها آخرون. ولا تختار هذه العملة للدفعات في هذه الأثناء.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>لا شيء لخلطه الآن</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>لم يحدث خلط منذ %1</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>في انتظار مشاركين آخرين</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>انتهى الخلط في الوقت الحالي. لا يوجد ما يمكن خلطه.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>المفاتيح المتبقية: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>بدء %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>إذا كنت لا تريد رؤية الرسوم والمعاملات الداخلية لميزة %1، فاختر «الأكثر شيوعًا» في حقل النوع ضمن علامة تبويب «المعاملات».</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>يتطلب %1 ما لا يقل عن %2 للاستخدام.</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>اختارت المحفظة رصيدًا مستهدفًا قدره %1، وهو لا يتجاوز عُشر رصيدك. لا تكسب العملات المخصّصة للخلط مكافآت التحصيص.&lt;br&gt;&lt;br&gt;يمكنك تحديد رصيد مستهدف آخر في «خيارات».&lt;br&gt;&lt;br&gt;هل تريد بدء الخلط؟</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ For more information on using this console, type %6.
         <translation>ينشئ معاملة سلسلة كتل موقّعة جزئيًا (PSBT) لاستخدامها مثلًا مع محفظة %1 غير متصلة بالإنترنت أو محفظة مادية متوافقة مع PSBT.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (بعد طرح الرسوم من المبلغ)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>تعذّر على المحفظة إعداد هذه الدفعة من دون فكة: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>إذا أرسلت الآن المبلغ الذي أدخلته، فلن تنفق أي عملة مختلطة (%n)، وستعود فكة قدرها %1 إلى عنوان فكة يخصّ هذه المحفظة على هيئة أموال غير مختلطة. ويمكن لمن تدفع له رؤية هذه الفكة.</numerusform><numerusform>إذا أرسلت الآن المبلغ الذي أدخلته، فستنفق عملة مختلطة واحدة (%n)، وستعود فكة قدرها %1 إلى عنوان فكة يخصّ هذه المحفظة على هيئة أموال غير مختلطة. ويمكن لمن تدفع له رؤية هذه الفكة.</numerusform><numerusform>إذا أرسلت الآن المبلغ الذي أدخلته، فستنفق عملتين مختلطتين (%n)، وستعود فكة قدرها %1 إلى عنوان فكة يخصّ هذه المحفظة على هيئة أموال غير مختلطة. ويمكن لمن تدفع له رؤية هذه الفكة.</numerusform><numerusform>إذا أرسلت الآن المبلغ الذي أدخلته، فستنفق %n عملات مختلطة، وستعود فكة قدرها %1 إلى عنوان فكة يخصّ هذه المحفظة على هيئة أموال غير مختلطة. ويمكن لمن تدفع له رؤية هذه الفكة.</numerusform><numerusform>إذا أرسلت الآن المبلغ الذي أدخلته، فستنفق %n عملةً مختلطةً، وستعود فكة قدرها %1 إلى عنوان فكة يخصّ هذه المحفظة على هيئة أموال غير مختلطة. ويمكن لمن تدفع له رؤية هذه الفكة.</numerusform><numerusform>إذا أرسلت الآن المبلغ الذي أدخلته، فستنفق %n عملة مختلطة، وستعود فكة قدرها %1 إلى عنوان فكة يخصّ هذه المحفظة على هيئة أموال غير مختلطة. ويمكن لمن تدفع له رؤية هذه الفكة.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>عملات غير مختلطة</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>لن تنفق في هذه الدفعة أي عملة (%n) تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة عملة واحدة (%n) تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة عملتين (%n) تعدّهما هذه المحفظة مختلطتين بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة %n عملات تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة %n عملةً تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة %n عملة تعدّها هذه المحفظة مختلطة بالكامل.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>لمراجعة قائمة المستلمين انقر على «إظهار التفاصيل…»</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>استخدام عملات أخرى</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ For more information on using this console, type %6.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>تظهر رسوم المعاملة النهائية في مربع حوار التأكيد.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>لا يمكن دفع هذا المبلغ بعملاتك المختلطة من دون فكة. يمكن تكوين مبلغ قدره %1 منها.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ For more information on using this console, type %6.
     <message>
         <source>Message verified.</source>
         <translation>تم التحقق من الرسالة.</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>حقل النجوم</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>سماء الليل</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>الكوكبات</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>درب التبانة</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>زحل</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>المشتري</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>عملاق جليدي</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>سديم</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>مجرّة</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>الفضاء السحيق</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>كون DeFCoN</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>فشل إنشاء نسخة احتياطية ، يوجد ملف بالفعل! قد يحدث هذا إذا أعدت تشغيل المحفظة في أقل من 60 ثانية. يمكنك الاستمرار إذا كنت على ما يرام مع هذا.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>تُنفَق كل عملة مختلطة بكامل قيمتها ومن دون فكة. لم تجد المحفظة من هذه العملات ما يتيح دفع هذا المبلغ برسوم لا تتجاوز %s %s. يرجى تجربة مبلغ آخر.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>حُدّد أكثر من عنوان ربط لخدمة onion. سيُستخدم %s لخدمة Tor onion المُنشأة تلقائيًا.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>تحتوي قاعدة بيانات الكتل على كتلة يبدو أنها من المستقبل. قد يكون هذا بسبب ضبط تاريخ ووقت جهاز الكمبيوتر بشكل غير صحيح. أعد بناء قاعدة بيانات الكتل فقط إذا كنت متأكدًا من أن تاريخ ووقت جهاز الكمبيوتر صحيحان</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>ربما لم تُحفظ عبارة المرور الجديدة. لا تتخلّص من أيّ من عبارات المرور الخاصة بهذه المحفظة، فإحداها تفتح قفلها.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>لم تقبل العقدة الدفعة: %s. تظلّ الدفعة في قائمة المعاملات وتبقى عملاتها محجوزة لها، ولا يزال من الممكن تأكيدها. التخلي عن المعاملة من تلك القائمة يحرّر عملاتها، لكنه لا يلغي الدفعة. فإذا دفعت مجددًا، الآن أو لاحقًا، فقد تدفع المبلغ نفسه مرتين.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>لم تُرسَل الدفعة: أُزيلت من المحفظة في هذه الأثناء معاملة تُستخدَم عملات منها في هذه الدفعة. يرجى المحاولة مرة أخرى.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>مبلغ المعاملة أصغر من أن يُرسل بعد خصم الرسوم</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>هذه الدفعة نفسها موجودة بالفعل في المحفظة. راجعها في قائمة المعاملات قبل أن تدفع مرة أخرى.</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>المحفظة مقفلة، ويتعذّر تجديد مخزون المفاتيح! عُطّل النسخ الاحتياطي التلقائي والخلط. يرجى فتح قفل المحفظة لتجديد مخزون المفاتيح.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>تحذير: الإصدار %s إلزامي منذ الكتلة %d، وهذه العقدة تعمل بالإصدار %s. ربما لم تعد هذه العقدة تتابع الشبكة. حدّثها.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>تحذير: يصبح الإصدار %s إلزاميًا بدءًا من الكتلة %d (عدد الكتل المتبقية: %d)، وهذه العقدة تعمل بالإصدار %s. حدّثها قبل بلوغ تلك الكتلة.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>تحذير: سُحب الإصدار %s الذي تعمل به هذه العقدة. ثبّت إصدارًا آخر.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>-walletdir المحدد "%s" ليس دليلاً</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>يمكن تكوين مبلغ قدره %s %s من العملات المختلطة.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>يمكن تكوين مبلغ قدره %s أو %s %s من العملات المختلطة.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>لم تُرسَل الدفعة: تعذّر حفظها في ملف المحفظة.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>لم يُفتح قفل المحفظة بالكامل. افتح قفلها بالكامل للإرسال.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

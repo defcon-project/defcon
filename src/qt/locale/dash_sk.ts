@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>Nočná obloha:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Nechať zopár najslabších hviezd na pozadí témy Abyss jemne pulzovať. Po vypnutí zostane obloha viditeľná a pohyb sa zastaví.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>Animovať</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>Generovanie HD kľúčov je &lt;b&gt;zapnuté&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>Do stakingu sa zapája %n peňaženka</numerusform><numerusform>Do stakingu sa zapájajú %n peňaženky</numerusform><numerusform>Do stakingu sa zapája %n peňaženiek</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>Staking sa zastavil</translation>
@@ -1563,17 +1559,20 @@
         <translation>V tejto verzii ešte nie je určený blok, od ktorého sa začnú miešať mince týchto nominálnych hodnôt.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;Základy funkcie %1&lt;/h3&gt;&lt;p&gt;Funkcia %1 výrazne sťažuje vystopovanie pôvodu vašich DFCN. V spoločných transakciách mieša vaše mince s mincami iných používateľov DeFCoN. Vaše mince nikdy neopustia vašu peňaženku a minúť ich môžete iba vy.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Ako to funguje&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Peňaženka rozdelí časť vášho zostatku na štandardné nominálne hodnoty o niečo vyššie ako 0.001, 0.01, 0.1, 1 a 10 DFCN, napríklad 10.0001 DFCN. Všetci používajú rovnaké nominálne hodnoty, takže mince vyzerajú rovnako.&lt;/li&gt;&lt;li&gt;Pre jednu z týchto nominálnych hodnôt sa peňaženka pripojí k relácii miešania, ktorá čaká na masternóde, alebo požiada náhodne vybraný masternód o spustenie novej relácie.&lt;/li&gt;&lt;li&gt;Keď počet pripojených účastníkov dosiahne aspoň %2, masternód spojí ich mince do jednej transakcie. Každá peňaženka skontroluje a podpíše iba svoju časť a dostane späť rovnaké sumy na svoje nové adresy.&lt;/li&gt;&lt;li&gt;Každá dokončená relácia predstavuje jedno kolo. Peňaženka celý postup viackrát zopakuje. Počet miešacích kôl a cieľový zostatok môžete nastaviť v okne Možnosti.&lt;/li&gt;&lt;li&gt;Kým je peňaženka otvorená, miešanie prebieha na pozadí. Keď odosielate prostriedky zo zostatku %1, vaše mince sú už zmiešané.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Čo je dobré vedieť&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; mince, ktorých hodnota sa presne rovná štandardnej nominálnej hodnote alebo jednej z nižšie uvedených vyšších nominálnych hodnôt, neprinášajú odmeny za staking bez ohľadu na to, či sú zmiešané. Pri stakingu sa tieto mince ani zaisťovacie vklady na miešanie nikdy nespájajú s vašimi ostatnými mincami. Cieľový zostatok v okne Možnosti približne určuje, aká suma sa zmieša v štandardných nominálnych hodnotách.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Poplatky:&lt;/b&gt; transakcie miešania sú bezplatné. Za vytvorenie štandardných nominálnych hodnôt sa platí bežný malý sieťový poplatok. Na ochranu pred zneužitím občas pripadne sieti malý zaisťovací vklad vo výške približne 0.0001 DFCN.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Súkromie:&lt;/b&gt; masternód, ktorý riadi reláciu, vidí, ktoré mince sa v nej miešajú. Nie je zaručené, že ostatní účastníci sú rôzne osoby. Viac kôl sťažuje sledovanie vašich mincí. Odoslaním mnohých zmiešaných mincí spolu v jednej platbe sa môže znova odhaliť ich súvislosť.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Zašifrovaná peňaženka:&lt;/b&gt; ak je peňaženka pri spustení miešania zamknutá, vyžiada si heslo a odomkne sa iba na miešanie. Na odosielanie je teda naďalej potrebné heslo.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Zálohy:&lt;/b&gt; v každom kole sa použije najviac 9 nových adries. Funkcia %1 vyžaduje zapnuté automatické zálohovanie peňaženky. V predvolenom nastavení je zapnuté.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;Základy funkcie %1&lt;/h3&gt;&lt;p&gt;Funkcia %1 výrazne sťažuje vystopovanie pôvodu vašich DFCN. V spoločných transakciách mieša vaše mince s mincami iných používateľov DeFCoN. Vaše mince nikdy neopustia vašu peňaženku a minúť ich môžete iba vy.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Ako to funguje&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Peňaženka rozdelí časť vášho zostatku na štandardné nominálne hodnoty o niečo vyššie ako 0.001, 0.01, 0.1, 1 a 10 DFCN, napríklad 10.0001 DFCN. Všetci používajú rovnaké nominálne hodnoty, takže mince vyzerajú rovnako.&lt;/li&gt;&lt;li&gt;Pre jednu z týchto nominálnych hodnôt sa peňaženka pripojí k relácii miešania, ktorá čaká na masternóde, alebo požiada náhodne vybraný masternód o spustenie novej relácie.&lt;/li&gt;&lt;li&gt;Keď počet pripojených účastníkov dosiahne aspoň %2, masternód spojí ich mince do jednej transakcie. Každá peňaženka skontroluje a podpíše iba svoju časť a dostane späť rovnaké sumy na svoje nové adresy.&lt;/li&gt;&lt;li&gt;Každá dokončená relácia predstavuje jedno kolo. Peňaženka celý postup viackrát zopakuje. Počet miešacích kôl a cieľový zostatok môžete nastaviť v okne Možnosti.&lt;/li&gt;&lt;li&gt;Kým je peňaženka otvorená, miešanie prebieha na pozadí. Keď odosielate prostriedky zo zostatku %1, vaše mince sú už zmiešané.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Čo je dobré vedieť&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; mince, ktorých hodnota sa presne rovná štandardnej nominálnej hodnote alebo jednej z nižšie uvedených vyšších nominálnych hodnôt, neprinášajú odmeny za staking bez ohľadu na to, či sú zmiešané. Pri stakingu sa tieto mince ani zaisťovacie vklady na miešanie nikdy nespájajú s vašimi ostatnými mincami. Cieľový zostatok v okne Možnosti približne určuje, aká suma sa zmieša.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Poplatky:&lt;/b&gt; transakcie miešania sú bezplatné. Za vytvorenie štandardných nominálnych hodnôt sa platí bežný malý sieťový poplatok. Na ochranu pred zneužitím občas pripadne sieti malý zaisťovací vklad vo výške približne 0.0001 DFCN.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Súkromie:&lt;/b&gt; masternód, ktorý riadi reláciu, vidí, ktoré mince sa v nej miešajú. Nie je zaručené, že ostatní účastníci sú rôzne osoby. Viac kôl sťažuje sledovanie vašich mincí. Odoslaním mnohých zmiešaných mincí spolu v jednej platbe sa môže znova odhaliť ich súvislosť.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Zašifrovaná peňaženka:&lt;/b&gt; ak je peňaženka pri spustení miešania zamknutá, vyžiada si heslo a odomkne sa iba na miešanie. Na odosielanie je teda naďalej potrebné heslo.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Zálohy:&lt;/b&gt; v každom kole sa použije najviac 9 nových adries. Funkcia %1 vyžaduje zapnuté automatické zálohovanie peňaženky. V predvolenom nastavení je zapnuté.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;Vyššie nominálne hodnoty&lt;/b&gt;&lt;p&gt;Pre väčšie sumy sú k dispozícii ďalšie tri nominálne hodnoty: 100.001, 1000.01 a 10000.1 DFCN. Peňaženka mince týchto nominálnych hodnôt mieša, ale nevytvára ich. Vytvoríte ich jednou bežnou platbou, ktorú odošlete sami sebe. Tento postup použite iba v peňaženke, ktorej prijímacie adresy aj adresy pre výdavok sú jej vlastnými adresami P2PKH, z ktorých môže míňať, ako je to v predvolenom nastavení. Peňaženka, ktorej boli priradené iné aktívne deskriptory, nemusí rozpoznať mince, ktoré odošle sama sebe.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Pre každú požadovanú mincu vytvorte novú prijímaciu adresu a potom ešte jednu navyše.&lt;/li&gt;&lt;li&gt;Na stránke Odoslať pridajte príjemcu pre každú z týchto adries. Na adresu každej mince zaplaťte presne 100.001, 1000.01 alebo 10000.1 DFCN a na poslednú adresu 0.01 DFCN. Pre každého príjemcu musí byť vypnutá možnosť „Odpočítať poplatok od sumy“.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 Odvtedy bude peňaženka pri zapnutom miešaní bez ohľadu na cieľový zostatok miešať každú mincu týchto nominálnych hodnôt, ktorú má na takejto adrese. Ak chcete mincu z miešania vynechať, zamknite ju pred spustením miešania: v okne Možnosti zapnite voľbu „Povoliť možnosti kontroly mincí“ a potom na stránke Odoslať použite Vstupy…&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Suma 0.01 DFCN predstavuje bežné prostriedky na zaisťovacie vklady pri miešaní týchto nominálnych hodnôt. Ak už peňaženke na tieto vklady nezostal žiadny bežný nezmiešaný zostatok, miešanie týchto nominálnych hodnôt sa môže oneskoriť.&lt;/li&gt;&lt;li&gt;Pri bežnej platbe sa tieto mince môžu minúť ako ktorékoľvek iné bez ohľadu na to, či sú zmiešané. Mince, ktoré si chcete ponechať, zamknite pred spustením miešania alebo sami vyberte mince na platbu. Kým prebieha miešanie, vyberajte mince, ktoré nemajú štandardnú ani vyššiu nominálnu hodnotu. Mincu s niektorou z týchto nominálnych hodnôt, ktorá čaká na zmiešanie, nezamykajte ani nemíňajte, kým sa jej relácia neskončí. Ak relácia príde o mincu, môžete prísť o zaisťovací vklad.&lt;/li&gt;&lt;li&gt;Relácia potrebuje ďalšie peňaženky, ktoré v rovnakom čase miešajú rovnakú nominálnu hodnotu. Pri vyššej nominálnej hodnote preto môže čakanie na jednotlivé kolá trvať dlhšie.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Pomoc ostatným:&lt;/b&gt; keď už peňaženke nezostane na zmiešanie žiadna minca danej nominálnej hodnoty, môže jednu už zmiešanú mincu tej istej hodnoty ponúknuť do otvorenej relácie miešania iných používateľov. Kým je peňaženka otvorená, urobí to najviac 20-krát denne, a to len vtedy, keď je miešanie zapnuté a nie je otvorená žiadna iná peňaženka. Takto pomáha najdlhšie dva dni odvtedy, čo naposledy spustila miešanie vlastných mincí. Kým je minca vyhradená na toto miešanie, peňaženka ju nevyberá na platby. Vtedy ju ručne neodomykajte ani nemíňajte, pretože miešanie môže zlyhať a môže sa vám účtovať malý poplatok. Ak sa minca zmieša, vráti sa na vašu novú adresu a zvyčajne sa naďalej považuje za zmiešanú.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Akú sumu miešať&lt;/b&gt;&lt;p&gt;Štandardné nominálne hodnoty dosahujú najviac približne 10 DFCN, takže samy osebe sú vhodné na menšie sumy. Cieľový zostatok v okne Možnosti možno nastaviť až na 10 000 DFCN, čo už znamená tisíc alebo viac zmiešaných mincí. Počet mincí v jednej platbe je obmedzený: jednou platbou z mincí štandardných nominálnych hodnôt možno zaplatiť najviac približne 6 700 DFCN. Na väčšie sumy použite vyššie nominálne hodnoty.&lt;/p&gt;&lt;p&gt;Pri platbe zo zostatku %1 sa nevracia žiadny výdavok. Súčet hodnôt zmiešaných mincí musí pokryť odosielanú sumu. Zvyšná časť pripadne na poplatok, ktorý môže byť v predvolenom nastavení najviac 0.1 DFCN. Pri minciach vyšších nominálnych hodnôt vypnite pre každého príjemcu možnosť „Odpočítať poplatok od sumy“ a odošlite o niečo menej, ako je súčet hodnôt mincí. Rozdiel tvorí poplatok, takže musí pokryť bežný sieťový poplatok a neprekročiť limit poplatku peňaženky. Alebo si ponechajte mince štandardných nominálnych hodnôt na doplnenie zvyšnej sumy.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Vyššie nominálne hodnoty&lt;/b&gt;&lt;p&gt;Pre väčšie sumy sú k dispozícii ďalšie tri nominálne hodnoty: 100.001, 1000.01 a 10000.1 DFCN. %1 Odvtedy pri cieľovom zostatku aspoň 2 000 DFCN peňaženka na jeho dosiahnutie vytvára aj mince týchto nominálnych hodnôt. V štandardných nominálnych hodnotách vytvorí najviac približne 600 DFCN, ak v nich už nemá viac. Každú mincu vytvorí z prostriedkov na jednej adrese. Ak na niektorú mincu nestačia prostriedky na žiadnej jednotlivej adrese, príslušnú sumu peňaženka rozdelí na štandardné nominálne hodnoty. Pri každej vyššej nominálnej hodnote takto rozdelí aj sumu nad limit 1 000 mincí. Prednostne použije prostriedky, ktoré sa nezapájajú do stakingu. Ak rozdelí mincu zapojenú do stakingu, zvyšná časť mince sa môže približne po hodine znova zapojiť do stakingu, ak má ešte dostatočnú hodnotu.&lt;/p&gt;&lt;p&gt;Pri zapnutom miešaní peňaženka bez ohľadu na cieľový zostatok mieša každú mincu týchto nominálnych hodnôt, ktorú má na vlastnej adrese P2PKH. Ak chcete mincu z miešania vynechať, zamknite ju pred spustením miešania: v okne Možnosti zapnite voľbu „Povoliť možnosti kontroly mincí“ a potom na stránke Odoslať použite Vstupy…&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Zaisťovacie vklady na miešanie týchto nominálnych hodnôt vytvára peňaženka z bežných nezmiešaných prostriedkov. Ak jej už na tieto vklady žiadne nezostali, miešanie týchto nominálnych hodnôt sa môže oneskoriť.&lt;/li&gt;&lt;li&gt;Pri bežnej platbe sa tieto mince môžu minúť ako ktorékoľvek iné bez ohľadu na to, či sú zmiešané. Mince, ktoré si chcete ponechať, zamknite pred spustením miešania alebo sami vyberte mince na platbu. Kým prebieha miešanie, vyberajte mince, ktoré nemajú štandardnú ani vyššiu nominálnu hodnotu. Mincu s niektorou z týchto nominálnych hodnôt, ktorá čaká na zmiešanie, nezamykajte ani nemíňajte, kým sa jej relácia neskončí. Ak relácia príde o mincu, môžete prísť o zaisťovací vklad.&lt;/li&gt;&lt;li&gt;Relácia potrebuje ďalšie peňaženky, ktoré v rovnakom čase miešajú rovnakú nominálnu hodnotu. Pri vyššej nominálnej hodnote preto môže čakanie na jednotlivé kolá trvať dlhšie.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Akú sumu miešať&lt;/b&gt;&lt;p&gt;Štandardné nominálne hodnoty dosahujú najviac približne 10 DFCN, takže samy osebe sú vhodné na menšie sumy. Počet mincí v jednej platbe je obmedzený: jednou platbou z mincí štandardných nominálnych hodnôt možno zaplatiť najviac približne 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Peňaženka si sama zvolí cieľový zostatok zo súm 1 000, 10 000 a 100 000 DFCN. Vyberie najvyššiu z týchto súm, ktorá nepresahuje desatinu vášho zostatku. Ak je zostatok na to príliš nízky, zvolí 1 000 DFCN. Mince, ktoré ste zamkli vy alebo ktoré sú zamknuté ako zaisťovací vklad masternódu, sa nezapočítavajú. V okne Možnosti môžete nastaviť iný cieľ až do výšky 1 000 000 DFCN. Po spustení miešania vyšších nominálnych hodnôt vytvára peňaženka pri cieli aspoň 2 000 DFCN aj mince týchto hodnôt. Mince určené na miešanie sa nezapájajú do stakingu. Do stakingu sa nezapája ani zvyšná časť mince rozdelenej na ich vytvorenie, ak je táto časť menšia ako minimálny vklad na staking (v hlavnej sieti 10 000 DFCN).&lt;/p&gt;&lt;p&gt;Pri platbe zo zostatku %1 sa zvyčajne nevracia žiadny výdavok. Súčet hodnôt zmiešaných mincí musí pokryť odosielanú sumu. Zvyšná časť pripadne na poplatok, ktorý môže byť v predvolenom nastavení najviac 1.1 DFCN. Pri minciach vyšších nominálnych hodnôt vypnite pre každého príjemcu možnosť „Odpočítať poplatok od sumy“ a odošlite o niečo menej, ako je súčet hodnôt mincí. Rozdiel tvorí poplatok, takže musí pokryť bežný sieťový poplatok a neprekročiť limit poplatku peňaženky. Alebo si ponechajte mince štandardných nominálnych hodnôt na doplnenie zvyšnej sumy. Ak sa z mincí nedá zostaviť potrebná suma, peňaženka zvyčajne môže zaplatiť aj s výdavkom, ktorý sa vám vráti v podobe nezmiešaných prostriedkov. Najprv sa vás na to opýta.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Odstráni sa iba položka zo zoznamu. Ak bola adresa importovaná do peňaženky
         <translation>Miešacie kolá</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>Peňaženka rozdelí na mince určené na miešanie najviac približne túto sumu. Mieša aj mince vyšších nominálnych hodnôt, ktoré už má.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>Cieľový zostatok</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>Najviac 10 000 DFCN. Štandardné nominálne hodnoty dosahujú najviac približne 10 DFCN, takže pri vyššom cieli by sa váš zostatok rozdelil na tisíce mincí. Mince s hodnotou 100.001, 1000.01 a 10000.1 DFCN sa miešajú nezávisle od tohto cieľa.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>Počet vstupov, ktoré sa vytvoria pre každú nominálnu hodnotu.&lt;br/&gt;Ak chcete menej mincí menších nominálnych hodnôt, znížte tieto počty.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>Vstupy na nominálnu hodnotu</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Pokúsiť sa vytvoriť aspoň tento počet vstupov pre každú nominálnu hodnotu.&lt;br/&gt;Ak chcete menej mincí menších nominálnych hodnôt, znížte tento počet.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Povolenie orezávania výrazne znižuje miesto na disku potrebné na ukladanie transakcií. Všetky bloky sú stále plne overené. Vrátenie tohto nastavenia si vyžaduje opätovné stiahnutie celého blockchainu.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>Táto suma predstavuje hranicu, po ktorej dosiahnutí sa miešanie štandardných nominálnych hodnôt vypne.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>Mapovať port pomocou &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Zobrazenie</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>Pri nastavení „Automatický“ si peňaženka zvolí cieľový zostatok zo súm 1 000, 10 000 a 100 000 DFCN. Vyberie najvyššiu z týchto súm, ktorá nepresahuje desatinu vášho zostatku. Ak je zostatok na to príliš nízky, zvolí 1 000 DFCN. Mince, ktoré ste zamkli vy alebo ktoré sú zamknuté ako zaisťovací vklad masternódu, sa nezapočítavajú.&lt;br/&gt;Môžete nastaviť aj iný cieľ, najviac však 1 000 000 DFCN. Pri cieli aspoň 2 000 DFCN peňaženka na jeho dosiahnutie vytvára aj mince s hodnotou 100.001, 1000.01 a 10000.1 DFCN, len čo sa v sieti začne ich miešanie. Hodnota každej z nich je najviac približne desatina cieľa. Každú mincu vytvorí z prostriedkov na jednej adrese. Zvyšnú sumu aj sumu, na ktorú nestačia prostriedky na žiadnej jednotlivej adrese, rozdelí na štandardné nominálne hodnoty. Tie dosahujú najviac približne 10 DFCN.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatický</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>Počet vstupov, ktoré sa vytvoria pre každú štandardnú nominálnu hodnotu.&lt;br/&gt;Ak chcete menej mincí menších nominálnych hodnôt, znížte tieto počty.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Pokúsiť sa vytvoriť aspoň tento počet vstupov pre každú štandardnú nominálnu hodnotu.&lt;br/&gt;Ak chcete menej mincí menších nominálnych hodnôt, znížte tento počet.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>Na spojenie s partnerskými uzlami cez služby onion siete Tor použiť s&amp;amostatný proxy server SOCKS5:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>predvolené</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>Ak počet kôl zvýšite, mince, ktoré prešli menším počtom kôl, sa budú považovať za zmiešané až po ďalších kolách.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>Potvrdiť vynulovanie možností</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>Zadaná proxy adresa je neplatná.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>Namiesto hodnôt uložených vyššie sa teraz používajú tieto hodnoty (možno ich nastaviť príkazom, v príkazovom riadku alebo v konfiguračnom súbore):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Zobraziť kartu %1, na ktorej sa spúšťa miešanie</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>Odoslať zmiešané mince</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>Posledné miešanie:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatický</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>Žiadne nedávne transakcie</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>v mempoole</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>Úroveň nočnej oblohy: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>Mince po %2, ktoré ešte nikdy neboli zmiešané: %1, spolu %3. Mince s touto hodnotou mieša len málo ďalších používateľov, preto môže zmiešanie všetkých trvať veľmi dlho.&lt;br&gt;&lt;br&gt;Chcete ich najprv premeniť späť na bežné prostriedky? Potom z nich možno vytvoriť väčšie mince pre váš cieľový zostatok. Poplatok je %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>Najvyššia úroveň.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>Nie všetky tieto mince sa podarilo premeniť späť:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>Ďalšia úroveň: %1 od %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>Najvyššia úroveň</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>Ďalšia úroveň pri %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>S rastúcim zostatkom sa rozširuje nočná obloha na pozadí peňaženky. Aktuálne: %1.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Mince určené na miešanie neprinášajú odmeny za staking. Ich vytvorením sa zo stakingu vyradí približne %1% z prostriedkov, ktoré používate na staking.&lt;br&gt;&lt;br&gt;Ak v okne Možnosti nastavíte nižší cieľový zostatok, zo stakingu sa môže vyradiť menej prostriedkov.&lt;br&gt;&lt;br&gt;Chcete spustiť miešanie?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Hľadajú sa mince na staking.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>Táto peňaženka sa zapája do stakingu. Za každý blok, ktorý takto vytvorí, získa odmenu.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>Mince sa do stakingu nezapájajú, ak sú ešte nezrelé alebo príliš mladé, ak je ich hodnota nižšia ako minimálny vklad na staking alebo vyššia ako maximálny vklad, prípadne ak sa presne rovná zaisťovaciemu vkladu masternódu alebo niektorej z nominálnych hodnôt CoinJoin, napríklad 10000.1.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>Mince sa do stakingu nezapájajú, ak sú ešte nezrelé alebo príliš mladé, ak je ich hodnota nižšia ako minimálny vklad na staking alebo vyššia ako maximálny vklad, prípadne ak sa presne rovná zaisťovaciemu vkladu masternódu.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>Táto peňaženka sa zapája do stakingu. Za každý blok, ktorý takto vytvorí, získa odmenu.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>Vstupy rozdelené na nominálne hodnoty majú v priemere %5 z %n kola</numerusform><numerusform>Vstupy rozdelené na nominálne hodnoty majú v priemere %5 z %n kôl</numerusform><numerusform>Vstupy rozdelené na nominálne hodnoty majú v priemere %5 z %n kôl</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>Automatické zálohy peňaženky sú vypnuté</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>Peňaženka bola pri zálohovaní zamknutá.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>Iná peňaženka práve mieša. Cieľový zostatok je spoločný pre všetky peňaženky, preto ho tu možno zmeniť až po zastavení tohto miešania.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>Na jedno miešanie treba viacero účastníkov naraz, preto môže chvíľu trvať.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>Pomoc ostatným pri miešaní</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>Peňaženka ponúkla jednu z vašich zmiešaných mincí do relácie miešania iných používateľov. Zatiaľ ju nevyberá na platby.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>Teraz nie je čo miešať</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>Bez miešania: %1</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>Čaká sa na ostatných účastníkov</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>Miešanie sa nateraz skončilo. Nie je čo miešať.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>zostávajúce kľúče: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Začať %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>Ak nechcete vidieť interné poplatky a transakcie %1, na karte „Transakcie“ vyberte ako typ „Najčastejšie“.</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>Pre použitie vyžaduje %1 aspoň %2.</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Peňaženka zvolila cieľový zostatok %1, čo je najviac desatina vášho zostatku. Mince určené na miešanie neprinášajú odmeny za staking.&lt;br&gt;&lt;br&gt;V okne Možnosti môžete nastaviť iný cieľový zostatok.&lt;br&gt;&lt;br&gt;Chcete spustiť miešanie?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ Prehľad dostupných príkazov zobrazíte zadaním %5.
         <translation>Vytvorí čiastočne podpísanú blockchainovú transakciu (PSBT) na použitie napríklad s offline peňaženkou %1 alebo hardvérovou peňaženkou kompatibilnou s PSBT.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (poplatok odpočítaný od sumy)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>Peňaženke sa nepodarilo pripraviť túto platbu bez výdavku: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>Ak teraz odošlete zadanú sumu, minie sa %n zmiešaná minca. Na adresu pre výdavok tejto peňaženky sa vráti %1 v podobe nezmiešaných prostriedkov. Tento výdavok môže vidieť každý, komu zaplatíte.</numerusform><numerusform>Ak teraz odošlete zadanú sumu, minú sa %n zmiešané mince. Na adresu pre výdavok tejto peňaženky sa vráti %1 v podobe nezmiešaných prostriedkov. Tento výdavok môže vidieť každý, komu zaplatíte.</numerusform><numerusform>Ak teraz odošlete zadanú sumu, minie sa %n zmiešaných mincí. Na adresu pre výdavok tejto peňaženky sa vráti %1 v podobe nezmiešaných prostriedkov. Tento výdavok môže vidieť každý, komu zaplatíte.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>nezmiešané mince</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>Pri tejto platbe sa minie %n minca, ktorú táto peňaženka považuje za úplne zmiešanú.</numerusform><numerusform>Pri tejto platbe sa minú %n mince, ktoré táto peňaženka považuje za úplne zmiešané.</numerusform><numerusform>Pri tejto platbe sa minie %n mincí, ktoré táto peňaženka považuje za úplne zmiešané.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>Zoznam príjemcov skontrolujete kliknutím na „Zobraziť podrobnosti…“</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>Použiť iné mince</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ Prehľad dostupných príkazov zobrazíte zadaním %5.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>Konečný transakčný poplatok sa zobrazí v potvrdzovacom dialógovom okne.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>Túto sumu nemôžete zaplatiť zo svojich zmiešaných mincí bez výdavku. Možno z nich zostaviť sumu %1.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ Prehľad dostupných príkazov zobrazíte zadaním %5.
     <message>
         <source>Message verified.</source>
         <translation>Správa overená.</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>Hviezdne pole</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>Nočná obloha</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>Súhvezdia</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>Mliečna cesta</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>Saturn</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>Jupiter</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>Ľadový obor</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>Hmlovina</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>Galaxia</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>Hlboký vesmír</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>Vesmír DeFCoN</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
         <translation>Nepodarilo sa vytvoriť zálohu, pretože súbor už existuje! Môže sa to stať, ak ste peňaženku reštartovali za menej ako 60 sekúnd. Ak vám to neprekáža, môžete pokračovať.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>Zmiešané mince sa míňajú celé a bez výdavku. Peňaženka nenašla kombináciu mincí, ktorou by sa dala zaplatiť táto suma s poplatkom najviac %s %s. Skúste inú sumu.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>Bola zadaná viac ako jedna adresa na počúvanie pre onion. Pre automaticky vytvorenú službu onion siete Tor sa použije %s.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
         <translation>Databáza blokov obsahuje blok, ktorý zrejme pochádza z budúcnosti. Príčinou môže byť nesprávne nastavený dátum a čas počítača. Databázu blokov zostavte znova iba vtedy, ak ste si istí, že dátum a čas počítača sú správne</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>Nové heslo sa možno neuložilo. Uschovajte si všetky heslá k tejto peňaženke. Jedným z nich ju otvoríte.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>Uzol neprijal platbu: %s. Platba zostáva v zozname transakcií a stále ju možno potvrdiť. Mince sú pre ňu naďalej vyhradené. Voľbou „Opustiť transakciu“ v tomto zozname uvoľníte mince, ale platbu tým neodvoláte. Ak zaplatíte znova, či už teraz, alebo neskôr, môžete zaplatiť dvakrát.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>Platba nebola odoslaná: z peňaženky bola medzitým odstránená transakcia, ktorej mince sa mali pri tejto platbe minúť. Skúste to znova.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>Po odpočítaní poplatku je suma transakcie príliš malá pre odoslanie</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>Presne túto platbu už peňaženka eviduje. Skôr než zaplatíte znova, skontrolujte ju v zozname transakcií.</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>Peňaženka je zamknutá, preto sa nedá doplniť zásobník kľúčov! Automatické zálohy a miešanie sú vypnuté. Ak chcete doplniť zásobník kľúčov, odomknite peňaženku.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>Upozornenie: Verzia %s je povinná už od bloku %d a tento uzol používa verziu %s. Uzol sa už možno nesynchronizuje so sieťou. Aktualizujte ho.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>Upozornenie: Verzia %s bude povinná od bloku %d (počet zostávajúcich blokov: %d). Tento uzol používa verziu %s. Aktualizujte ho pred dosiahnutím tohto bloku.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>Upozornenie: Verzia %s, ktorú používa tento uzol, bola stiahnutá z distribúcie. Nainštalujte inú verziu.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Peňaženku načítate cez Súbor &gt; Otvoriť peňaženku.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>Zadaný -walletdir "%s" nie je adresár</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>Zo zmiešaných mincí možno zostaviť sumu %s %s.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>Zo zmiešaných mincí možno zostaviť sumu %s alebo %s %s.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>Platba nebola odoslaná: nepodarilo sa ju uložiť do súboru peňaženky.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>Peňaženka nie je úplne odomknutá. Ak chcete odosielať platby, úplne ju odomknite.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

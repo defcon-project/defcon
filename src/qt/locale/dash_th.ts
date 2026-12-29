@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>ท้องฟ้ายามค่ำคืน:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>ให้ดาวที่ริบหรี่ที่สุดบางดวงในพื้นหลัง Abyss ค่อย ๆ สว่างขึ้นและหรี่ลง เมื่อปิดตัวเลือกนี้ ท้องฟ้าจะยังอยู่แต่ดาวจะหยุดเคลื่อนไหว</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>แสดงภาพเคลื่อนไหว</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>&lt;b&gt;เปิดใช้งาน&lt;/b&gt;การสร้างคีย์ HD แล้ว</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>กระเป๋าสตางค์ %n ใบกำลังสเตกเหรียญ</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>การสเตกเหรียญหยุดชะงัก</translation>
@@ -1563,17 +1559,20 @@
         <translation>เวอร์ชั่นนี้ยังไม่ได้กำหนดบล็อกที่จะเริ่มผสมเหรียญหน่วยเงินเหล่านี้</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;ข้อมูลพื้นฐานเกี่ยวกับ %1&lt;/h3&gt;&lt;p&gt;%1 ทำให้การติดตามที่มาของ DFCN ของคุณยากขึ้นมาก โดยผสมเหรียญของคุณกับเหรียญของผู้ใช้ DeFCoN รายอื่นในธุรกรรมร่วมกัน เหรียญของคุณจะไม่ออกจากกระเป๋าสตางค์เลย และมีเพียงคุณเท่านั้นที่ใช้จ่ายเหรียญเหล่านี้ได้&lt;/p&gt;&lt;hr&gt;&lt;b&gt;วิธีทำงาน&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;กระเป๋าสตางค์จะแบ่งยอดคงเหลือส่วนหนึ่งเป็นหน่วยเงินมาตรฐานที่มีค่าสูงกว่า 0.001, 0.01, 0.1, 1 และ 10 DFCN เล็กน้อย เช่น 10.0001 DFCN ทุกคนใช้หน่วยเงินเดียวกัน เหรียญจึงดูเหมือนกัน&lt;/li&gt;&lt;li&gt;สำหรับหน่วยเงินหนึ่งในกลุ่มนี้ กระเป๋าสตางค์จะเข้าร่วมเซสชันการผสมที่กำลังรออยู่ที่ masternode หรือขอให้ masternode ที่สุ่มเลือกเริ่มเซสชันใหม่&lt;/li&gt;&lt;li&gt;เมื่อมีผู้เข้าร่วมอย่างน้อย %2 ราย masternode จะรวมเหรียญของทุกคนไว้ในธุรกรรมเดียว กระเป๋าสตางค์แต่ละใบจะตรวจสอบและลงนามเฉพาะส่วนของตน แล้วรับเหรียญหน่วยเงินเดิมกลับเข้าที่อยู่ใหม่ของตนเอง&lt;/li&gt;&lt;li&gt;แต่ละเซสชันที่เสร็จสมบูรณ์นับเป็นหนึ่งรอบ กระเป๋าสตางค์จะทำซ้ำหลายรอบ คุณกำหนดจำนวนรอบผสมและยอดคงเหลือเป้าหมายได้ในตัวเลือก&lt;/li&gt;&lt;li&gt;การผสมทำงานอยู่เบื้องหลังขณะที่เปิดกระเป๋าสตางค์ เมื่อคุณส่งเงินจากยอดคงเหลือ %1 เหรียญของคุณจะผ่านการผสมมาแล้ว&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;ข้อควรรู้&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;การสเตกเหรียญ:&lt;/b&gt; เหรียญที่มีค่าตรงกับหน่วยเงินมาตรฐานหรือหน่วยเงินขนาดใหญ่ด้านล่างพอดีจะไม่ได้รับรางวัลจากการสเตกเหรียญ ไม่ว่าจะผสมแล้วหรือไม่ก็ตาม การสเตกเหรียญจะไม่รวมเหรียญเหล่านี้หรือหลักประกันการผสมเข้ากับเหรียญอื่นของคุณเลย ยอดคงเหลือเป้าหมายในตัวเลือกกำหนดจำนวนเงินโดยประมาณที่จะผสมในรูปหน่วยเงินมาตรฐาน&lt;/li&gt;&lt;li&gt;&lt;b&gt;ค่าธรรมเนียม:&lt;/b&gt; ธุรกรรมการผสมไม่มีค่าธรรมเนียม การสร้างหน่วยเงินมาตรฐานมีค่าธรรมเนียมเครือข่ายเล็กน้อยตามปกติ บางครั้งจะมีการจ่ายหลักประกันจำนวนเล็กน้อยประมาณ 0.0001 DFCN ให้เครือข่ายเพื่อป้องกันการใช้งานในทางที่ผิด&lt;/li&gt;&lt;li&gt;&lt;b&gt;ความเป็นส่วนตัว:&lt;/b&gt; masternode ที่ดำเนินเซสชันจะเห็นว่าเหรียญใดเข้าร่วมบ้าง และไม่มีหลักประกันว่าผู้เข้าร่วมรายอื่นจะเป็นคนละคนกัน ยิ่งผสมหลายรอบก็ยิ่งติดตามเหรียญของคุณได้ยากขึ้น การส่งเหรียญที่ผสมแล้วหลายเหรียญพร้อมกันในการชำระเงินครั้งเดียวอาจทำให้เชื่อมโยงเหรียญเหล่านั้นเข้าด้วยกันได้อีก&lt;/li&gt;&lt;li&gt;&lt;b&gt;กระเป๋าสตางค์ที่เข้ารหัส:&lt;/b&gt; หากกระเป๋าสตางค์ล็อกอยู่เมื่อเริ่มผสม ระบบจะขอวลีรหัสผ่านและปลดล็อกสำหรับการผสมเท่านั้น การส่งจึงยังต้องใช้วลีรหัสผ่าน&lt;/li&gt;&lt;li&gt;&lt;b&gt;การสำรองข้อมูล:&lt;/b&gt; แต่ละรอบใช้ที่อยู่ใหม่สูงสุด 9 ที่อยู่ %1 ต้องเปิดใช้การสำรองข้อมูลกระเป๋าสตางค์อัตโนมัติ ซึ่งเปิดอยู่ตามค่าเริ่มต้น&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;ข้อมูลพื้นฐานเกี่ยวกับ %1&lt;/h3&gt;&lt;p&gt;%1 ทำให้การติดตามที่มาของ DFCN ของคุณยากขึ้นมาก โดยผสมเหรียญของคุณกับเหรียญของผู้ใช้ DeFCoN รายอื่นในธุรกรรมร่วมกัน เหรียญของคุณจะไม่ออกจากกระเป๋าสตางค์เลย และมีเพียงคุณเท่านั้นที่ใช้จ่ายเหรียญเหล่านี้ได้&lt;/p&gt;&lt;hr&gt;&lt;b&gt;วิธีทำงาน&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;กระเป๋าสตางค์จะแบ่งยอดคงเหลือส่วนหนึ่งเป็นหน่วยเงินมาตรฐานที่มีค่าสูงกว่า 0.001, 0.01, 0.1, 1 และ 10 DFCN เล็กน้อย เช่น 10.0001 DFCN ทุกคนใช้หน่วยเงินเดียวกัน เหรียญจึงดูเหมือนกัน&lt;/li&gt;&lt;li&gt;สำหรับหน่วยเงินหนึ่งในกลุ่มนี้ กระเป๋าสตางค์จะเข้าร่วมเซสชันการผสมที่กำลังรออยู่ที่ masternode หรือขอให้ masternode ที่สุ่มเลือกเริ่มเซสชันใหม่&lt;/li&gt;&lt;li&gt;เมื่อมีผู้เข้าร่วมอย่างน้อย %2 ราย masternode จะรวมเหรียญของทุกคนไว้ในธุรกรรมเดียว กระเป๋าสตางค์แต่ละใบจะตรวจสอบและลงนามเฉพาะส่วนของตน แล้วรับเหรียญหน่วยเงินเดิมกลับเข้าที่อยู่ใหม่ของตนเอง&lt;/li&gt;&lt;li&gt;แต่ละเซสชันที่เสร็จสมบูรณ์นับเป็นหนึ่งรอบ กระเป๋าสตางค์จะทำซ้ำหลายรอบ คุณกำหนดจำนวนรอบผสมและยอดคงเหลือเป้าหมายได้ในตัวเลือก&lt;/li&gt;&lt;li&gt;การผสมทำงานอยู่เบื้องหลังขณะที่เปิดกระเป๋าสตางค์ เมื่อคุณส่งเงินจากยอดคงเหลือ %1 เหรียญของคุณจะผ่านการผสมมาแล้ว&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;ข้อควรรู้&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;การสเตกเหรียญ:&lt;/b&gt; เหรียญที่มีค่าตรงกับหน่วยเงินมาตรฐานหรือหน่วยเงินขนาดใหญ่ด้านล่างพอดีจะไม่ได้รับรางวัลจากการสเตกเหรียญ ไม่ว่าจะผสมแล้วหรือไม่ก็ตาม การสเตกเหรียญจะไม่รวมเหรียญเหล่านี้หรือหลักประกันการผสมเข้ากับเหรียญอื่นของคุณเลย ยอดคงเหลือเป้าหมายในตัวเลือกกำหนดจำนวนเงินโดยประมาณที่จะผสม&lt;/li&gt;&lt;li&gt;&lt;b&gt;ค่าธรรมเนียม:&lt;/b&gt; ธุรกรรมการผสมไม่มีค่าธรรมเนียม การสร้างหน่วยเงินมาตรฐานมีค่าธรรมเนียมเครือข่ายเล็กน้อยตามปกติ บางครั้งจะมีการจ่ายหลักประกันจำนวนเล็กน้อยประมาณ 0.0001 DFCN ให้เครือข่ายเพื่อป้องกันการใช้งานในทางที่ผิด&lt;/li&gt;&lt;li&gt;&lt;b&gt;ความเป็นส่วนตัว:&lt;/b&gt; masternode ที่ดำเนินเซสชันจะเห็นว่าเหรียญใดเข้าร่วมบ้าง และไม่มีหลักประกันว่าผู้เข้าร่วมรายอื่นจะเป็นคนละคนกัน ยิ่งผสมหลายรอบก็ยิ่งติดตามเหรียญของคุณได้ยากขึ้น การส่งเหรียญที่ผสมแล้วหลายเหรียญพร้อมกันในการชำระเงินครั้งเดียวอาจทำให้เชื่อมโยงเหรียญเหล่านั้นเข้าด้วยกันได้อีก&lt;/li&gt;&lt;li&gt;&lt;b&gt;กระเป๋าสตางค์ที่เข้ารหัส:&lt;/b&gt; หากกระเป๋าสตางค์ล็อกอยู่เมื่อเริ่มผสม ระบบจะขอวลีรหัสผ่านและปลดล็อกสำหรับการผสมเท่านั้น การส่งจึงยังต้องใช้วลีรหัสผ่าน&lt;/li&gt;&lt;li&gt;&lt;b&gt;การสำรองข้อมูล:&lt;/b&gt; แต่ละรอบใช้ที่อยู่ใหม่สูงสุด 9 ที่อยู่ %1 ต้องเปิดใช้การสำรองข้อมูลกระเป๋าสตางค์อัตโนมัติ ซึ่งเปิดอยู่ตามค่าเริ่มต้น&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;หน่วยเงินขนาดใหญ่&lt;/b&gt;&lt;p&gt;สำหรับเงินก้อนใหญ่ มีหน่วยเงินเพิ่มอีกสามขนาดคือ 100.001, 1000.01 และ 10000.1 DFCN กระเป๋าสตางค์ของคุณผสมเหรียญหน่วยเงินเหล่านี้ได้ แต่ไม่ได้สร้างให้ คุณสร้างเองได้ด้วยการชำระเงินตามปกติให้ตัวเองหนึ่งครั้ง ใช้วิธีนี้เฉพาะกับกระเป๋าสตางค์ที่มีที่อยู่สำหรับรับและที่อยู่เงินทอนเป็นที่อยู่ P2PKH ของกระเป๋าสตางค์เองที่ใช้จ่ายได้ตามค่าเริ่มต้น หากกำหนดตัวอธิบายอื่นให้ทำงานอยู่ในกระเป๋าสตางค์ กระเป๋าสตางค์อาจไม่รู้จักเหรียญที่จ่ายให้ตัวเอง&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;สร้างที่อยู่สำหรับรับใหม่หนึ่งที่อยู่ต่อเหรียญที่ต้องการแต่ละเหรียญ แล้วสร้างเพิ่มอีกหนึ่งที่อยู่&lt;/li&gt;&lt;li&gt;ในหน้าส่ง ให้เพิ่มผู้รับหนึ่งรายต่อที่อยู่แต่ละแห่ง จ่ายให้ที่อยู่ของแต่ละเหรียญเป็นจำนวน 100.001, 1000.01 หรือ 10000.1 DFCN พอดี และจ่าย 0.01 DFCN ให้ที่อยู่สุดท้าย โดยปิด "หักค่าธรรมเนียมจากจำนวนเงิน" สำหรับผู้รับทุกราย&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 นับจากนั้น ขณะที่เปิดการผสมไว้ กระเป๋าสตางค์จะผสมเหรียญทุกเหรียญที่มีหน่วยเงินเหล่านี้และเก็บอยู่ในที่อยู่ประเภทดังกล่าว ไม่ว่าจะกำหนดยอดคงเหลือเป้าหมายไว้เท่าใด หากต้องการกันเหรียญใดออก ให้ล็อกเหรียญนั้นก่อนเริ่มผสม โดยเปิดใช้งานคุณสมบัติการควบคุมเหรียญในตัวเลือก แล้วใช้อินพุต… ในหน้าส่ง&lt;/p&gt;&lt;ul&gt;&lt;li&gt;เงิน 0.01 DFCN เป็นเงินปกติสำหรับใช้เป็นหลักประกันการผสมหน่วยเงินเหล่านี้ หากกระเป๋าสตางค์ไม่มียอดคงเหลือปกติที่ยังไม่ได้ผสมเหลือไว้เป็นหลักประกัน การผสมหน่วยเงินเหล่านี้อาจต้องรอ&lt;/li&gt;&lt;li&gt;การชำระเงินตามปกติอาจใช้เหรียญเหล่านี้ได้เช่นเดียวกับเหรียญอื่น ไม่ว่าจะผสมแล้วหรือไม่ ให้ล็อกเหรียญที่ต้องการเก็บไว้ก่อนเริ่มผสม หรือเลือกเหรียญที่จะใช้ชำระเงินด้วยตัวเอง ขณะที่การผสมกำลังทำงาน ให้เลือกเหรียญที่ไม่ใช่ทั้งหน่วยเงินมาตรฐานและหน่วยเงินขนาดใหญ่ และอย่าล็อกหรือใช้จ่ายเหรียญหน่วยเงินดังกล่าวที่กำลังรอผสมจนกว่าเซสชันของเหรียญนั้นจะสิ้นสุดลง เพราะหากเซสชันสูญเสียเหรียญไป คุณอาจเสียหลักประกัน&lt;/li&gt;&lt;li&gt;แต่ละเซสชันต้องมีกระเป๋าสตางค์อื่นที่ผสมหน่วยเงินเดียวกันในเวลาเดียวกัน หน่วยเงินขนาดใหญ่จึงอาจต้องรอเข้ารอบผสมนานขึ้น&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;การช่วยผู้อื่น:&lt;/b&gt; สำหรับหน่วยเงินแต่ละขนาด เมื่อกระเป๋าสตางค์ของคุณไม่มีเหรียญขนาดนั้นเหลือให้ผสมแล้ว ก็สามารถเสนอเหรียญขนาดเดียวกันที่ผสมแล้วหนึ่งเหรียญให้เข้าร่วมการผสมของผู้อื่นที่ยังเปิดรับอยู่ ขณะที่กระเป๋าสตางค์ยังเปิดอยู่ จะเริ่มช่วยผู้อื่นผสมเหรียญได้รวมไม่เกินวันละ 20 ครั้ง เฉพาะเมื่อเปิดการผสมไว้และไม่มีกระเป๋าสตางค์อื่นเปิดอยู่ และช่วยได้จนถึงสองวันหลังจากที่กระเป๋าสตางค์เริ่มผสมเหรียญของตัวเองครั้งล่าสุดเท่านั้น ขณะที่กันเหรียญนั้นไว้สำหรับการผสมครั้งนี้ กระเป๋าสตางค์จะไม่เลือกเหรียญนั้นมาชำระเงิน ระหว่างนี้อย่าปลดล็อกหรือใช้จ่ายเหรียญนั้นด้วยตัวเอง เพราะการผสมอาจล้มเหลวและคุณอาจถูกเรียกเก็บค่าธรรมเนียมเล็กน้อย หากผสมเหรียญนั้นสำเร็จ เหรียญจะกลับเข้าที่อยู่ใหม่ของคุณเอง และโดยปกติจะยังนับเป็นเหรียญที่ผสมแล้ว&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;ควรผสมเท่าใด&lt;/b&gt;&lt;p&gt;หน่วยเงินมาตรฐานมีค่าสูงสุดประมาณ 10 DFCN หากใช้เฉพาะหน่วยเงินเหล่านี้จึงเหมาะกับเงินก้อนเล็ก ยอดคงเหลือเป้าหมายในตัวเลือกตั้งได้สูงสุด 10,000 DFCN ซึ่งหมายถึงเหรียญที่ผสมแล้วอย่างน้อยหนึ่งพันเหรียญ แต่การชำระเงินหนึ่งครั้งรองรับเหรียญได้จำกัด จึงชำระด้วยเหรียญหน่วยเงินมาตรฐานได้สูงสุดประมาณ 6,700 DFCN ต่อครั้ง หากต้องการชำระมากกว่านี้ ให้ใช้หน่วยเงินขนาดใหญ่&lt;/p&gt;&lt;p&gt;การชำระเงินจากยอดคงเหลือ %1 ไม่มีเงินทอน ต้องรวมเหรียญที่ผสมแล้วให้ได้จำนวนเงินที่คุณส่ง ส่วนที่เหลือจะเป็นค่าธรรมเนียม ซึ่งตามค่าเริ่มต้นต้องไม่เกิน 0.1 DFCN เมื่อใช้เหรียญหน่วยเงินขนาดใหญ่ ให้ปิด "หักค่าธรรมเนียมจากจำนวนเงิน" สำหรับผู้รับทุกราย แล้วส่งเงินให้น้อยกว่ามูลค่ารวมของเหรียญเล็กน้อย ส่วนต่างคือค่าธรรมเนียม จึงต้องเพียงพอสำหรับค่าธรรมเนียมเครือข่ายตามปกติและไม่เกินเพดานค่าธรรมเนียมของกระเป๋าสตางค์ หรือเก็บเหรียญหน่วยเงินมาตรฐานไว้เติมส่วนที่ขาด&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;หน่วยเงินขนาดใหญ่&lt;/b&gt;&lt;p&gt;สำหรับเงินก้อนใหญ่ มีหน่วยเงินเพิ่มอีกสามขนาดคือ 100.001, 1000.01 และ 10000.1 DFCN %1 นับจากนั้น หากยอดคงเหลือเป้าหมายอยู่ที่ 2,000 DFCN ขึ้นไป กระเป๋าสตางค์จะสร้างเหรียญหน่วยเงินเหล่านี้เพื่อให้ถึงเป้าหมายด้วย และจะสร้างเหรียญหน่วยเงินมาตรฐานรวมกันไม่เกินประมาณ 600 DFCN เว้นแต่จะมีเหรียญหน่วยเงินมาตรฐานมากกว่านั้นอยู่แล้ว เหรียญแต่ละเหรียญสร้างจากเงินในที่อยู่เดียว ทั้งส่วนที่ไม่มีที่อยู่ใดมีเงินพอจะสร้างเป็นเหรียญหน่วยเงินขนาดใหญ่และส่วนที่เกิน 1,000 เหรียญสำหรับหน่วยเงินขนาดใหญ่แต่ละขนาด จะถูกแบ่งเป็นหน่วยเงินมาตรฐานเช่นกัน กระเป๋าสตางค์จะเลือกใช้เงินที่ไม่ได้สเตกก่อน เมื่อแบ่งเหรียญที่กำลังสเตกอยู่ ส่วนที่เหลือของเหรียญนั้นจะกลับมาสเตกได้หลังจากผ่านไปประมาณหนึ่งชั่วโมง หากยังมีมูลค่าสูงพอ&lt;/p&gt;&lt;p&gt;ขณะที่เปิดการผสมไว้ กระเป๋าสตางค์จะผสมเหรียญทุกเหรียญที่มีหน่วยเงินเหล่านี้และเก็บอยู่ในที่อยู่ P2PKH ของกระเป๋าสตางค์เอง ไม่ว่าจะกำหนดยอดคงเหลือเป้าหมายไว้เท่าใด หากต้องการกันเหรียญใดออก ให้ล็อกเหรียญนั้นก่อนเริ่มผสม โดยเปิดใช้งานคุณสมบัติการควบคุมเหรียญในตัวเลือก แล้วใช้อินพุต… ในหน้าส่ง&lt;/p&gt;&lt;ul&gt;&lt;li&gt;กระเป๋าสตางค์จะใช้เงินปกติที่ยังไม่ได้ผสมมาสร้างหลักประกันการผสมหน่วยเงินเหล่านี้ หากไม่มีเงินดังกล่าวเหลือไว้เป็นหลักประกัน การผสมหน่วยเงินเหล่านี้อาจต้องรอ&lt;/li&gt;&lt;li&gt;การชำระเงินตามปกติอาจใช้เหรียญเหล่านี้ได้เช่นเดียวกับเหรียญอื่น ไม่ว่าจะผสมแล้วหรือไม่ ให้ล็อกเหรียญที่ต้องการเก็บไว้ก่อนเริ่มผสม หรือเลือกเหรียญที่จะใช้ชำระเงินด้วยตัวเอง ขณะที่การผสมกำลังทำงาน ให้เลือกเหรียญที่ไม่ใช่ทั้งหน่วยเงินมาตรฐานและหน่วยเงินขนาดใหญ่ และอย่าล็อกหรือใช้จ่ายเหรียญหน่วยเงินดังกล่าวที่กำลังรอผสมจนกว่าเซสชันของเหรียญนั้นจะสิ้นสุดลง เพราะหากเซสชันสูญเสียเหรียญไป คุณอาจเสียหลักประกัน&lt;/li&gt;&lt;li&gt;แต่ละเซสชันต้องมีกระเป๋าสตางค์อื่นที่ผสมหน่วยเงินเดียวกันในเวลาเดียวกัน หน่วยเงินขนาดใหญ่จึงอาจต้องรอเข้ารอบผสมนานขึ้น&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;ควรผสมเท่าใด&lt;/b&gt;&lt;p&gt;หน่วยเงินมาตรฐานมีค่าสูงสุดประมาณ 10 DFCN หากใช้เฉพาะหน่วยเงินเหล่านี้จึงเหมาะกับเงินก้อนเล็ก การชำระเงินหนึ่งครั้งรองรับเหรียญได้จำกัด จึงชำระด้วยเหรียญหน่วยเงินมาตรฐานได้สูงสุดประมาณ 6,700 DFCN ต่อครั้ง&lt;/p&gt;&lt;p&gt;กระเป๋าสตางค์ของคุณจะเลือกยอดคงเหลือเป้าหมายเองจาก 1,000, 10,000 หรือ 100,000 DFCN โดยเลือกค่าสูงสุดที่ไม่เกินหนึ่งในสิบของยอดคงเหลือของคุณ หากยอดคงเหลือน้อยจนไม่มีค่าใดเข้าเกณฑ์ จะเลือก 1,000 DFCN ไม่นับเหรียญที่คุณล็อกไว้หรือที่ถูกล็อกไว้เป็นหลักประกันของ masternode คุณกำหนดเป้าหมายอื่นได้ในตัวเลือก โดยกำหนดได้สูงสุด 1,000,000 DFCN หากยอดคงเหลือเป้าหมายอยู่ที่ 2,000 DFCN ขึ้นไป เมื่อเริ่มผสมเหรียญหน่วยเงินขนาดใหญ่ได้แล้ว กระเป๋าสตางค์จะสร้างเหรียญหน่วยเงินเหล่านี้เพื่อให้ถึงเป้าหมายด้วย เหรียญที่เตรียมไว้ผสมจะไม่ถูกนำไปสเตก หากส่วนที่เหลือของเหรียญที่แบ่งมาสร้างเหรียญเหล่านี้มีมูลค่าต่ำกว่าขั้นต่ำที่สเตกได้ ซึ่งบนเครือข่ายหลักคือ 10,000 DFCN ก็จะไม่นำส่วนนั้นไปสเตกเช่นกัน&lt;/p&gt;&lt;p&gt;โดยปกติการชำระเงินจากยอดคงเหลือ %1 จะไม่มีเงินทอน ต้องรวมเหรียญที่ผสมแล้วให้ได้จำนวนเงินที่คุณส่ง ส่วนที่เหลือจะเป็นค่าธรรมเนียม ซึ่งตามค่าเริ่มต้นต้องไม่เกิน 1.1 DFCN เมื่อใช้เหรียญหน่วยเงินขนาดใหญ่ ให้ปิด "หักค่าธรรมเนียมจากจำนวนเงิน" สำหรับผู้รับทุกราย แล้วส่งเงินให้น้อยกว่ามูลค่ารวมของเหรียญเล็กน้อย ส่วนต่างคือค่าธรรมเนียม จึงต้องเพียงพอสำหรับค่าธรรมเนียมเครือข่ายตามปกติและไม่เกินเพดานค่าธรรมเนียมของกระเป๋าสตางค์ หรือเก็บเหรียญหน่วยเงินมาตรฐานไว้เติมส่วนที่ขาด หากรวมเหรียญแล้วได้ยอดไม่พอดี โดยปกติกระเป๋าสตางค์จะชำระเงินแบบมีเงินทอนได้ โดยเงินทอนจะกลับมาเป็นเงินที่ยังไม่ได้ผสม กระเป๋าสตางค์จะถามคุณก่อนชำระเงิน&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>รอบผสม</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>กระเป๋าสตางค์จะสร้างเหรียญสำหรับผสมรวมเป็นเงินสูงสุดประมาณเท่านี้ และจะผสมเหรียญหน่วยเงินขนาดใหญ่ที่มีอยู่แล้วด้วย</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>ยอดคงเหลือเป้าหมาย</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>สูงสุด 10,000 DFCN หน่วยเงินมาตรฐานมีค่าสูงสุดประมาณ 10 DFCN หากตั้งเป้าหมายสูงกว่านี้ ยอดคงเหลือของคุณจะแบ่งออกเป็นหลายพันเหรียญ เหรียญหน่วยเงินขนาดใหญ่ 100.001, 1000.01 และ 10000.1 DFCN จะผสมแยกจากเป้าหมายนี้</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>จำนวนอินพุตที่จะสร้างสำหรับหน่วยเงินแต่ละขนาด&lt;br/&gt;ลดค่าเหล่านี้หากต้องการลดจำนวนหน่วยเงินขนาดเล็ก</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>อินพุตต่อหน่วยเงิน</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>พยายามสร้างอินพุตอย่างน้อยตามจำนวนนี้สำหรับหน่วยเงินแต่ละขนาด&lt;br/&gt;ลดค่านี้หากต้องการลดจำนวนหน่วยเงินขนาดเล็ก</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>การเปิดใช้ pruning ช่วยลดพื้นที่ดิสก์ที่ต้องใช้เก็บธุรกรรมได้มาก ทุกบล็อกยังคงผ่านการตรวจสอบอย่างครบถ้วน หากย้อนกลับการตั้งค่านี้จะต้องดาวน์โหลดบล็อกเชนทั้งหมดอีกครั้ง</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>เมื่อถึงจำนวนเงินที่กำหนดเป็นเกณฑ์นี้ ระบบจะปิดการผสมหน่วยเงินมาตรฐาน</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>แมปพอร์ตโดยใช้ &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;แสดง</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>เมื่อตั้งเป็นอัตโนมัติ กระเป๋าสตางค์จะเลือกจาก 1,000, 10,000 หรือ 100,000 DFCN โดยเลือกค่าสูงสุดที่ไม่เกินหนึ่งในสิบของยอดคงเหลือของคุณ หากยอดคงเหลือน้อยจนไม่มีค่าใดเข้าเกณฑ์ จะเลือก 1,000 DFCN ไม่นับเหรียญที่คุณล็อกไว้หรือที่ถูกล็อกไว้เป็นหลักประกันของ masternode&lt;br/&gt;คุณกำหนดเป้าหมายอื่นได้สูงสุด 1,000,000 DFCN หากยอดคงเหลือเป้าหมายอยู่ที่ 2,000 DFCN ขึ้นไป ทันทีที่เครือข่ายเริ่มผสมเหรียญหน่วยเงิน 100.001, 1000.01 และ 10000.1 DFCN กระเป๋าสตางค์จะสร้างเหรียญหน่วยเงินเหล่านี้เพื่อให้ถึงเป้าหมายด้วย มูลค่าของแต่ละเหรียญไม่เกินประมาณหนึ่งในสิบของเป้าหมาย เหรียญแต่ละเหรียญสร้างจากเงินในที่อยู่เดียว ส่วนที่เหลือและส่วนที่ไม่มีที่อยู่ใดมีเงินพอจะสร้างเป็นเหรียญหน่วยเงินขนาดใหญ่ จะถูกแบ่งเป็นหน่วยเงินมาตรฐานซึ่งมีค่าสูงสุดประมาณ 10 DFCN</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>อัตโนมัติ</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>จำนวนอินพุตที่จะสร้างสำหรับหน่วยเงินมาตรฐานแต่ละขนาด&lt;br/&gt;ลดค่าเหล่านี้หากต้องการลดจำนวนหน่วยเงินขนาดเล็ก</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>พยายามสร้างอินพุตอย่างน้อยตามจำนวนนี้สำหรับหน่วยเงินมาตรฐานแต่ละขนาด&lt;br/&gt;ลดค่านี้หากต้องการลดจำนวนหน่วยเงินขนาดเล็ก</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>ใช้พร็อกซี &amp;SOCKS5 แยกต่างหากเพื่อเข้าถึง peer ผ่านบริการ onion ของ Tor:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>ค่าเริ่มต้น</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>หากเพิ่มจำนวนรอบผสม เหรียญที่ผ่านการผสมมาน้อยกว่านั้นจะต้องผสมเพิ่มอีกจึงจะนับว่าผสมแล้ว</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>ยืนยันการรีเซ็ตตัวเลือก</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>ที่อยู่พร็อกซีที่ระบุไม่ถูกต้อง</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>ค่าที่ใช้อยู่ขณะนี้แทนค่าที่บันทึกไว้ด้านบน (กำหนดได้ผ่านคำสั่ง ผ่านบรรทัดคำสั่ง หรือผ่านไฟล์กำหนดค่า):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>แสดงการ์ด %1 เพื่อเริ่มการผสม</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>ส่งเหรียญที่ผสมแล้ว</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>ผสมครั้งล่าสุด:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>อัตโนมัติ</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>ไม่มีธุรกรรมล่าสุด</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>ใน mempool</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>ระดับท้องฟ้ายามค่ำคืน: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>เหรียญมูลค่า %2 จำนวน %1 เหรียญ รวม %3 ยังไม่เคยผสมเลย มีผู้ใช้อื่นไม่มากที่ผสมเหรียญมูลค่านี้ การผสมทั้งหมดจึงอาจใช้เวลานานมาก&lt;br&gt;&lt;br&gt;ต้องการเปลี่ยนเหรียญเหล่านี้กลับเป็นเงินปกติก่อนหรือไม่? จากนั้นจะนำเงินนี้ไปสร้างเหรียญที่ใหญ่ขึ้นสำหรับยอดคงเหลือเป้าหมายของคุณได้ ค่าธรรมเนียมคือ %4</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>ระดับสูงสุด</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>เปลี่ยนเหรียญเหล่านี้กลับได้ไม่ครบทั้งหมด:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>ถัดไป: %1 เมื่อถึง %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>ระดับสูงสุด</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>ระดับถัดไปเมื่อถึง %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>ท้องฟ้ายามค่ำคืนที่เป็นพื้นหลังกระเป๋าสตางค์จะเปลี่ยนระดับตามยอดคงเหลือ ขณะนี้อยู่ที่ %1</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>เหรียญที่เตรียมไว้ผสมจะไม่ได้รับรางวัลจากการสเตกเหรียญ การสร้างเหรียญเหล่านี้จะทำให้ยอดเงินที่คุณใช้สเตกลดลงประมาณ %1%&lt;br&gt;&lt;br&gt;หากตั้งยอดคงเหลือเป้าหมายในตัวเลือกให้ต่ำลง ยอดเงินที่ใช้สเตกอาจลดลงน้อยกว่านี้&lt;br&gt;&lt;br&gt;คุณต้องการเริ่มผสมเหรียญหรือไม่?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>กำลังค้นหาเหรียญที่จะสเตก</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>กระเป๋าสตางค์นี้กำลังสเตกเหรียญ และจะได้รับรางวัลสำหรับแต่ละบล็อกที่สร้างได้จากการสเตกเหรียญ</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>จะไม่นำเหรียญมาสเตกหากยังไม่ครบกำหนดใช้งาน อายุยังน้อยเกินไป มีมูลค่าต่ำกว่าขั้นต่ำหรือสูงกว่าขั้นสูงสุดที่สเตกได้ หรือมีมูลค่าเท่ากับหลักประกันของ masternode หรือหน่วยเงินของ CoinJoin พอดี เช่น 10000.1</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>จะไม่นำเหรียญมาสเตกหากยังไม่ครบกำหนดใช้งาน อายุยังน้อยเกินไป มีมูลค่าต่ำกว่าขั้นต่ำหรือสูงกว่าขั้นสูงสุดที่สเตกได้ หรือมีมูลค่าเท่ากับหลักประกันของ masternode พอดี</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>กระเป๋าสตางค์นี้กำลังสเตกเหรียญ และจะได้รับรางวัลสำหรับแต่ละบล็อกที่สร้างได้จากการสเตกเหรียญ</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>อินพุตที่แบ่งเป็นหน่วยเงินผ่านการผสมเฉลี่ย %5 จาก %n รอบ</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>การสำรองข้อมูลกระเป๋าสตางค์อัตโนมัติปิดอยู่</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>กระเป๋าสตางค์ใบหนึ่งล็อกอยู่ขณะสำรองข้อมูล</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>กระเป๋าสตางค์อื่นกำลังผสมเหรียญอยู่ ยอดคงเหลือเป้าหมายใช้ร่วมกันทุกกระเป๋าสตางค์ จึงเปลี่ยนที่นี่ได้ก็ต่อเมื่อการผสมนั้นหยุดลงแล้ว</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>การผสมแต่ละครั้งต้องมีผู้เข้าร่วมหลายรายพร้อมกัน จึงอาจใช้เวลาสักระยะ</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>กำลังช่วยผู้อื่นผสมเหรียญ</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>กระเป๋าสตางค์ได้เสนอเหรียญที่ผสมแล้วของคุณหนึ่งเหรียญให้เข้าร่วมการผสมของผู้อื่น ระหว่างนี้กระเป๋าสตางค์จะไม่เลือกเหรียญนั้นมาชำระเงิน</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>ขณะนี้ไม่มีเหรียญให้ผสม</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>ไม่มีการผสมมา %1 แล้ว</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>กำลังรอผู้เข้าร่วมรายอื่น</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>ขณะนี้ผสมเสร็จแล้ว ไม่มีเหรียญเหลือให้ผสม</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>คีย์เหลืออยู่: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>เริ่มต้น %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>หากไม่ต้องการเห็นค่าธรรมเนียมและธุรกรรมภายในของ %1 ให้เลือกประเภท "ใช้บ่อยที่สุด" ในแท็บ "ธุรกรรม"</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>%1 ต้องการอย่างน้อย %2 เพื่อใช้งาน</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>กระเป๋าสตางค์เลือกยอดคงเหลือเป้าหมายไว้ที่ %1 ซึ่งไม่เกินหนึ่งในสิบของยอดคงเหลือของคุณ เหรียญที่เตรียมไว้ผสมจะไม่ได้รับรางวัลจากการสเตกเหรียญ&lt;br&gt;&lt;br&gt;คุณสามารถตั้งยอดคงเหลือเป้าหมายอื่นได้ในตัวเลือก&lt;br&gt;&lt;br&gt;คุณต้องการเริ่มผสมเหรียญหรือไม่?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ For more information on using this console, type %6.
         <translation>สร้างธุรกรรมบล็อกเชนที่ลงนามแล้วบางส่วน (PSBT) เพื่อใช้กับกระเป๋าสตางค์ %1 แบบออฟไลน์หรือกระเป๋าสตางค์ฮาร์ดแวร์ที่รองรับ PSBT เป็นต้น</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (หักค่าธรรมเนียมจากจำนวนเงินแล้ว)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>กระเป๋าสตางค์ไม่สามารถเตรียมการชำระเงินครั้งนี้แบบไม่มีเงินทอนได้: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>หากคุณส่งเงินตอนนี้ตามจำนวนที่ป้อนไว้ จะใช้เหรียญที่ผสมแล้ว %n เหรียญในการชำระเงินแบบมีเงินทอน โดยเงินทอน %1 จะกลับเข้าที่อยู่เงินทอนของกระเป๋าสตางค์นี้ในรูปของเงินที่ยังไม่ได้ผสม และผู้รับเงินทุกรายจะเห็นเงินทอนนี้ได้</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>เหรียญที่ยังไม่ได้ผสม</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>การชำระเงินครั้งนี้ใช้เหรียญ %n เหรียญที่กระเป๋าสตางค์นี้นับว่าผสมครบแล้ว</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>หากต้องการตรวจสอบรายชื่อผู้รับ คลิก "แสดงรายละเอียด…"</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>ใช้เหรียญอื่น</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ For more information on using this console, type %6.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>ค่าธรรมเนียมธุรกรรมขั้นสุดท้ายจะแสดงในกล่องโต้ตอบยืนยัน</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>ไม่สามารถใช้เหรียญที่ผสมแล้วของคุณชำระเงินจำนวนนี้โดยไม่มีเงินทอนได้ เหรียญเหล่านี้รวมกันได้ %1</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ For more information on using this console, type %6.
     <message>
         <source>Message verified.</source>
         <translation>ตรวจสอบข้อความแล้ว</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>ทุ่งดาว</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>ท้องฟ้ายามค่ำคืน</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>กลุ่มดาว</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>ทางช้างเผือก</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>ดาวเสาร์</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>ดาวพฤหัสบดี</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>ดาวเคราะห์ยักษ์น้ำแข็ง</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>เนบิวลา</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>กาแล็กซี</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>ห้วงอวกาศลึก</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>จักรวาล DeFCoN</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>ไม่สามารถสร้างการสำรองข้อมูลได้ เพราะมีไฟล์อยู่แล้ว! กรณีนี้อาจเกิดขึ้นหากคุณรีสตาร์ทกระเป๋าสตางค์ภายในเวลาไม่ถึง 60 วินาที คุณสามารถดำเนินการต่อได้หากคุณต้องการ</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>เหรียญที่ผสมแล้วต้องใช้จ่ายทั้งเหรียญโดยไม่มีเงินทอน กระเป๋าสตางค์ไม่พบเหรียญที่ใช้ชำระเงินจำนวนนี้ได้โดยเสียค่าธรรมเนียมไม่เกิน %s %s โปรดลองใช้จำนวนเงินอื่น</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>มีการระบุที่อยู่สำหรับเปิดรับการเชื่อมต่อ onion มากกว่าหนึ่งที่อยู่ จะใช้ %s สำหรับบริการ onion ของ Tor ที่สร้างขึ้นโดยอัตโนมัติ</translation>
     </message>
@@ -7435,8 +7472,24 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>ฐานข้อมูลบล็อกประกอบด้วยบล็อกที่เหมือนจะมาจากอนาคต  อาจเป็นเพราะวันที่และเวลาของคอมพิวเตอร์ของคุณไม่ถูกต้อง  สร้างฐานข้อมูลบล็อกใหม่เท่านั้น ถ้าคุณแน่ใจว่าวันที่และเวลาของคอมพิวเตอร์ถูกต้อง</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>ระบบอาจไม่ได้บันทึกวลีรหัสผ่านใหม่ไว้ อย่าทิ้งวลีรหัสผ่านใด ๆ ของกระเป๋าสตางค์นี้ เพราะหนึ่งในนั้นใช้เปิดกระเป๋าสตางค์ได้</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>โหนดไม่ยอมรับการชำระเงินนี้: %s ธุรกรรมนี้ยังอยู่ในรายการธุรกรรม ยังคงกันเหรียญไว้ และยังอาจได้รับการยืนยัน การละทิ้งธุรกรรมในรายการนั้นจะทำให้คุณใช้เหรียญเหล่านั้นได้อีกครั้ง แต่ไม่ได้เป็นการเรียกคืนการชำระเงิน หากคุณชำระเงินอีกครั้ง ไม่ว่าจะตอนนี้หรือในภายหลัง คุณอาจจ่ายเงินสำหรับรายการเดียวกันถึงสองครั้ง</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>ไม่ได้ส่งการชำระเงินนี้ เนื่องจากธุรกรรมต้นทางของเหรียญที่ใช้ชำระถูกนำออกจากกระเป๋าสตางค์ในระหว่างนั้น โปรดลองอีกครั้ง</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>จำนวนเงินที่ทำธุรกรรมน้อยเกินไปที่จะส่ง หลังจากหักค่าธรรมเนียมแล้ว</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>กระเป๋าสตางค์มีรายการชำระเงินเดียวกันนี้อยู่แล้ว โปรดตรวจสอบในรายการธุรกรรมก่อนชำระเงินอีกครั้ง</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>กระเป๋าสตางค์ถูกล็อก ไม่สามารถเติม keypool! การสำรองข้อมูลอัตโนมัติและการผสมถูกปิดใช้งาน โปรดปลดล็อกกระเป๋าสตางค์เพื่อเติม keypool</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>คำเตือน: ต้องใช้เวอร์ชั่น %s มาตั้งแต่บล็อก %d แต่โหนดนี้ใช้เวอร์ชั่น %s โหนดนี้อาจไม่ได้ติดตามเครือข่ายแล้ว โปรดอัปเดตโหนด</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>คำเตือน: ต้องใช้เวอร์ชั่น %s ตั้งแต่บล็อก %d เป็นต้นไป (เหลืออีก %d บล็อก) แต่โหนดนี้ใช้เวอร์ชั่น %s โปรดอัปเดตโหนดก่อนถึงบล็อกดังกล่าว</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>คำเตือน: เวอร์ชั่น %s ที่โหนดนี้ใช้อยู่ถูกถอนออกแล้ว โปรดติดตั้งเวอร์ชั่นอื่น</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>-walletdir "%s" ที่ระบุไม่ใช่ไดเร็กทอรี่</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>เหรียญที่ผสมแล้วรวมกันได้ %s %s</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>เหรียญที่ผสมแล้วรวมกันได้ %s หรือ %s %s</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>ไม่ได้ส่งการชำระเงินนี้ เนื่องจากไม่สามารถบันทึกรายการลงในไฟล์กระเป๋าสตางค์ได้</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>กระเป๋าสตางค์ยังไม่ได้ปลดล็อกอย่างเต็มรูปแบบ โปรดปลดล็อกอย่างเต็มรูปแบบเพื่อส่งเงิน</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>
