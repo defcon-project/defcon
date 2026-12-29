@@ -4848,9 +4848,24 @@ bool CChainState::NeedsTxVersionRevalidation()
         if (!(block->nStatus & BLOCK_TX_VERSION_CHECKED)) unchecked.push_back(block);
     }
     if (unchecked.empty()) return false;
+    // It can take minutes on a slow disk: say what goes on. The blocks checked are marked, so a start that is stopped
+    // here goes on from there the next time.
+    uiInterface.InitMessage(_("Verifying blocks…").translated);
+    struct ProgressEnd {
+        ~ProgressEnd() { uiInterface.ShowProgress("", 100, false); }
+    } progress_end;
+    size_t done{0};
+    int shown{-1};
     LogPrintf("Checking the transaction versions of %u stored blocks at or above the DIP3 height %d\n", unchecked.size(),
               consensus_params.DIP0003Height);
     for (auto it{unchecked.rbegin()}; it != unchecked.rend(); ++it) {
+        if (ShutdownRequested()) {
+            LogPrintf("Shutdown requested: the transaction versions of %u stored blocks are left for the next start\n", unchecked.size() - done);
+            return false;
+        }
+        if (const int percent(done++ * 100 / unchecked.size()); percent != shown) {
+            uiInterface.ShowProgress(_("Verifying blocks…").translated, shown = percent, /*resume_possible=*/true);
+        }
         CBlockIndex* block{*it};
         CBlock stored;
         if (!ReadBlockFromDisk(stored, block, consensus_params)) {

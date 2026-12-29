@@ -43,7 +43,7 @@ void InitExecutor::initialize()
     try {
         util::ThreadRename("qt-init");
         qDebug() << __func__ << ": Running initialization in thread";
-        interfaces::BlockAndHeaderTipInfo tip_info;
+        interfaces::BlockAndHeaderTipInfo tip_info{};
         bool rv = m_node.appInitMain(&tip_info);
         Q_EMIT initializeResult(rv, tip_info);
     } catch (...) {

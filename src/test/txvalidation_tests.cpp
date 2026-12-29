@@ -5,8 +5,10 @@
 #include <chainparams.h>
 #include <consensus/validation.h>
 #include <evo/evodb.h>
+#include <interfaces/handler.h>
 #include <key_io.h>
 #include <node/blockstorage.h>
+#include <node/interface_ui.h>
 #include <node/miner.h>
 #include <policy/packages.h>
 #include <policy/policy.h>
@@ -15,12 +17,14 @@
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/standard.h>
+#include <shutdown.h>
 #include <streams.h>
 #include <test/util/setup_common.h>
 #include <txmempool.h>
 #include <util/strencodings.h>
 #include <validation.h>
 
+#include <boost/signals2/connection.hpp>
 #include <boost/test/unit_test.hpp>
 
 
@@ -358,6 +362,23 @@ BOOST_FIXTURE_TEST_CASE(stored_blocks_are_read_once_for_the_version_rule, TestCh
     BOOST_CHECK(chainstate.NeedsTxVersionRevalidation());
     BOOST_CHECK(!(second->nStatus & BLOCK_TX_VERSION_CHECKED));
     second->nStatus |= BLOCK_HAVE_DATA;
+
+    // a shutdown leaves the rest for the next start
+    first->nStatus &= ~BLOCK_TX_VERSION_CHECKED;
+    BOOST_REQUIRE(InitShutdownState());
+    StartShutdown();
+    BOOST_CHECK(!chainstate.NeedsTxVersionRevalidation());
+    BOOST_CHECK(!(first->nStatus & BLOCK_TX_VERSION_CHECKED) && !(second->nStatus & BLOCK_TX_VERSION_CHECKED));
+    AbortShutdown();
+    int last{-1};
+    const auto shows{interfaces::MakeHandler(uiInterface.ShowProgress_connect([&last](const std::string&, int percent, bool resume_possible) {
+        BOOST_CHECK(percent > last);
+        BOOST_CHECK_EQUAL(resume_possible, percent < 100);
+        last = percent;
+    }))};
+    BOOST_CHECK(!chainstate.NeedsTxVersionRevalidation());
+    BOOST_CHECK((first->nStatus & BLOCK_TX_VERSION_CHECKED) && (second->nStatus & BLOCK_TX_VERSION_CHECKED));
+    BOOST_CHECK_EQUAL(last, 100);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
