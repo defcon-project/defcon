@@ -1162,6 +1162,10 @@ class MasternodeInfo:
 
 
 class DashTestFramework(BitcoinTestFramework):
+    # The types whose quorums the test relies on beside the one that it mines: mine_quorum() waits for these, too, see
+    # wait_for_other_quorums()
+    other_quorum_types = ()
+
     def set_test_params(self):
         """Tests must this method to change default values for number of nodes, topology, etc"""
         raise NotImplementedError
@@ -1791,6 +1795,46 @@ class DashTestFramework(BitcoinTestFramework):
 
         self.wait_until(check_dkg_session, timeout=timeout, sleep=sleep)
 
+    def wait_for_other_quorums(self, quorum_hash, phase, received, mninfos, timeout=30, sleep=0.5):
+        """The quorum that mine_quorum() mines is not the only one that forms at its block: the other types of regtest that take
+        the same steps (dkgInterval and dkgPhaseBlocks in llmq/params.h) form one, too, each in a thread of its own. If blocks
+        come before such a type is ready, it goes on without the messages that are missing, or aborts: it has no quorum in
+        this cycle then, or it punishes a member, and two such types ban it. A test that relies on them names them in
+        other_quorum_types. This waits until each of their members that is online is in the phase and has the messages
+        (received) of all that are. In the last phase each node has to have their commitments, too, if all members are online."""
+        if not self.other_quorum_types:
+            return
+        online = {mn.proTxHash for mn in mninfos}
+
+        def has_commitment(node, llmq_type):
+            return any(c["llmqType"] == llmq_type and c["quorumHash"] == quorum_hash and c["signersCount"] > 0
+                       for c in node.quorum("dkgstatus").get("minableCommitments", []))
+
+        def ready():
+            sessions = {llmq_type: {} for llmq_type in self.other_quorum_types}
+            for mn in mninfos:
+                for s in mn.node.quorum("dkgstatus", 2)["session"]:
+                    if s["llmqType"] in sessions and s["status"]["quorumHash"] == quorum_hash:
+                        sessions[s["llmqType"]][mn.proTxHash] = s["status"]
+            for of_type in sessions.values():
+                if not of_type:
+                    return False
+                first = next(iter(of_type.values()))
+                all_members = set(first["allMembers"])
+                members = online & all_members
+                for member in members:
+                    status = of_type.get(member)
+                    if status is None or status["phase"] != phase:
+                        return False
+                    if received is not None and not members <= {m["proTxHash"] for m in status[received]}:
+                        return False
+                if phase == 6 and members == all_members and not all(
+                        has_commitment(node, first["llmqType"]) for node in [self.nodes[0]] + [mn.node for mn in mninfos]):
+                    return False
+            return True
+
+        self.wait_until(ready, timeout=timeout, sleep=sleep)
+
     def wait_for_quorum_commitment(self, quorum_hash, nodes, llmq_type=100, timeout=15):
         def check_dkg_comitments():
             for node in nodes:
@@ -1900,31 +1944,39 @@ class DashTestFramework(BitcoinTestFramework):
         self.wait_for_quorum_connections(q, expected_connections, mninfos_online, wait_proc=lambda: self.bump_mocktime(1), llmq_type_name=llmq_type_name)
         if spork23_active:
             self.wait_for_masternode_probes(q, mninfos_online, wait_proc=lambda: self.bump_mocktime(1))
+        for other_type in self.other_quorum_types:
+            self.wait_for_quorum_connections(q, expected_connections, mninfos_online, wait_proc=lambda: self.bump_mocktime(1), llmq_type_name=other_type)
+        self.wait_for_other_quorums(q, 1, None, mninfos_online)
 
         self.move_blocks(nodes, 2)
 
         self.log.info("Waiting for phase 2 (contribute)")
         self.wait_for_quorum_phase(q, 2, expected_members, "receivedContributions", expected_contributions, mninfos_online, llmq_type_name=llmq_type_name)
+        self.wait_for_other_quorums(q, 2, "receivedContributions", mninfos_online)
 
         self.move_blocks(nodes, 2)
 
         self.log.info("Waiting for phase 3 (complain)")
         self.wait_for_quorum_phase(q, 3, expected_members, "receivedComplaints", expected_complaints, mninfos_online, llmq_type_name=llmq_type_name)
+        self.wait_for_other_quorums(q, 3, None, mninfos_online)
 
         self.move_blocks(nodes, 2)
 
         self.log.info("Waiting for phase 4 (justify)")
         self.wait_for_quorum_phase(q, 4, expected_members, "receivedJustifications", expected_justifications, mninfos_online, llmq_type_name=llmq_type_name)
+        self.wait_for_other_quorums(q, 4, None, mninfos_online)
 
         self.move_blocks(nodes, 2)
 
         self.log.info("Waiting for phase 5 (commit)")
         self.wait_for_quorum_phase(q, 5, expected_members, "receivedPrematureCommitments", expected_commitments, mninfos_online, llmq_type_name=llmq_type_name)
+        self.wait_for_other_quorums(q, 5, "receivedPrematureCommitments", mninfos_online)
 
         self.move_blocks(nodes, 2)
 
         self.log.info("Waiting for phase 6 (mining)")
         self.wait_for_quorum_phase(q, 6, expected_members, None, 0, mninfos_online, llmq_type_name=llmq_type_name)
+        self.wait_for_other_quorums(q, 6, None, mninfos_online)
 
         self.log.info("Waiting final commitment")
         self.wait_for_quorum_commitment(q, nodes, llmq_type=llmq_type)

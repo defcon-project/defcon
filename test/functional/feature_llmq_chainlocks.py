@@ -25,6 +25,8 @@ WAIT_FOR_ISLOCK_TIMEOUT = 2 * 60  # CChainLocksHandler::WAIT_FOR_ISLOCK_TIMEOUT
 class LLMQChainLocksTest(DashTestFramework):
     def set_test_params(self):
         self.set_dash_test_params(5, 4)
+        # Beside the one that the test mines, llmq_test_instantsend. The first one signs the ChainLocks.
+        self.other_quorum_types = ("llmq_test", "llmq_test_v17", "llmq_test_platform")
 
     def wait_for_recovered_chainlock(self, block_hash, txids):
         masternodes = self.nodes[1:]
@@ -93,6 +95,8 @@ class LLMQChainLocksTest(DashTestFramework):
         self.wait_for_sporks_same()
 
         self.mine_instantsend_quorum()
+        # The ChainLocks are signed by the quorum of llmq_test that forms at the same block
+        assert_equal(len(self.nodes[0].quorum("list", 1)["llmq_test"]), 1)
         self.wait_for_chainlocked_block_all_nodes(self.nodes[0].getbestblockhash())
         self.log.info("getblockchaininfo: the tip is locked")
         self.check_chainlock_info(self.nodes[0], self.nodes[0].getbestblockhash(), expected_age=0)

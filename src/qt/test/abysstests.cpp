@@ -8277,8 +8277,12 @@ void AbyssTests::focusScrollsIntoView()
     window.show(); Settle();
     window.resize(1500, 2000); Settle();
     // The sync overlay keeps the focus on its close button while it is up:
-    // closed as the user closes it.
-    if (auto* overlay = window.findChild<ModalOverlay*>()) overlay->showHide(true, true);
+    // closed as the user closes it. It slides out of the window then, and a
+    // click before it is gone would land on it.
+    if (auto* overlay = window.findChild<ModalOverlay*>()) {
+        overlay->showHide(true, true);
+        QTRY_VERIFY(!overlay->isVisible());
+    }
     QApplication::setActiveWindow(&window);
     Settle();
     SendCoinsDialog* send = nullptr;
