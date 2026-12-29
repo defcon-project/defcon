@@ -2166,6 +2166,7 @@ static RPCHelpMan getblockstats()
     CAmount total_out = 0;
     CAmount totalfee = 0;
     int64_t inputs = 0;
+    int64_t staked_inputs = 0;
     int64_t maxtxsize = 0;
     int64_t mintxsize = MaxBlockSize();
     int64_t outputs = 0;
@@ -2199,6 +2200,7 @@ static RPCHelpMan getblockstats()
         // describes ordinary transactions -- counts, sizes, fees -- excludes it,
         // exactly as it excludes the coinbase.
         if (tx->IsCoinStake()) {
+            staked_inputs += tx->vin.size();
             if (loop_inputs) {
                 for (const Coin& coin : blockUndo.vtxundo.at(i - 1).vprevout) {
                     utxo_size_inc -= GetSerializeSize(coin.out, PROTOCOL_VERSION) + PER_UTXO_OVERHEAD;
@@ -2270,7 +2272,7 @@ static RPCHelpMan getblockstats()
     const size_t reward_txs = block.IsProofOfStake() ? 2 : 1;
     ret_all.pushKV("avgfee", (block.vtx.size() > reward_txs) ? totalfee / (block.vtx.size() - reward_txs) : 0);
     ret_all.pushKV("avgfeerate", total_size ? totalfee / total_size : 0); // Unit: sat/byte
-    ret_all.pushKV("avgtxsize", (block.vtx.size() > 1) ? total_size / (block.vtx.size() - 1) : 0);
+    ret_all.pushKV("avgtxsize", (block.vtx.size() > reward_txs) ? total_size / (block.vtx.size() - reward_txs) : 0);
     ret_all.pushKV("blockhash", pindex->GetBlockHash().GetHex());
     ret_all.pushKV("feerate_percentiles", feerates_res);
     ret_all.pushKV("height", (int64_t)pindex->nHeight);
@@ -2291,7 +2293,7 @@ static RPCHelpMan getblockstats()
     ret_all.pushKV("total_size", total_size);
     ret_all.pushKV("totalfee", totalfee);
     ret_all.pushKV("txs", (int64_t)block.vtx.size());
-    ret_all.pushKV("utxo_increase", outputs - inputs);
+    ret_all.pushKV("utxo_increase", outputs - inputs - staked_inputs);
     ret_all.pushKV("utxo_size_inc", utxo_size_inc);
 
     if (do_all) {
