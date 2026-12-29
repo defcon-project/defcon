@@ -177,7 +177,6 @@ wallet_abandonconflict.py
 wallet_bls_encryption.py
 wallet_change_address.py
 wallet_create_tx.py
-wallet_createwallet.py
 wallet_descriptor.py
 wallet_disable.py
 wallet_dump.py
