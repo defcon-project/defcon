@@ -1593,7 +1593,7 @@ BOOST_FIXTURE_TEST_CASE(keys_used_by_a_copy_are_not_left_of_the_backup, TestChai
         {
             std::list<ReserveDestination> taken;
             for (int i{0}; i < 5; ++i) {
-                BOOST_REQUIRE(taken.emplace_back(&wallet).GetReservedDestination(fifth, /*internal=*/false));
+                BOOST_REQUIRE(WITH_LOCK(wallet.cs_wallet, return taken.emplace_back(&wallet).GetReservedDestination(fifth, /*internal=*/false)));
                 first_five.insert(fifth);
             }
         } // all five are back in the pool
@@ -1618,7 +1618,7 @@ BOOST_FIXTURE_TEST_CASE(keys_used_by_a_copy_are_not_left_of_the_backup, TestChai
         CTxDestination address;
         for (const int left : {1, 0, 0}) {
             ReserveDestination next(&wallet);
-            BOOST_REQUIRE(next.GetReservedDestination(address, /*internal=*/false));
+            BOOST_REQUIRE(WITH_LOCK(wallet.cs_wallet, return next.GetReservedDestination(address, /*internal=*/false)));
             BOOST_CHECK_EQUAL(first_five.count(address), 0U); // all five have left the pool
             if (left == 1) wallet.nKeysLeftSinceAutoBackup = 2;
             next.KeepDestination();
@@ -1670,19 +1670,19 @@ BOOST_FIXTURE_TEST_CASE(keys_used_by_a_copy_are_not_left_of_the_backup, TestChai
         std::list<ReserveDestination> saved;
         for (int i{0}; i < 50; ++i) {
             CTxDestination address;
-            BOOST_REQUIRE(saved.emplace_back(&wallet).GetReservedDestination(address, /*internal=*/false));
+            BOOST_REQUIRE(WITH_LOCK(wallet.cs_wallet, return saved.emplace_back(&wallet).GetReservedDestination(address, /*internal=*/false)));
             if (i == 0) first = address;
         }
         {
             ReserveDestination fifty_first(&wallet);
-            BOOST_REQUIRE(fifty_first.GetReservedDestination(later, /*internal=*/false));
+            BOOST_REQUIRE(WITH_LOCK(wallet.cs_wallet, return fifty_first.GetReservedDestination(later, /*internal=*/false)));
         }
         pay(later, 3);
         BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, 50);
 
         CTxDestination address;
         ReserveDestination next(&wallet);
-        BOOST_REQUIRE(next.GetReservedDestination(address, /*internal=*/false));
+        BOOST_REQUIRE(WITH_LOCK(wallet.cs_wallet, return next.GetReservedDestination(address, /*internal=*/false)));
         BOOST_CHECK(!(address == later)); // it has left the pool
     }
     BOOST_CHECK_EQUAL(wallet.nKeysLeftSinceAutoBackup, 50);
