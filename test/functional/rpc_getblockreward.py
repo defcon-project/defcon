@@ -191,11 +191,19 @@ class GetBlockRewardTest(DashTestFramework):
         return answer
 
     def check_stats(self, node, height, unspent_before):
-        """The tip is at `height`, and the chain had so many unspent outputs before that block."""
+        """The tip is at `height`, and the chain had so many unspent outputs before that block. Returns how many outputs with data only it has."""
         stats = node.getblockstats(height)
         ordinary = node.getblock(node.getblockhash(height), 2)["tx"][2:]
-        assert_equal(stats["utxo_increase"], node.gettxoutsetinfo("none")["txouts"] - unspent_before)
+        assert_equal(stats["utxo_increase_actual"], node.gettxoutsetinfo("none")["txouts"] - unspent_before)
+        # an output with data only is no unspent one; each statistic is the same when it is asked for alone
+        data = [out for tx in node.getblock(node.getblockhash(height), 2)["tx"] for out in tx["vout"] if out["scriptPubKey"]["type"] == "nulldata"]
+        assert_equal(stats["utxo_increase"] - stats["utxo_increase_actual"], len(data))
+        # value, length of the script and the script, and what the index needs for each
+        assert_equal(stats["utxo_size_inc"] - stats["utxo_size_inc_actual"], sum(8 + 1 + len(out["scriptPubKey"]["hex"]) // 2 + 41 for out in data))
+        for name in ("utxo_increase", "utxo_increase_actual", "utxo_size_inc", "utxo_size_inc_actual"):
+            assert_equal(node.getblockstats(height, [name]), {name: stats[name]})
         assert_equal(stats["avgtxsize"], sum(tx["size"] for tx in ordinary) // len(ordinary) if ordinary else 0)
+        return len(data)
 
     # ---- the test -----------------------------------------------------------
 
@@ -260,21 +268,23 @@ class GetBlockRewardTest(DashTestFramework):
         self.log.info("A staked block with a transaction beside the coinstake: its fee")
         # its output pays the revoke's fee below: protx revoke takes the fee from the one address it is given
         fee_source = main.getnewaddress()
-        txid = main.sendtoaddress(fee_source, 1)
-        fee = -main.gettransaction(txid)["fee"]
+        # and it carries data, in an output that nobody can spend
+        funded = main.fundrawtransaction(staker.createrawtransaction([], [{fee_source: 1}, {"data": "00" * 20}]))
+        txid = main.sendrawtransaction(main.signrawtransactionwithwallet(funded["hex"])["hex"])
+        fee = funded["fee"]
         self.advance_clock(TX_AGE)
         unspent = staker.gettxoutsetinfo("none")["txouts"]
         with_tx = self.stake_exactly_to(staker, self.default_wallet_name, LAST_POW_BLOCK + 3)
         assert txid in staker.getblock(with_tx)["tx"]
         answer = self.check(staker, LAST_POW_BLOCK + 3)
         assert_equal(answer["fees"], sat(fee))
-        self.check_stats(staker, LAST_POW_BLOCK + 3, unspent)
+        assert_equal(self.check_stats(staker, LAST_POW_BLOCK + 3, unspent), 1)
 
         self.log.info("A coinstake split into several outputs")
         unspent = staker.gettxoutsetinfo("none")["txouts"]
         split_block = self.stake_exactly_to(staker, "split", LAST_POW_BLOCK + 4)
         answer = self.check(staker, LAST_POW_BLOCK + 4)
-        self.check_stats(staker, LAST_POW_BLOCK + 4, unspent)
+        assert_equal(self.check_stats(staker, LAST_POW_BLOCK + 4, unspent), 0)
         assert_equal([(i["txid"], i["amount"]) for i in answer["staker"]["inputs"]], [(split_stake, sat(SPLIT_STAKE))])
         assert_greater_than(len(answer["staker"]["outputs"]), 1)
         assert all(split.getaddressinfo(o["address"])["ismine"] for o in answer["staker"]["outputs"])

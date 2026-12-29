@@ -2117,8 +2117,10 @@ static RPCHelpMan getblockstats()
                 {RPCResult::Type::NUM, "total_size", "Total size of all non-coinbase transactions"},
                 {RPCResult::Type::NUM, "totalfee", "The fee total"},
                 {RPCResult::Type::NUM, "txs", "The number of transactions (including coinbase)"},
-                {RPCResult::Type::NUM, "utxo_increase", "The increase/decrease in the number of unspent outputs"},
+                {RPCResult::Type::NUM, "utxo_increase", "The increase/decrease in the number of unspent outputs (not discounting op_return and similar)"},
+                {RPCResult::Type::NUM, "utxo_increase_actual", "The increase/decrease in the number of unspent outputs, without those that never enter the set of them (op_return and similar)"},
                 {RPCResult::Type::NUM, "utxo_size_inc", "The increase/decrease in size for the utxo index (not discounting op_return and similar)"},
+                {RPCResult::Type::NUM, "utxo_size_inc_actual", "The increase/decrease in size for the utxo index, without the outputs that never enter it (op_return and similar)"},
             }},
                 RPCExamples{
                     HelpExampleCli("getblockstats", R"('"00000000c937983704a73af28acdec37b049d214adbda81d7e2a3dd146f6ed09"' '["minfeerate","avgfeerate"]')") +
@@ -2154,8 +2156,8 @@ static RPCHelpMan getblockstats()
     const bool do_medianfee = do_all || stats.count("medianfee") != 0;
     const bool do_feerate_percentiles = do_all || stats.count("feerate_percentiles") != 0;
     const bool loop_inputs = do_all || do_medianfee || do_feerate_percentiles ||
-        SetHasKeys(stats, "utxo_size_inc", "totalfee", "avgfee", "avgfeerate", "minfee", "maxfee", "minfeerate", "maxfeerate");
-    const bool loop_outputs = do_all || loop_inputs || stats.count("total_out");
+        SetHasKeys(stats, "utxo_size_inc", "utxo_size_inc_actual", "totalfee", "avgfee", "avgfeerate", "minfee", "maxfee", "minfeerate", "maxfeerate");
+    const bool loop_outputs = do_all || loop_inputs || SetHasKeys(stats, "total_out", "utxo_increase_actual");
     const bool do_calculate_size = do_all || do_mediantxsize ||
         SetHasKeys(stats, "total_size", "avgtxsize", "mintxsize", "maxtxsize", "avgfeerate", "feerate_percentiles", "minfeerate", "maxfeerate");
 
@@ -2171,6 +2173,8 @@ static RPCHelpMan getblockstats()
     int64_t mintxsize = MaxBlockSize();
     int64_t outputs = 0;
     int64_t total_size = 0;
+    int64_t unspendable = 0;
+    int64_t unspendable_size = 0;
     int64_t utxo_size_inc = 0;
     std::vector<CAmount> fee_array;
     std::vector<std::pair<CAmount, int64_t>> feerate_array;
@@ -2184,7 +2188,12 @@ static RPCHelpMan getblockstats()
         if (loop_outputs) {
             for (const CTxOut& out : tx->vout) {
                 tx_total_out += out.nValue;
-                utxo_size_inc += GetSerializeSize(out, PROTOCOL_VERSION) + PER_UTXO_OVERHEAD;
+                const int64_t out_size{static_cast<int64_t>(GetSerializeSize(out, PROTOCOL_VERSION) + PER_UTXO_OVERHEAD)};
+                utxo_size_inc += out_size;
+                if (out.scriptPubKey.IsUnspendable()) { // it does not enter the set (CCoinsViewCache::AddCoin)
+                    ++unspendable;
+                    unspendable_size += out_size;
+                }
             }
         }
 
@@ -2294,7 +2303,9 @@ static RPCHelpMan getblockstats()
     ret_all.pushKV("totalfee", totalfee);
     ret_all.pushKV("txs", (int64_t)block.vtx.size());
     ret_all.pushKV("utxo_increase", outputs - inputs - staked_inputs);
+    ret_all.pushKV("utxo_increase_actual", outputs - unspendable - inputs - staked_inputs);
     ret_all.pushKV("utxo_size_inc", utxo_size_inc);
+    ret_all.pushKV("utxo_size_inc_actual", utxo_size_inc - unspendable_size);
 
     if (do_all) {
         return ret_all;
