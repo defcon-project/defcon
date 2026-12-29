@@ -22,7 +22,7 @@ enum class TxValidationResult {
     TX_INPUTS_NOT_STANDARD,   //!< inputs (covered by txid) failed policy rules
     TX_NOT_STANDARD,          //!< otherwise didn't meet our local policy rules
     TX_MISSING_INPUTS,        //!< transaction was missing some of its inputs
-    TX_PREMATURE_SPEND,       //!< transaction spends a coinbase too early, or violates locktime/sequence locks
+    TX_PREMATURE_SPEND,       //!< transaction spends a coinbase or a masternode collateral too early, or violates locktime/sequence locks
     TX_BAD_SPECIAL,           //!< special transaction violates some rules that are not enough for insta-ban
     /**
      * Tx already in mempool or conflicts with a tx in the chain
