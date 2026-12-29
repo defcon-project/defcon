@@ -77,6 +77,7 @@ private Q_SLOTS:
     void paymentPages();
     void paymentSummaryLifecycle();
     void keptChangeAddress();
+    void keptChangeAddressOfEachWallet();
     void optionsOpenOnTheirPage();
     void networkModelLifecycle();
     void emptyStates();
