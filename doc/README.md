@@ -53,6 +53,7 @@ The repository's [root README](/README.md) contains relevant information on the 
 - [Translation Process](translation_process.md)
 - [Translation Strings Policy](translation_strings_policy.md)
 - [JSON-RPC Interface](JSON-RPC-interface.md)
+- [Commands for explorers, exchanges and monitors](explorer-commands.md)
 - [Unauthenticated REST Interface](REST-interface.md)
 - [Shared Libraries](shared-libraries.md)
 - [BIPS](bips.md)
