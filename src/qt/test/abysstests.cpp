@@ -16275,8 +16275,9 @@ void AbyssTests::receiveMadeAddressPaid()
         const CTxDestination dest = DecodeDestination(address.toStdString());
         return IsValidDestination(dest) && fixture.model->wallet().isSpendable(dest);
     };
-    // The pool's next key, given back when the reservation ends.
+    // The pool's next key, given back when the reservation ends: under the wallet's lock, too, as the wallet then calls the Receive page, which asks it.
     const auto next_key = [&] {
+        LOCK(fixture.wallet->cs_wallet);
         ReserveDestination peek(fixture.wallet.get());
         CTxDestination dest;
         return peek.GetReservedDestination(dest, /*internal=*/false) ? QString::fromStdString(EncodeDestination(dest)) : QString();
@@ -16461,6 +16462,7 @@ void AbyssTests::receiveWalletGone()
     // The pool's next key, paid: New address gets it, and says it could not make one.
     QString paid;
     {
+        LOCK(fixture.wallet->cs_wallet);
         ReserveDestination peek(fixture.wallet.get());
         CTxDestination dest;
         QVERIFY(peek.GetReservedDestination(dest, /*internal=*/false));
