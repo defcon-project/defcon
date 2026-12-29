@@ -102,6 +102,7 @@
 190  p2p_quorum_data.py                     # quorum data asked for and sent between masternodes: every error, the request limit and its score, recovery of the data, qwatch connections, a node that does not watch quorums
 182  feature_pos_header_only.py             # headers with no block behind them hold neither masternode sync nor staking
 175  feature_pos_staking_exclusion.py       # setstakingexclusion: an excluded address's outputs are never a kernel or a combined input, also after a restart, and stake again once cleared; both wallets
+165  p2p_coinjoin_help.py                   # two wallets mix until one of them is done; that one lends a mixed coin to each mix of the other one, until that is done, too, but none while another wallet is open beside it
 155  feature_asset_locks.py                 # asset lock and unlock transactions: their limits, in the mempool and in blocks
 150  feature_dip4_coinbasemerkleroots.py    # DIP4: the masternode list's and the quorums' merkle roots in the coinbase, and the list diffs around a quorum's block
 149  wallet_multiwallet.py                  # several wallets on one node: wallet directories, loading and unloading, each its own balance and calls

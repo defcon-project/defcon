@@ -46,8 +46,11 @@ def is_mix(tx):
 
 
 class P2PCoinJoinFullMixTest(DashTestFramework):
-    def set_test_params(self):
-        client = ["-debug=coinjoin", "-coinjoinsessions=1", "-coinjoinamount=2", f"-coinjoinrounds={ROUNDS}"]
+    DESCRIPTORS = True  # the wallets that mix
+
+    def set_test_params(self, rounds=ROUNDS, more=()):
+        self.asked_rounds = rounds
+        client = ["-debug=coinjoin", "-coinjoinsessions=1", "-coinjoinamount=2", f"-coinjoinrounds={rounds}", *more]
         # node0 the controller, node1 and node2 the clients, node3-node5 the masternodes
         self.set_dash_test_params(6, 3, [[], client, client] + [["-debug=coinjoin"]] * 3)
 
@@ -133,7 +136,8 @@ class P2PCoinJoinFullMixTest(DashTestFramework):
         self.start(first)
         if not self.happens(lambda: session(0) is not None and second.getcoinjoininfo()["queue_size"] > 0):
             return False
-        self.start(second)
+        if not second.getcoinjoininfo()["running"]:  # one that runs already finds the queue by itself
+            self.start(second)
         if not self.happens(lambda: session(1) is not None) or session(1) != session(0):
             return False
         self.bump_mocktime(QUEUE_TIMEOUT + 1)
@@ -148,17 +152,24 @@ class P2PCoinJoinFullMixTest(DashTestFramework):
         assert len(mixes) == 1 or not met and not mixes, mixes
         return mixes[0] if mixes else None
 
-    def refill_collaterals(self):
-        """A masternode charges a collateral now and then, after a good mix too: a wallet that has none left gets another."""
+    def refill_collaterals(self, least=1):
+        """A masternode charges a collateral now and then, after a good mix too: a wallet that has fewer than these gets others."""
         for wallet in self.wallets:
-            if not self.collaterals(wallet):
+            for _ in range(least - len(self.collaterals(wallet))):
                 self.log.info("A wallet gets another collateral")
                 self.nodes[0].sendtoaddress(wallet.getnewaddress(), COLLATERAL_MAX)
         if self.nodes[0].getrawmempool():
             self.sync_mempools()
             self.generate(self.nodes[0], 1)
 
-    def run_test(self):
+    def rounds(self, wallet):
+        return [u["coinjoin_rounds"] for u in self.coins(wallet)]
+
+    def mixed(self, wallet):
+        return Decimal(str(wallet.getbalances()["mine"]["coinjoin"]))
+
+    def mix_until_one_is_done(self):
+        """Two wallets make coins of ordinary money and mix them. Returns the one whose coins are all fully mixed."""
         controller = self.nodes[0]
         self.clients = [self.nodes[1], self.nodes[2]]
         # No quorum signs InstantSend locks here, and the miner would hold an unlocked transaction back: off.
@@ -169,7 +180,7 @@ class P2PCoinJoinFullMixTest(DashTestFramework):
         self.log.info("Two wallets with %s DFCN of ordinary money each split it into %d coins to mix", MONEY, COINS)
         self.wallets = []
         for client in self.clients:
-            client.createwallet(wallet_name="mixer", descriptors=True)
+            client.createwallet(wallet_name="mixer", descriptors=self.DESCRIPTORS)
             self.wallets.append(client.get_wallet_rpc("mixer"))
         controller.sendmany("", {wallet.getnewaddress(): MONEY for wallet in self.wallets})
         self.generate(controller, 1)
@@ -183,14 +194,7 @@ class P2PCoinJoinFullMixTest(DashTestFramework):
 
         self.log.info("They mix until one of them is done")
         sessions, failures = 0, 0
-
-        def rounds(wallet):
-            return [u["coinjoin_rounds"] for u in self.coins(wallet)]
-
-        def mixed(wallet):
-            return Decimal(str(wallet.getbalances()["mine"]["coinjoin"]))
-
-        while max(mixed(wallet) for wallet in self.wallets) < COINS * COIN:
+        while max(self.mixed(wallet) for wallet in self.wallets) < COINS * COIN:
             self.refill_collaterals()
             before = [{outpoint(u): u for u in self.coins(wallet)} for wallet in self.wallets]
             mix = self.mix_once()
@@ -210,9 +214,14 @@ class P2PCoinJoinFullMixTest(DashTestFramework):
                 assert_equal({u["coinjoin_rounds"] for u in got}, {min(u["coinjoin_rounds"] for u in gave) + 1})
                 assert not {u["address"] for u in got} & {u["address"] for u in had.values()}
                 assert_equal(len(self.coins(wallet)), COINS)
-        self.log.info("%d sessions; the coins' rounds: %s", sessions, [rounds(wallet) for wallet in self.wallets])
-        wallet = max(self.wallets, key=mixed)
-        assert min(rounds(wallet)) >= ROUNDS
+        self.log.info("%d sessions; the coins' rounds: %s", sessions, [self.rounds(wallet) for wallet in self.wallets])
+        wallet = max(self.wallets, key=self.mixed)
+        assert min(self.rounds(wallet)) >= self.asked_rounds
+        return wallet
+
+    def run_test(self):
+        controller = self.nodes[0]
+        wallet = self.mix_until_one_is_done()
 
         self.log.info("The wallet gets ordinary money, too")
         controller.sendtoaddress(wallet.getnewaddress(), 1)
@@ -227,7 +236,7 @@ class P2PCoinJoinFullMixTest(DashTestFramework):
         assert_equal([value(out, "value") for out in tx["vout"]], [paid])
         self.sync_mempools()
         self.generate(controller, 1)
-        assert_equal(mixed(wallet), (COINS - 1) * COIN)
+        assert_equal(self.mixed(wallet), (COINS - 1) * COIN)
         assert_equal({outpoint(u) for u in self.coins(wallet)}, coins - {outpoint(tx["vin"][0])})
 
         self.log.info("An ordinary payment of what the other mixed coin holds takes ordinary money")
