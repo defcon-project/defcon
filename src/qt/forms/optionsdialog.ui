@@ -595,7 +595,7 @@
              <item>
               <widget class="QLabel" name="lblCoinJoinDenomsMaximum">
                <property name="toolTip">
-                <string>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</string>
+                <string>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</string>
                </property>
                <property name="text">
                 <string>Maximum</string>

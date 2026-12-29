@@ -233,7 +233,7 @@ QString HelpMessageDialog::coinJoinHelp(std::optional<int64_t> mixing_height)
             "the smallest stake, 10,000 DFCN on the main network.</p>"
             "<p>A payment from your %1 balance normally has no change. "
             "The mixed coins have to add up to the amount you send; what is left over goes to the fee, "
-            "and the fee can be at most 1.1 DFCN by default. "
+            "and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. "
             "With coins of the larger amounts, switch off \"Subtract fee from amount\" for every recipient "
             "and send a little less than the coins add up to: the difference is the fee, "
             "so it has to cover the normal network fee and stay within the wallet's fee limit. "
