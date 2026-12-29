@@ -252,29 +252,18 @@ bool AddressTableModel::setData(const QModelIndex &index, const QVariant &value,
             }
             walletModel->wallet().setAddressBook(curAddress, value.toString().toStdString(), strPurpose);
         } else if(index.column() == Address) {
-            CTxDestination newAddress = DecodeDestination(value.toString().toStdString());
-            // Refuse to set invalid address, set error status and return false
-            if(std::get_if<CNoDestination>(&newAddress))
-            {
-                editStatus = INVALID_ADDRESS;
+            // Refuse to set an invalid address or a duplicate, with the error status set
+            if(!canSetAddress(index.row(), value.toString()))
                 return false;
-            }
+            CTxDestination newAddress = DecodeDestination(value.toString().toStdString());
             // Do nothing, if old address == new address
-            else if(newAddress == curAddress)
+            if(newAddress == curAddress)
             {
                 editStatus = NO_CHANGES;
                 return false;
             }
-            // Check for duplicate addresses to prevent accidental deletion of addresses, if you try
-            // to paste an existing address over another address (with a different label)
-            if (walletModel->wallet().getAddress(
-                    newAddress, /* name= */ nullptr, /* is_mine= */ nullptr, /* purpose= */ nullptr))
-            {
-                editStatus = DUPLICATE_ADDRESS;
-                return false;
-            }
             // Double-check that we're not overwriting a receiving address
-            else if(rec->type == AddressTableEntry::Sending)
+            if(rec->type == AddressTableEntry::Sending)
             {
                 // Deleting the old entry removes its row, and rec with it. The label is the wallet's: one that was
                 // changed a moment ago, with the address in one window, is not in the row yet.
@@ -406,6 +395,27 @@ bool AddressTableModel::removeRows(int row, int count, const QModelIndex &parent
         return false;
     }
     walletModel->wallet().delAddressBook(DecodeDestination(rec->address.toStdString()));
+    return true;
+}
+
+bool AddressTableModel::canSetAddress(int row, const QString &address)
+{
+    const CTxDestination newAddress = DecodeDestination(address.toStdString());
+    if(std::get_if<CNoDestination>(&newAddress))
+    {
+        editStatus = INVALID_ADDRESS;
+        return false;
+    }
+    // Check for duplicate addresses to prevent accidental deletion of addresses, if you try
+    // to paste an existing address over another address (with a different label)
+    const AddressTableEntry *rec = priv->index(row);
+    if((!rec || !(newAddress == DecodeDestination(rec->address.toStdString()))) &&
+       walletModel->wallet().getAddress(newAddress, /* name= */ nullptr, /* is_mine= */ nullptr, /* purpose= */ nullptr))
+    {
+        editStatus = DUPLICATE_ADDRESS;
+        return false;
+    }
+    editStatus = OK;
     return true;
 }
 

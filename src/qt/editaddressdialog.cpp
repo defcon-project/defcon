@@ -83,8 +83,11 @@ bool EditAddressDialog::saveCurrentRow()
                 ui->labelEdit->text(),
                 ui->addressEdit->text());
         break;
-    case EditReceivingAddress:
     case EditSendingAddress:
+        // submit() saves the name first. With an address that is refused, the old one would have the new name.
+        if (!model->canSetAddress(mapper->currentIndex(), ui->addressEdit->text())) break;
+        [[fallthrough]];
+    case EditReceivingAddress:
         // submit() does not tell that the model refused a value. The model does, for the last one it got: the address.
         if (mapper->submit() && model->getEditStatus() != AddressTableModel::INVALID_ADDRESS &&
             model->getEditStatus() != AddressTableModel::DUPLICATE_ADDRESS) {
@@ -133,7 +136,8 @@ void EditAddressDialog::accept()
             break;
 
         }
-        // While the message was shown the model may have filled the field with the address it has, as a new label was saved.
+        // While the message was shown the model may have filled the fields with what it has: a command can have changed the
+        // entry. Its name stays then, or the next OK would undo the command.
         ui->addressEdit->setText(entered);
         return;
     }
