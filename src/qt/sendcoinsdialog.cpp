@@ -335,7 +335,8 @@ void SendCoinsDialog::setModel(WalletModel *_model)
 SendCoinsDialog::~SendCoinsDialog()
 {
     QSettings settings;
-    if (fKeepChangeAddress) {
+    // The page for mixed coins, whose payments have no such change, was filled with the address that was kept at its start, and goes last: it would put that one back.
+    if (fKeepChangeAddress && !m_coin_control->IsUsingCoinJoin()) {
         settings.setValue("sCustomChangeAddress", ui->lineEditCoinControlChange->text());
     }
     settings.setValue("fFeeSectionMinimized", fFeeMinimized);
