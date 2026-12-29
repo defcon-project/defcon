@@ -276,8 +276,10 @@ bool AddressTableModel::setData(const QModelIndex &index, const QVariant &value,
             // Double-check that we're not overwriting a receiving address
             else if(rec->type == AddressTableEntry::Sending)
             {
-                // Deleting the old entry removes its row, and rec with it
-                const std::string label{rec->label.toStdString()};
+                // Deleting the old entry removes its row, and rec with it. The label is the wallet's: one that was
+                // changed a moment ago, with the address in one window, is not in the row yet.
+                std::string label{rec->label.toStdString()};
+                walletModel->wallet().getAddress(curAddress, &label, /* is_mine= */ nullptr, /* purpose= */ nullptr);
                 // Remove old entry
                 walletModel->wallet().delAddressBook(curAddress);
                 // Add new entry with new address
