@@ -3381,6 +3381,81 @@ void AbyssTests::topMenuOpenShown()
     for (QToolButton* button : buttons) QCOMPARE(button->focusPolicy(), Qt::TabFocus);
 }
 
+void AbyssTests::feeOutOfTheWholeBalance()
+{
+    // On both send pages the fee is added to the amount at first, whatever an older version saved. "Use available balance" takes it out of the amount, and only while the amount is that.
+    // What the user checks stays. Clear and the next recipient start again.
+    RestoreAppearance restore;
+    QSettings().setValue("SubFeeFromAmount", true);
+    const auto forget = interfaces::MakeHandler([] { QSettings().remove("SubFeeFromAmount"); });
+    for (const char* theme : {"Abyss", "Light"}) {
+        Theme(theme);
+        WalletFixture fixture(m_node);
+        // A payment of 5, ten blocks deep (its input is made up)
+        const QString own = fixture.model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "");
+        const CBlockIndex* tip = WITH_LOCK(::cs_main, return fixture.chain.m_node.chainman->ActiveChain().Tip());
+        const CBlockIndex* deep = tip->GetAncestor(tip->nHeight - 10);
+        WITH_LOCK(fixture.wallet->cs_wallet, fixture.wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+        CMutableTransaction fund;
+        fund.vin.emplace_back(COutPoint(uint256S("0700000000000000000000000000000000000000000000000000000000000000"), 0));
+        fund.vout.emplace_back(5 * COIN, GetScriptForDestination(DecodeDestination(own.toStdString())));
+        QVERIFY(fixture.wallet->AddToWallet(MakeTransactionRef(std::move(fund)), CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1)));
+        for (const bool coinjoin : {false, true}) {
+            SendCoinsDialog send(coinjoin);
+            send.setClientModel(fixture.client.get());
+            send.setModel(fixture.model.get());
+            send.resize(1026, 850);
+            send.show(); Settle();
+            const auto last = [&send] { // the recipient that was added last
+                SendCoinsEntry* entry{nullptr};
+                for (auto* one : send.findChildren<SendCoinsEntry*>()) if (one->isVisible()) entry = one;
+                return entry;
+            };
+            const auto box = [](SendCoinsEntry* entry) { return entry->findChild<QCheckBox*>("checkboxSubtractFeeFromAmount"); };
+            auto* entry = last();
+            auto* fee = box(entry);
+            auto* amount = entry->findChild<BitcoinAmountField*>("payAmount");
+            auto* line = amount->findChild<QLineEdit*>();
+            const auto type = [&](CAmount value) {
+                line->selectAll();
+                QTest::keyClicks(line, BitcoinUnits::format(fixture.options->getDisplayUnit(), value, false, BitcoinUnits::SeparatorStyle::NEVER));
+            };
+            const auto use_all = [&] {
+                // This wallet has no mixed coins for the button of the CoinJoin page: what it does with some
+                if (coinjoin) entry->setWholeBalance(5 * COIN); else entry->findChild<QPushButton*>("useAvailableBalanceButton")->click();
+            };
+            QVERIFY(!fee->isChecked());
+            type(COIN);
+            QVERIFY(amount->value() == COIN && !fee->isChecked());
+            use_all();
+            QVERIFY(amount->value() == 5 * COIN && fee->isChecked());
+            use_all();
+            QVERIFY(amount->value() == 5 * COIN && fee->isChecked());
+            type(4 * COIN);
+            QVERIFY(amount->value() == 4 * COIN && !fee->isChecked());
+            // By hand it stays as it was put, with another amount and with all
+            fee->click();
+            type(2 * COIN);
+            QVERIFY(fee->isChecked());
+            use_all();
+            type(3 * COIN);
+            QVERIFY(amount->value() == 3 * COIN && fee->isChecked());
+            fee->click();
+            type(4 * COIN);
+            QVERIFY(!fee->isChecked());
+            use_all();
+            fee->click(); fee->click(); // off and on again
+            type(3 * COIN);
+            QVERIFY(fee->isChecked());
+            send.findChild<QPushButton*>("addButton")->click(); Settle();
+            QVERIFY(last() != entry && !box(last())->isChecked());
+            box(last())->click();
+            send.findChild<QPushButton*>("clearButton")->click(); Settle();
+            QVERIFY(!box(last())->isChecked());
+        }
+    }
+}
+
 void AbyssTests::sendAmountRow()
 {
     // U17, 2: in Abyss the recipient card's "Use available balance" button

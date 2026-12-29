@@ -1028,6 +1028,29 @@ void WalletTests::mixedPaymentWithChange()
         Q_EMIT hint->linkActivated(QString::number(200 * COIN));
         QCOMPARE(field->value(), 200 * COIN);
         QTRY_VERIFY(says({}));
+
+        // An amount is offered as it can be paid with the fee box as it is. So its link keeps the box that "Use available balance" checked, here for the rest beside a recipient who is
+        // removed then: with the fee added to it, and a high one, the coins could not pay it.
+        page.findChild<QAbstractButton*>("radioCustomFee")->click();
+        custom_fee->setValue(COIN / 100);
+        field->setValue(50 * COIN);
+        SendCoinsEntry* const rest = page.addEntry();
+        auto* const rest_field = rest->findChild<BitcoinAmountField*>("payAmount");
+        auto* const rest_hint = rest->findChild<QLabel*>("amountHint");
+        auto* const rest_box = rest->findChild<QCheckBox*>("checkboxSubtractFeeFromAmount");
+        rest->findChild<QPushButton*>("useAvailableBalanceButton")->click();
+        QVERIFY(rest_field->value() == 5 * amount - 50 * COIN && rest_box->isChecked());
+        page.removeEntry(entry);
+        QTRY_VERIFY(rest_hint->text().contains("href"));
+        const QString offered{rest_hint->text().section("href=", 1, 1).section('"', 1, 1)}; // the first one
+        Q_EMIT rest_hint->linkActivated(offered);
+        QCOMPARE(rest_field->value(), offered.toLongLong());
+        QVERIFY(rest_box->isChecked());
+        QTRY_VERIFY2(rest_hint->isHidden(), qPrintable(rest_hint->text())); // nothing else is offered: it can be paid
+        rest_field->setValue(200 * COIN); // as typed
+        QVERIFY(!rest_box->isChecked());
+        page.findChild<QAbstractButton*>("radioSmartFee")->click();
+        custom_fee->setValue(fee_before);
         page.hide();
     }
 

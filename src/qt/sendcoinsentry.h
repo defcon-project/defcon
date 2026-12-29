@@ -7,6 +7,8 @@
 
 #include <qt/sendcoinsrecipient.h>
 
+#include <optional>
+
 #include <QStackedWidget>
 
 class AmountRowLayout;
@@ -48,6 +50,8 @@ public:
     void setValue(const SendCoinsRecipient &value);
     void setAddress(const QString &address);
     void setAmount(const CAmount &amount);
+    /** Send all of it: the fee comes out of the amount then, until the amount is changed. */
+    void setWholeBalance(const CAmount& amount);
     /** Say something about the amount under it, or nothing. A link in it whose address is a number of duffs types that amount. */
     void setAmountHint(const QString& html);
     /** What is said may no longer be so: take it away, but keep its room until setAmountHint is called again. */
@@ -65,7 +69,6 @@ public:
 
 public Q_SLOTS:
     void clear();
-    void checkSubtractFeeFromAmount();
 
 Q_SIGNALS:
     void removeEntry(SendCoinsEntry *entry);
@@ -94,6 +97,8 @@ private:
     AmountRowLayout* m_amount_row{nullptr};
     bool m_modern_layout{false};
     int m_original_subtract_stretch{0};
+    //! The amount for which the fee box was checked without the user: the whole balance, or one that was offered instead.
+    std::optional<CAmount> m_fee_box_for;
     QString m_amount_hint;
 
     /** Set required icons for buttons inside the dialog */

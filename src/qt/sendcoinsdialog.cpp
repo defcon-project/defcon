@@ -1616,8 +1616,7 @@ void SendCoinsDialog::useAvailableBalance(SendCoinsEntry* entry)
     }
 
     if (amount > 0) {
-      entry->checkSubtractFeeFromAmount();
-      entry->setAmount(amount);
+      entry->setWholeBalance(amount);
     } else {
       entry->setAmount(0);
     }
