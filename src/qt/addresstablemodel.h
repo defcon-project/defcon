@@ -67,6 +67,11 @@ public:
      */
     QString addRow(const QString &type, const QString &label, const QString &address);
 
+    /* Whether the entry in this row could have this address: it is valid, and no other entry has it.
+       If not, getEditStatus() says why. Nothing is changed.
+     */
+    bool canSetAddress(int row, const QString &address);
+
     /** Look up label for address in address book, if not found return empty string. */
     QString labelForAddress(const QString &address) const;
 

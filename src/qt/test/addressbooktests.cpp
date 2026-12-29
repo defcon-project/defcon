@@ -24,6 +24,7 @@
 #include <walletinitinterface.h>
 
 #include <chrono>
+#include <functional>
 
 #include <QApplication>
 #include <QDataWidgetMapper>
@@ -40,21 +41,37 @@ namespace
 {
 
 /**
- * Fill the edit address dialog box with data, submit it, and ensure that
- * the resulting message meets expectations.
+ * Submit the edit address dialog box, and ensure that the resulting message
+ * meets expectations. `meanwhile` is what happens while the message is shown.
  */
-void EditAddressAndSubmit(
-        EditAddressDialog* dialog,
-        const QString& label, const QString& address, QString expected_msg)
+void SubmitAddress(EditAddressDialog* dialog, const QString& expected_msg, const std::function<void()>& meanwhile = {})
 {
     QString warning_text;
 
-    dialog->findChild<QLineEdit*>("labelEdit")->setText(label);
-    dialog->findChild<QValidatedLineEdit*>("addressEdit")->setText(address);
-
-    ConfirmMessage(&warning_text, 5ms);
+    // It goes with this call: without a message here, one that is left over would answer the next message.
+    QTimer answer;
+    answer.setSingleShot(true);
+    QObject::connect(&answer, &QTimer::timeout, [&] {
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            auto* message = qobject_cast<QMessageBox*>(widget);
+            if (message == nullptr || !message->isVisible()) continue;
+            if (meanwhile) meanwhile();
+            warning_text = message->text();
+            message->defaultButton()->click();
+            return;
+        }
+    });
+    answer.start(5ms);
     dialog->accept();
     QCOMPARE(warning_text, expected_msg);
+}
+
+/** Fill the edit address dialog box with data, and submit it. */
+void EditAddressAndSubmit(EditAddressDialog* dialog, const QString& label, const QString& address, const QString& expected_msg)
+{
+    dialog->findChild<QLineEdit*>("labelEdit")->setText(label);
+    dialog->findChild<QValidatedLineEdit*>("addressEdit")->setText(address);
+    SubmitAddress(dialog, expected_msg);
 }
 
 /**
@@ -183,21 +200,65 @@ void TestAddAddressesToSendBook(interfaces::Node& node)
     QCOMPARE(label_of(both_dest), QString("renamed"));
     QCOMPARE(label_of(replacement_dest), QString("none"));
 
-    // An address that is refused: the window says why, and stays with what was entered. A new name is saved.
+    // An address that is refused: the window says why, and stays with what was entered. Nothing is saved, not even a new name.
     QCoreApplication::processEvents();
     EditAddressDialog edit_refused(EditAddressDialog::EditSendingAddress);
     edit_refused.setModel(table);
     edit_refused.loadRow(table->lookupAddress(both));
-    EditAddressAndSubmit(&edit_refused, QString("again"), QString("yNotAnAddress"),
-        QString("The entered address \"yNotAnAddress\" is not a valid DeFCoN address."));
-    QCOMPARE(edit_refused.result(), int{QDialog::Rejected});
-    QCOMPARE(edit_refused.findChild<QValidatedLineEdit*>("addressEdit")->text(), QString("yNotAnAddress"));
-    EditAddressAndSubmit(&edit_refused, QString("again"), new_address,
-        QString("The entered address \"%1\" is already in the address book with label \"%2\".").arg(new_address).arg("new"));
-    QCOMPARE(edit_refused.result(), int{QDialog::Rejected});
+    edit_refused.show();
+    auto* const name = edit_refused.findChild<QLineEdit*>("labelEdit");
+    auto* const address = edit_refused.findChild<QValidatedLineEdit*>("addressEdit");
+    const auto refuses = [&](const QString& refused, const QString& message) {
+        EditAddressAndSubmit(&edit_refused, "again", refused, message);
+        QCoreApplication::processEvents(); // what the model would have to say about a change
+        QVERIFY(edit_refused.isVisible());
+        QCOMPARE(name->text(), QString("again"));
+        QCOMPARE(address->text(), refused);
+        check_addbook_size(3);
+    };
+    const QString not_valid{"The entered address \"yNotAnAddress\" is not a valid DeFCoN address."};
+    refuses("yNotAnAddress", not_valid);
+    QCOMPARE(label_of(both_dest), QString("renamed"));
+    refuses(new_address, QString("The entered address \"%1\" is already in the address book with label \"%2\".").arg(new_address).arg("new"));
+    QCOMPARE(label_of(both_dest), QString("renamed"));
+    QCOMPARE(label_of(new_address_dest), QString("new"));
+
+    // A command can rename the contact while the message is shown, and the window hears of it then: it has the new name
+    // from there on, also when the address is put right and saved.
+    address->setText("yNotAnAddress");
+    SubmitAddress(&edit_refused, not_valid, [&, contact = both_dest, its_address = both] {
+        WITH_LOCK(wallet->cs_wallet, wallet->SetAddressBook(contact, "command", "send"));
+        QCoreApplication::processEvents();
+        QCOMPARE(name->text(), QString("command"));
+        QCOMPARE(address->text(), its_address);
+    });
+    QCOMPARE(name->text(), QString("command"));
+    QCOMPARE(address->text(), QString("yNotAnAddress"));
+    address->setText(both);
+    SubmitAddress(&edit_refused, "");
+    QCOMPARE(edit_refused.result(), int{QDialog::Accepted});
+    QCOMPARE(label_of(both_dest), QString("command"));
+
+    // What was entered goes with the window: it shows the contact as the wallet has it when it is opened again.
+    QCoreApplication::processEvents();
+    {
+        EditAddressDialog cancelled(EditAddressDialog::EditSendingAddress);
+        cancelled.setModel(table);
+        cancelled.loadRow(table->lookupAddress(both));
+        EditAddressAndSubmit(&cancelled, "again", "yNotAnAddress", not_valid);
+        cancelled.reject();
+    }
+    QCoreApplication::processEvents();
+    // Its own address does not keep it from a new name.
+    EditAddressDialog edit_name(EditAddressDialog::EditSendingAddress);
+    edit_name.setModel(table);
+    edit_name.loadRow(table->lookupAddress(both));
+    QCOMPARE(edit_name.findChild<QLineEdit*>("labelEdit")->text(), QString("command"));
+    QCOMPARE(edit_name.findChild<QValidatedLineEdit*>("addressEdit")->text(), both);
+    EditAddressAndSubmit(&edit_name, QString("again"), both, QString(""));
+    QCOMPARE(edit_name.result(), int{QDialog::Accepted});
     check_addbook_size(3);
     QCOMPARE(label_of(both_dest), QString("again"));
-    QCOMPARE(label_of(new_address_dest), QString("new"));
 }
 
 } // namespace
