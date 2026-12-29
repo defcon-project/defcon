@@ -7,18 +7,22 @@
 #include <evo/deterministicmns.h>
 #include <interfaces/node.h>
 #include <interfaces/wallet.h>
+#include <key_io.h>
 #include <qt/clientmodel.h>
 #include <qt/masternodelist.h>
 #include <qt/optionsmodel.h>
 #include <qt/walletmodel.h>
+#include <script/standard.h>
 #include <test/util/setup_common.h>
 #include <util/time.h>
 #include <validation.h>
 #include <wallet/wallet.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <memory>
+#include <thread>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -120,6 +124,101 @@ void MasternodeListTests::refreshUpdatesVisibleList()
 
     clientModel.refreshMasternodeList();
     QCOMPARE(changes.count(), 2);
+}
+
+// A refresh waits for the chain lock only for a masternode that is new on the list; the address of a known one's collateral is kept.
+void MasternodeListTests::collateralIsAskedForOnce()
+{
+    forget();
+    TestChain100Setup test;
+    struct RestoreContext {
+        interfaces::Node& node;
+        NodeContext* previous;
+        std::chrono::seconds mock_time;
+        ~RestoreContext() { node.setContext(previous); SetMockTime(mock_time); forget(); }
+    } restore{m_node, m_node.context(), GetMockTime()};
+    m_node.setContext(&test.m_node);
+    OptionsModel optionsModel;
+    ClientModel clientModel(m_node, &optionsModel);
+    MasternodeList view;
+    view.setClientModel(&clientModel);
+    view.show();
+    const Widgets w = find(view);
+    QVERIFY(w.table && w.essential);
+    w.essential->setChecked(false);
+
+    // Outputs of the chain, each to an address of its own, for the collaterals
+    std::vector<COutPoint> outputs;
+    QStringList address;
+    for (int i{0}; i < 3; ++i) {
+        const CTxDestination dest{PKHash(uint160(std::vector<unsigned char>(20, i + 1)))};
+        outputs.emplace_back(test.CreateAndProcessBlock({}, GetScriptForDestination(dest)).vtx.at(0)->GetHash(), 0);
+        address << QString::fromStdString(EncodeDestination(dest));
+    }
+    const CBlockIndex* tip = WITH_LOCK(::cs_main, return test.m_node.chainman->ActiveChain().Tip());
+    const auto show_list = [&](const uint256& block, const std::vector<int>& collaterals) {
+        CDeterministicMNList list(block, tip->nHeight, 0);
+        for (size_t i{0}; i < collaterals.size(); ++i) {
+            auto mn = std::make_shared<CDeterministicMN>(i);
+            mn->collateralOutpoint = outputs.at(collaterals[i]);
+            mn->proTxHash = mn->collateralOutpoint.hash;
+            auto state = std::make_shared<CDeterministicMNState>();
+            state->keyIDOwner = CKeyID(uint160(std::vector<unsigned char>(20, i + 1)));
+            state->BanIfNotBanned(0);
+            mn->pdmnState = state;
+            list.AddMN(mn);
+        }
+        clientModel.setMasternodeList(list, tip);
+        view.hide();
+        view.show(); // refreshed at once
+    };
+    const auto addresses = [&] {
+        QStringList texts;
+        for (int row = 0; row < w.table->rowCount(); ++row) texts << w.table->item(row, MasternodeList::COLUMN_COLLATERAL_ADDRESS)->text();
+        texts.sort();
+        return texts;
+    };
+    const auto sorted = [](QStringList texts) {
+        texts.sort();
+        return texts;
+    };
+    show_list(uint256S("03"), {0, 1});
+    QCOMPARE(addresses(), sorted({address[0], address[1]}));
+
+    {
+        // Another thread has the chain lock, for 20 seconds at most.
+        std::atomic<bool> held{false}, done{false};
+        std::thread holder([&] {
+            LOCK(::cs_main);
+            held = true;
+            for (int i = 0; i < 2000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            held = false;
+        });
+        for (int i = 0; i < 10000 && !held; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const bool was_held{held};
+        show_list(uint256S("04"), {1, 0});
+        const bool waited{!held};
+        const QStringList kept = addresses();
+        show_list(uint256S("05"), {1});
+        const bool waited_again{!held};
+        done = true;
+        holder.join();
+        QVERIFY(was_held);
+        QVERIFY2(!waited && !waited_again, "the refresh waited for the chain lock");
+        QCOMPARE(kept, sorted({address[0], address[1]}));
+        QCOMPARE(addresses(), QStringList({address[1]}));
+    }
+    // A new one is asked for, and one that the node does not know, each time: its address shows once the node knows it
+    const CTxDestination late{PKHash(uint160(std::vector<unsigned char>(20, 9)))};
+    CMutableTransaction unknown;
+    unknown.vin.resize(1);
+    unknown.vout.emplace_back(COIN, GetScriptForDestination(late));
+    outputs.emplace_back(unknown.GetHash(), 0);
+    show_list(uint256S("06"), {1, 2, 3});
+    QCOMPARE(addresses(), sorted({address[1], address[2], MasternodeList::tr("UNKNOWN")}));
+    WITH_LOCK(::cs_main, test.m_node.chainman->ActiveChainstate().CoinsTip().AddCoin(outputs[3], Coin(unknown.vout[0], 1, false, false), false));
+    show_list(uint256S("07"), {1, 2, 3});
+    QCOMPARE(addresses(), sorted({address[1], address[2], QString::fromStdString(EncodeDestination(late))}));
 }
 
 // Exercise both ownership paths repeatedly. With a leak checker, this also

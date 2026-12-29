@@ -178,6 +178,12 @@ int64_t ClientModel::getTipTime() const
     return m_cached_tip_time;
 }
 
+bool ClientModel::isInitialBlockDownload() const
+{
+    if (const std::optional<bool> answer = m_node.tryIsInitialBlockDownload()) m_cached_initial_download = *answer;
+    return m_cached_initial_download;
+}
+
 uint256 ClientModel::getBestBlockHash()
 {
     uint256 tip{WITH_LOCK(m_cached_tip_mutex, return m_cached_tip_blocks)};

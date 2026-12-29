@@ -2489,7 +2489,7 @@ void OverviewPage::coinJoinStatus(bool fForce)
         m_cj_widgets_last_show_advanced = fShowAdvancedCJUI;
     };
 
-    int nBestHeight = clientModel->node().getNumBlocks();
+    int nBestHeight = clientModel->getNumBlocks(); // the model's own: the node's would wait for the chain lock each second
 
     // We are processing more than 1 block per second, we'll just leave
     bool tooFast{false};

@@ -25,6 +25,7 @@ private Q_SLOTS:
     void oldLayoutDoesNotHideTheCollateral();
     void mineOnlyWaitsForTheWallet();
     void refreshUpdatesVisibleList();
+    void collateralIsAskedForOnce();
     void repeatedFiltering();
     void filteredRowsKeepOrderAndIdentity();
     void hiddenUpdatesWaitForShow();
