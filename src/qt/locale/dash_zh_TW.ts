@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;較大面額&lt;/b&gt;&lt;p&gt;如需混合較大筆資金，另有三種面額可用：100.001、1000.01 和 10000.1 DFCN。%1從那時起，只要目標餘額為 2,000 DFCN 以上，錢包也會建立這些較大面額的幣來達到目標。標準面額的幣則以總額約 600 DFCN 為上限，除非錢包原本就持有更多。建立每一枚幣所用的資金都來自單一位址。若沒有任何單一位址的資金足以建立某枚較大面額的幣，這部分資金也會改用標準面額。每種較大面額超過 1,000 枚的部分也會改用標準面額。錢包會優先使用未參與質押的資金。若拆分的是正在質押的幣，只要剩餘金額仍足以質押，約一小時後就能再次參與質押。&lt;/p&gt;&lt;p&gt;只要混合功能保持開啟，錢包就會混合存放在自有 P2PKH 位址上的每一枚較大面額的幣，不受目標餘額限制。若要讓某枚幣不參與混合，請在開始混合前將它鎖定。先在「選項…」中勾選「開啟錢幣控制功能」，再使用「發送」頁面上的「輸入…」。&lt;/p&gt;&lt;ul&gt;&lt;li&gt;錢包會從一般未混合資金中撥出混合這些較大面額所需的擔保金。若沒有剩餘的這類資金可用作擔保金，這些面額的幣可能需要等待才能混合。&lt;/li&gt;&lt;li&gt;無論這些幣是否混合過，都可以像其他幣一樣用於一般付款。請在開始混合前鎖定想保留的幣，或自行選擇用來付款的幣。混合進行期間，請選用既非標準面額也非較大面額的幣。如果某枚標準面額或較大面額的幣正在等待混合，在其工作階段結束前，請勿鎖定或花用它。工作階段若失去參與混合的幣，您可能會損失一筆擔保金。&lt;/li&gt;&lt;li&gt;一個工作階段需要有其他錢包同時混合相同面額的幣，因此較大面額的幣每一輪都可能要等得更久。&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;要混合多少資金&lt;/b&gt;&lt;p&gt;標準面額最高約為 10 DFCN，因此單用標準面額較適合小額資金。一筆付款可使用的幣數有限，若全部使用標準面額，一筆最多只能支付約 6,700 DFCN。&lt;/p&gt;&lt;p&gt;錢包會自動從 1,000、10,000 和 100,000 DFCN 中選出不超過餘額十分之一的最大值，作為目標餘額。若三者都超過餘額的十分之一，則選擇 1,000 DFCN。您自行鎖定或因用作主節點擔保金而鎖定的幣，都不列入計算。您也可以在「選項…」中另行設定「目標餘額」，最高為 1,000,000 DFCN。若目標餘額為 2,000 DFCN 以上，一旦開始混合較大面額的幣，錢包也會建立這些幣來達到目標。待混合的幣不會參與質押。為了建立這些幣而拆分一枚幣時，若剩餘金額低於最低質押金額（主網為 10,000 DFCN），這部分資金也不會參與質押。&lt;/p&gt;&lt;p&gt;從 %1 餘額付款時通常不會有找零。已混合的幣必須湊足要發送的金額，多出的部分會成為手續費，預設的手續費上限為 1.1 DFCN。使用較大面額的幣時，請對每位收款人取消勾選「從金額中扣除手續費」，並發送略低於這些幣總額的金額。兩者的差額就是手續費，因此必須足以支付一般網路手續費，且不能超過錢包的手續費上限。您也可以保留標準面額的幣來湊足剩餘的金額。若用這些幣湊不出所需金額，錢包通常可以改用有找零的方式付款，找零會以未混合資金的形式回到錢包。錢包會先詢問您是否同意。&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;要混合多少資金&lt;/b&gt;&lt;p&gt;標準面額最高約為 10 DFCN，因此單用標準面額較適合小額資金。一筆付款可使用的幣數有限，若全部使用標準面額，一筆最多只能支付約 6,700 DFCN。&lt;/p&gt;&lt;p&gt;錢包會自動從 1,000、10,000 和 100,000 DFCN 中選出不超過餘額十分之一的最大值，作為目標餘額。若三者都超過餘額的十分之一，則選擇 1,000 DFCN。您自行鎖定或因用作主節點擔保金而鎖定的幣，都不列入計算。您也可以在「選項…」中另行設定「目標餘額」，最高為 1,000,000 DFCN。若目標餘額為 2,000 DFCN 以上，一旦開始混合較大面額的幣，錢包也會建立這些幣來達到目標。待混合的幣不會參與質押。為了建立這些幣而拆分一枚幣時，若剩餘金額低於最低質押金額（主網為 10,000 DFCN），這部分資金也不會參與質押。&lt;/p&gt;&lt;p&gt;從 %1 餘額付款時通常不會有找零。已混合的幣必須湊足要發送的金額，多出的部分會成為手續費，預設的手續費上限為 0.1 DFCN 加上付款金額的百分之一，且絕不超過 1.1 DFCN。使用較大面額的幣時，請對每位收款人取消勾選「從金額中扣除手續費」，並發送略低於這些幣總額的金額。兩者的差額就是手續費，因此必須足以支付一般網路手續費，且不能超過錢包的手續費上限。您也可以保留標準面額的幣來湊足剩餘的金額。若用這些幣湊不出所需金額，錢包通常可以改用有找零的方式付款，找零會以未混合資金的形式回到錢包。錢包會先詢問您是否同意。&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>啟用 R&amp;PC 伺服器</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>是否將手續費從金額中扣除設定成預設。</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>預設把金額減去手續費(&amp;F)</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>是否保留指定的自訂找零位址。</translation>
     </message>
@@ -3037,10 +3027,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
     <message>
         <source>Target</source>
         <translation>目標</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>為每個面額建立最多此數量的輸入。&lt;br/&gt;如果您想要更少的小面額，請降低此數字。</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>嘗試為每種標準面額至少建立此數量的輸入。&lt;br/&gt;如果您想要更少的小面額，請降低此數字。</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>為每種標準面額建立最多此數量的輸入，最大面額 10.0001 DFCN 除外。&lt;br/&gt;如果您想要更少的小面額，請降低此數字。</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>在記憶體池中</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>尚未成熟、幣齡不足、低於最低或高於最高質押金額，以及金額恰好等於主節點擔保金或某種 CoinJoin 面額（例如 10000.1）的幣，都不會用於質押。您設定為不參與質押的位址上的幣也一樣。</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>有 %1 枚面額為 %2 的幣（合計 %3）從未混合過。很少有人混合這種面額的幣，因此全部混合完可能需要很長時間。&lt;br&gt;&lt;br&gt;要先將它們轉回一般資金嗎？之後可以用這些資金為您的目標餘額建立面額更大的幣。手續費為 %4。</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>正在尋找可供質押的幣。</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>尚未成熟、幣齡不足、低於最低或高於最高質押金額，以及金額恰好等於主節點擔保金或某種 CoinJoin 面額（例如 10000.1）的幣，都不會用於質押。</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ For more information on using this console, type %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>這筆付款會花用 %n 枚此錢包認定已完成混合的幣。</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>手續費占發送金額的 %1%。</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Nagyobb címletek&lt;/b&gt;&lt;p&gt;Nagyobb összegekhez három további címlet használható (100.001, 1000.01 és 10000.1 DFCN). %1 Ettől kezdve, ha a célegyenleg legalább 2 000 DFCN, a tárca a cél eléréséhez ilyen címletű érméket is létrehoz. Szabványos címletekből legfeljebb körülbelül 600 DFCN értékben hoz létre érméket, kivéve, ha már ennél több van belőlük. Minden érme egyetlen cím egyenlegéből készül. Ha egy nagyobb címletű érméhez egyik címen sincs elég pénz, a tárca annak értékét is szabványos címletekre bontja. Minden nagyobb címletből legfeljebb 1 000 érmét készít, az ezen felüli összeget szintén szabványos címletekre bontja. Elsősorban a stakingben részt nem vevő érméket használja fel. Ha egy stakingben részt vevő érmét bont fel, a megmaradó rész körülbelül egy óra múlva ismét részt vehet a stakingben, ha még elég nagy.&lt;/p&gt;&lt;p&gt;Amíg a keverés be van kapcsolva, a tárca a célegyenlegtől függetlenül minden olyan érmét kever, amely e címletek valamelyikének felel meg, és a tárca egyik saját P2PKH-címén van. Ha egy érmét ki szeretne hagyni a keverésből, zárolja a keverés megkezdése előtt. Ehhez a Beállításokban jelölje be az „Érmekiválasztás engedélyezése” jelölőnégyzetet, majd használja a Küldés oldalon a „Bemenetek…” gombot.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;E címletek keveréséhez a tárca normál, nem kevert pénzből hozza létre a biztosítékokat. Ha erre már nem marad ilyen pénz, előfordulhat, hogy a tárca csak később tudja keverni ezeket a címleteket.&lt;/li&gt;&lt;li&gt;Normál fizetéssel ezek az érmék ugyanúgy elkölthetők, mint bármely más érme, akár kevertek, akár nem. A megtartani kívánt érméket a keverés megkezdése előtt zárolja, vagy válassza ki saját maga a fizetéshez felhasznált érméket. Amíg a keverés fut, olyan érméket válasszon, amelyek sem a szabványos, sem a nagyobb címletek közé nem tartoznak. Ha egy szabványos vagy nagyobb címletű érme keverésre vár, a menet végéig ne zárolja és ne is költse el. Ha az érme kiesik a menetből, elveszhet a biztosíték.&lt;/li&gt;&lt;li&gt;A menethez más tárcák is kellenek, amelyek ugyanakkor ugyanazt a címletet keverik. Nagyobb címletnél ezért hosszabb lehet a várakozás a keverési körökre.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Mennyit érdemes keverni?&lt;/b&gt;&lt;p&gt;A szabványos címletek értéke legfeljebb körülbelül 10 DFCN, így önmagukban kisebb összegekhez alkalmasak. Egy fizetésbe csak korlátozott számú érme fér, ezért szabványos címletű érmékből egy fizetéssel legfeljebb körülbelül 6 700 DFCN küldhető.&lt;/p&gt;&lt;p&gt;A tárca automatikusan az 1 000, 10 000 és 100 000 DFCN közül a legnagyobb olyan összeget választja célegyenlegnek, amely nem haladja meg az egyenleg tizedét. Kisebb egyenleg esetén 1 000 DFCN-t választ. A tárca nem veszi figyelembe az Ön által vagy masternode-biztosítékként zárolt érméket. A Beállításokban más célegyenleget is megadhat, legfeljebb 1 000 000 DFCN-t. Ha a célegyenleg legalább 2 000 DFCN, a tárca a cél eléréséhez nagyobb címletű érméket is létrehoz, amint megkezdődik e címletek keverése. A keverésre szánt érmék nem vesznek részt a stakingben. A létrehozásukhoz felbontott érme megmaradó része sem vesz részt benne, ha kisebb a minimális tétnél, amely a főhálózaton 10 000 DFCN.&lt;/p&gt;&lt;p&gt;A(z) %1 egyenlegéből indított fizetésnél általában nincs visszajáró. A küldendő összeget a kevert érmékből kell összeállítani. A teljes fennmaradó összeg a díj, amely alapértelmezés szerint legfeljebb 1.1 DFCN lehet. Ha nagyobb címletű érmékkel fizet, minden címzettnél kapcsolja ki a „Díj levonása az összegből” beállítást, és küldjön valamivel kevesebbet az érmék együttes értékénél. A különbözet a díj, ezért fedeznie kell a szokásos hálózati díjat, és nem haladhatja meg a tárca díjkorlátját. Úgy is összeállíthatja a küldendő összeget, hogy a hiányzó részhez szabványos címletű érméket tart meg. Ha az érmékből nem állítható össze a küldendő összeg, a tárca általában tud visszajáróval fizetni. A visszajárót nem kevert pénzként kapja meg. A tárca ehhez előbb a jóváhagyását kéri.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Mennyit érdemes keverni?&lt;/b&gt;&lt;p&gt;A szabványos címletek értéke legfeljebb körülbelül 10 DFCN, így önmagukban kisebb összegekhez alkalmasak. Egy fizetésbe csak korlátozott számú érme fér, ezért szabványos címletű érmékből egy fizetéssel legfeljebb körülbelül 6 700 DFCN küldhető.&lt;/p&gt;&lt;p&gt;A tárca automatikusan az 1 000, 10 000 és 100 000 DFCN közül a legnagyobb olyan összeget választja célegyenlegnek, amely nem haladja meg az egyenleg tizedét. Kisebb egyenleg esetén 1 000 DFCN-t választ. A tárca nem veszi figyelembe az Ön által vagy masternode-biztosítékként zárolt érméket. A Beállításokban más célegyenleget is megadhat, legfeljebb 1 000 000 DFCN-t. Ha a célegyenleg legalább 2 000 DFCN, a tárca a cél eléréséhez nagyobb címletű érméket is létrehoz, amint megkezdődik e címletek keverése. A keverésre szánt érmék nem vesznek részt a stakingben. A létrehozásukhoz felbontott érme megmaradó része sem vesz részt benne, ha kisebb a minimális tétnél, amely a főhálózaton 10 000 DFCN.&lt;/p&gt;&lt;p&gt;A(z) %1 egyenlegéből indított fizetésnél általában nincs visszajáró. A küldendő összeget a kevert érmékből kell összeállítani. A teljes fennmaradó összeg a díj, amely alapértelmezés szerint legfeljebb 0.1 DFCN plusz a fizetett összeg egy százaléka lehet, de soha nem több, mint 1.1 DFCN. Ha nagyobb címletű érmékkel fizet, minden címzettnél kapcsolja ki a „Díj levonása az összegből” beállítást, és küldjön valamivel kevesebbet az érmék együttes értékénél. A különbözet a díj, ezért fedeznie kell a szokásos hálózati díjat, és nem haladhatja meg a tárca díjkorlátját. Úgy is összeállíthatja a küldendő összeget, hogy a hiányzó részhez szabványos címletű érméket tart meg. Ha az érmékből nem állítható össze a küldendő összeg, a tárca általában tud visszajáróval fizetni. A visszajárót nem kevert pénzként kapja meg. A tárca ehhez előbb a jóváhagyását kéri.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Csak a listabejegyzés törlődik. Ha a címet importálta a tárcába, a tárca
         <translation>R&amp;PC-kiszolgáló engedélyezése</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>A díj alapértelmezés szerint levonódjon-e az összegből.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>&amp;Díj levonása az összegből alapértelmezés szerint</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>A megadott egyéni visszajárócím megőrzése.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Csak a listabejegyzés törlődik. Ha a címet importálta a tárcába, a tárca
     <message>
         <source>Target</source>
         <translation>Célérték</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Címletenként legfeljebb ennyi bemenet jön létre.&lt;br/&gt;Csökkentse az értéket, ha kevesebb kis címletet szeretne.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>A tárca minden szabványos címletből legalább ennyi bemenetet próbál létrehozni.&lt;br/&gt;Csökkentse az értéket, ha kevesebb kis címletet szeretne.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>A legnagyobb, 10.0001 DFCN-es címlet kivételével minden szabványos címletből legfeljebb ennyi bemenet jön létre.&lt;br/&gt;Csökkentse az értéket, ha kevesebb kis címletet szeretne.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>a mempoolban</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Kimaradnak az éretlen vagy túl fiatal érmék, a minimális tétnél kisebb vagy a maximális tétnél nagyobb érmék, valamint azok, amelyek értéke pontosan megegyezik egy masternode-biztosíték vagy egy CoinJoin-címlet értékével (például 10000.1). Ugyanígy kimaradnak az olyan címen lévő érmék is, amelyet kizárt a stakingből.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 db, egyenként %2 értékű érme (összesen %3) még sosem volt keverve. Ilyen összegű érmét kevesen kevernek, ezért az összes megkeverése nagyon sokáig tarthat.&lt;br&gt;&lt;br&gt;Visszaalakítja ezeket előbb rendes pénzzé? Utána nagyobb érmék készülhetnek belőle a célegyenleghez. A díj %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Stakingre alkalmas érmék keresése.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Kimaradnak az éretlen vagy túl fiatal érmék, a minimális tétnél kisebb vagy a maximális tétnél nagyobb érmék, valamint azok, amelyek értéke pontosan megegyezik egy masternode-biztosíték vagy egy CoinJoin-címlet értékével (például 10000.1).</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ A konzol használatáról a(z) %6 paranccsal kaphat további információt.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Ezzel a fizetéssel %n olyan érmét költ el, amelyet ez a tárca teljesen megkevertnek tekint.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>A díj a küldendő összeg %1%-a.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

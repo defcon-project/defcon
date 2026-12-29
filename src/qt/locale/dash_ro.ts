@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Denominații mai mari&lt;/b&gt;&lt;p&gt;Pentru sume mai mari există încă trei denominații: 100.001, 1000.01 și 10000.1 DFCN. %1 Din acel moment, pentru un sold țintă de cel puțin 2 000 DFCN, portofelul creează și monede cu aceste denominații. În denominații standard, portofelul creează monede în valoare de cel mult aproximativ 600 DFCN, cu excepția cazului în care deține deja mai mult în aceste denominații. Fiecare monedă este creată din fondurile unei singure adrese. Sumele pentru care nicio adresă nu are fonduri suficiente sunt împărțite tot în denominații standard, la fel și partea care depășește limita de 1 000 de monede pentru fiecare denominație mai mare. Se folosesc cu prioritate fondurile care nu participă la staking. Când portofelul împarte o monedă care participă la staking, partea rămasă poate participa din nou la staking după aproximativ o oră, dacă valoarea ei este încă suficient de mare.&lt;/p&gt;&lt;p&gt;Cât timp amestecarea este activată, portofelul amestecă fiecare monedă cu una dintre aceste denominații pe care o deține la o adresă P2PKH proprie, indiferent de soldul țintă. Pentru a exclude o monedă, blocați-o înainte de a porni amestecarea: activați caracteristicile de control al monedei în Opțiuni, apoi folosiți Intrări… pe pagina Trimite.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Portofelul creează colateralele pentru amestecarea acestor denominații din fonduri obișnuite, neamestecate. Dacă nu mai are astfel de fonduri pentru colaterale, amestecarea acestor denominații poate rămâne în așteptare.&lt;/li&gt;&lt;li&gt;O plată obișnuită poate folosi aceste monede ca pe oricare altele, indiferent dacă sunt amestecate sau nu. Blocați monedele pe care doriți să le păstrați înainte de a porni amestecarea sau alegeți personal monedele pentru plată. Cât timp amestecarea este în curs, alegeți monede care nu au nici denominații standard, nici denominații mai mari. Dacă o monedă cu una dintre aceste denominații așteaptă să fie amestecată, nu o blocați și nu o cheltuiți până la încheierea sesiunii sale: pierderea unei monede din sesiune vă poate costa un colateral.&lt;/li&gt;&lt;li&gt;O sesiune necesită alte portofele care amestecă aceeași denominație în același timp, așa că pentru o denominație mai mare așteptarea până la efectuarea rundelor poate fi mai lungă.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Ce sumă să amestecați&lt;/b&gt;&lt;p&gt;Denominațiile standard ajung până la aproximativ 10 DFCN, așa că, folosite singure, sunt potrivite pentru sume mai mici. Numărul de monede dintr-o plată este limitat: o singură plată cu monede de denominații standard poate fi de cel mult aproximativ 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Portofelul stabilește automat soldul țintă la 1 000, 10 000 sau 100 000 DFCN. Alege cea mai mare valoare care nu depășește o zecime din soldul dumneavoastră. Pentru un sold mai mic, folosește valoarea de 1 000 DFCN. Nu se iau în calcul monedele blocate, fie de dumneavoastră, fie drept colateral pentru un masternode. În Opțiuni puteți seta un alt sold țintă, de cel mult 1 000 000 DFCN. Pentru un sold țintă de cel puțin 2 000 DFCN, portofelul creează și monede cu denominații mai mari, de îndată ce începe amestecarea acestora. Monedele destinate amestecării nu participă la staking. Nici partea rămasă dintr-o monedă împărțită pentru a le crea nu participă la staking dacă valoarea ei este sub miza minimă, de 10 000 DFCN în rețeaua principală.&lt;/p&gt;&lt;p&gt;În mod normal, o plată din soldul %1 nu are rest. Monedele amestecate trebuie să acopere suma pe care o trimiteți. Ce rămâne se adaugă la taxă, iar în mod implicit taxa poate fi de cel mult 1.1 DFCN. Când folosiți monede cu denominații mai mari, dezactivați „Scade taxa din sumă” pentru fiecare destinatar și trimiteți puțin mai puțin decât valoarea totală a monedelor. Diferența reprezintă taxa, deci trebuie să acopere taxa obișnuită de rețea și să se încadreze în limita de taxă a portofelului. Sau păstrați monede cu denominații standard pentru a completa suma. Dacă valoarea totală a monedelor nu corespunde sumei de plată, portofelul poate de obicei să facă plata cu rest. Restul vă revine sub formă de fonduri neamestecate. Portofelul vă cere mai întâi acordul.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Ce sumă să amestecați&lt;/b&gt;&lt;p&gt;Denominațiile standard ajung până la aproximativ 10 DFCN, așa că, folosite singure, sunt potrivite pentru sume mai mici. Numărul de monede dintr-o plată este limitat: o singură plată cu monede de denominații standard poate fi de cel mult aproximativ 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Portofelul stabilește automat soldul țintă la 1 000, 10 000 sau 100 000 DFCN. Alege cea mai mare valoare care nu depășește o zecime din soldul dumneavoastră. Pentru un sold mai mic, folosește valoarea de 1 000 DFCN. Nu se iau în calcul monedele blocate, fie de dumneavoastră, fie drept colateral pentru un masternode. În Opțiuni puteți seta un alt sold țintă, de cel mult 1 000 000 DFCN. Pentru un sold țintă de cel puțin 2 000 DFCN, portofelul creează și monede cu denominații mai mari, de îndată ce începe amestecarea acestora. Monedele destinate amestecării nu participă la staking. Nici partea rămasă dintr-o monedă împărțită pentru a le crea nu participă la staking dacă valoarea ei este sub miza minimă, de 10 000 DFCN în rețeaua principală.&lt;/p&gt;&lt;p&gt;În mod normal, o plată din soldul %1 nu are rest. Monedele amestecate trebuie să acopere suma pe care o trimiteți. Ce rămâne se adaugă la taxă, iar în mod implicit taxa poate fi de cel mult 0.1 DFCN plus unu la sută din plată, dar niciodată mai mult de 1.1 DFCN. Când folosiți monede cu denominații mai mari, dezactivați „Scade taxa din sumă” pentru fiecare destinatar și trimiteți puțin mai puțin decât valoarea totală a monedelor. Diferența reprezintă taxa, deci trebuie să acopere taxa obișnuită de rețea și să se încadreze în limita de taxă a portofelului. Sau păstrați monede cu denominații standard pentru a completa suma. Dacă valoarea totală a monedelor nu corespunde sumei de plată, portofelul poate de obicei să facă plata cu rest. Restul vă revine sub formă de fonduri neamestecate. Portofelul vă cere mai întâi acordul.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Se elimină doar înregistrarea din listă. Dacă adresa a fost importată în p
         <translation>Activează server&amp;ul RPC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Stabilește dacă taxa se scade implicit din suma trimisă.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Scade implicit ta&amp;xa din sumă</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Stabilește dacă se păstrează adresa personalizată de rest specificată.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Se elimină doar înregistrarea din listă. Dacă adresa a fost importată în p
     <message>
         <source>Target</source>
         <translation>Țintă</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Creează cel mult atâtea intrări pentru fiecare denominație.&lt;br/&gt;Reduceți această valoare dacă doriți mai puține monede cu denominații mici.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Încearcă să creeze cel puțin atâtea intrări pentru fiecare denominație standard.&lt;br/&gt;Reduceți această valoare dacă doriți mai puține monede cu denominații mici.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Creează cel mult atâtea intrări pentru fiecare denominație standard, cu excepția celei mai mari, 10.0001 DFCN.&lt;br/&gt;Reduceți această valoare dacă doriți mai puține monede cu denominații mici.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>în pool-ul de memorie</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Monedele sunt excluse cât timp sunt imature sau prea recente, dacă valoarea lor este sub miza minimă ori peste cea maximă sau dacă este exact egală cu valoarea colateralului unui masternode sau cu cea a unei denominații CoinJoin, de exemplu 10000.1. La fel sunt excluse și monedele de la o adresă pe care o țineți în afara staking-ului.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>Monede de %2 care nu au fost niciodată amestecate: %1, în total %3. Puțini alți utilizatori amestecă monede de această valoare, așa că amestecarea tuturor poate dura foarte mult.&lt;br&gt;&lt;br&gt;Doriți să le transformați mai întâi înapoi în fonduri obișnuite? Din acestea se pot crea apoi monede mai mari pentru soldul țintă. Taxa este de %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Se caută monede pentru staking.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Monedele sunt excluse cât timp sunt imature sau prea recente, dacă valoarea lor este sub miza minimă ori peste cea maximă sau dacă este exact egală cu valoarea colateralului unui masternode sau cu cea a unei denominații CoinJoin, de exemplu 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Pentru mai multe informații despre utilizarea consolei, introduceți %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Prin această plată se cheltuiește %n monedă pe care acest portofel o consideră complet amestecată.</numerusform><numerusform>Prin această plată se cheltuiesc %n monede pe care acest portofel le consideră complet amestecate.</numerusform><numerusform>Prin această plată se cheltuiesc %n de monede pe care acest portofel le consideră complet amestecate.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Din suma trimisă, taxa reprezintă %1%.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

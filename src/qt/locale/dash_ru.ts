@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Крупные суммы&lt;/b&gt;&lt;p&gt;Для перемешивания большего объёма средств предусмотрены ещё три суммы: 100.001, 1000.01 и 10000.1 DFCN. %1 С этого момента при целевом балансе от 2 000 DFCN кошелёк создаёт для его достижения и монеты на эти суммы. При этом общая стоимость монет на стандартные суммы составляет максимум около 600 DFCN, если только она уже не превышает этот предел. Для каждой монеты используются средства только с одного адреса. Если для создания монеты не хватает средств ни на одном отдельном адресе, кошелёк набирает её стоимость монетами на стандартные суммы. Так же он набирает всё, что превышает лимит в 1 000 монет для каждой из крупных сумм. В первую очередь кошелёк использует средства, которые не участвуют в стейкинге. Если кошелёк разбивает монету, участвующую в стейкинге, то примерно через час её остаток может снова участвовать в стейкинге, если он всё ещё достаточно велик.&lt;/p&gt;&lt;p&gt;Пока перемешивание включено, кошелёк перемешивает все монеты на эти суммы, которые хранятся на его собственных адресах P2PKH, независимо от целевого баланса. Чтобы исключить монету из перемешивания, заблокируйте её до его запуска. Для этого установите флажок «Включить функции контроля монет» в разделе «Параметры…», затем воспользуйтесь кнопкой «Входы…» на странице «Отправить».&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Для залогов при перемешивании крупных сумм кошелёк использует обычные неперемешанные средства. Если таких средств для залогов не осталось, перемешивание крупных сумм может задержаться.&lt;/li&gt;&lt;li&gt;Эти монеты, как и любые другие, можно потратить при обычном платеже независимо от того, перемешаны они или нет. До начала перемешивания заблокируйте монеты, которые хотите сохранить, или сами выберите монеты для платежа. Пока идёт перемешивание, выбирайте для платежа монеты, стоимость которых не равна ни одной из стандартных или крупных сумм. Если монета на одну из этих сумм ожидает перемешивания, не блокируйте и не тратьте её до завершения сеанса. Если монета станет недоступна для сеанса, вы можете потерять залог.&lt;/li&gt;&lt;li&gt;Для сеанса нужны другие кошельки, которые в то же время перемешивают ту же сумму, поэтому для крупных сумм ожидание раундов может занять больше времени.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Сколько средств перемешивать&lt;/b&gt;&lt;p&gt;Верхняя граница стандартных сумм — около 10 DFCN, поэтому сами по себе они подходят для перемешивания небольших объёмов средств. Число монет в одном платеже ограничено, поэтому одним платежом из монет на стандартные суммы можно отправить максимум около 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Кошелёк сам определяет целевой баланс: 1 000, 10 000 или 100 000 DFCN. Он выбирает наибольшее значение, не превышающее одной десятой вашего баланса. Если все три значения превышают эту долю, целевой баланс составит 1 000 DFCN. Монеты, заблокированные вами или в качестве залога мастерноды, не учитываются. В разделе «Параметры…» можно задать другой целевой баланс, но не более 1 000 000 DFCN. При целевом балансе от 2 000 DFCN кошелёк также создаёт для его достижения монеты на крупные суммы, как только в сети начинается перемешивание этих сумм. Монеты для перемешивания не участвуют в стейкинге. Остаток монеты, разбитой для их создания, тоже не участвует в стейкинге, если он меньше минимальной ставки — 10 000 DFCN в основной сети.&lt;/p&gt;&lt;p&gt;При платеже с баланса %1 сдачи обычно нет. Перемешанными монетами нужно набрать столько, сколько вы хотите отправить. Остаток идёт на комиссию, которая по умолчанию не может превышать 1.1 DFCN. Если платите монетами на крупные суммы, снимите флажок «Вычесть комиссию из суммы» для каждого получателя и отправьте чуть меньше общей стоимости выбранных монет. Разница пойдёт на комиссию. Она должна покрывать обычную сетевую комиссию и не превышать лимит комиссии кошелька. Или оставьте монеты на стандартные суммы, чтобы добрать ими недостающее. Если набрать нужную сумму не удаётся, кошелёк обычно может провести платёж со сдачей. Сдача вернётся в виде неперемешанных средств. Сначала кошелёк запросит ваше согласие.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Сколько средств перемешивать&lt;/b&gt;&lt;p&gt;Верхняя граница стандартных сумм — около 10 DFCN, поэтому сами по себе они подходят для перемешивания небольших объёмов средств. Число монет в одном платеже ограничено, поэтому одним платежом из монет на стандартные суммы можно отправить максимум около 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Кошелёк сам определяет целевой баланс: 1 000, 10 000 или 100 000 DFCN. Он выбирает наибольшее значение, не превышающее одной десятой вашего баланса. Если все три значения превышают эту долю, целевой баланс составит 1 000 DFCN. Монеты, заблокированные вами или в качестве залога мастерноды, не учитываются. В разделе «Параметры…» можно задать другой целевой баланс, но не более 1 000 000 DFCN. При целевом балансе от 2 000 DFCN кошелёк также создаёт для его достижения монеты на крупные суммы, как только в сети начинается перемешивание этих сумм. Монеты для перемешивания не участвуют в стейкинге. Остаток монеты, разбитой для их создания, тоже не участвует в стейкинге, если он меньше минимальной ставки — 10 000 DFCN в основной сети.&lt;/p&gt;&lt;p&gt;При платеже с баланса %1 сдачи обычно нет. Перемешанными монетами нужно набрать столько, сколько вы хотите отправить. Остаток идёт на комиссию, которая по умолчанию не может превышать 0.1 DFCN плюс один процент от суммы платежа и никогда не бывает больше 1.1 DFCN. Если платите монетами на крупные суммы, снимите флажок «Вычесть комиссию из суммы» для каждого получателя и отправьте чуть меньше общей стоимости выбранных монет. Разница пойдёт на комиссию. Она должна покрывать обычную сетевую комиссию и не превышать лимит комиссии кошелька. Или оставьте монеты на стандартные суммы, чтобы добрать ими недостающее. Если набрать нужную сумму не удаётся, кошелёк обычно может провести платёж со сдачей. Сдача вернётся в виде неперемешанных средств. Сначала кошелёк запросит ваше согласие.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>Включить сервер R&amp;PC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Вычитать комиссию из суммы по умолчанию или нет</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Вычесть &amp;комиссию из суммы по умолчанию</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Сохранять указанный вами адрес для сдачи или нет.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
     <message>
         <source>Target</source>
         <translation>Цель</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Создайте до такого количества входов для каждой деноминированной суммы. &lt;br/&gt;Уменьшите это число, если хотите получить меньшее количество мелких номиналов.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Кошелёк постарается создать как минимум столько входов для каждой стандартной суммы. &lt;br/&gt; Уменьшите это число, если вы хотите получить меньшее количество мелких номиналов.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Создайте до такого количества входов для каждой стандартной суммы, кроме самой крупной, 10.0001 DFCN. &lt;br/&gt;Уменьшите это число, если хотите получить меньшее количество мелких номиналов.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>в пуле памяти</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Монеты не участвуют в стейкинге, пока они незрелые или слишком новые, а также если их стоимость меньше минимальной ставки, больше максимальной либо в точности равна залогу мастерноды или одной из сумм CoinJoin, например 10000.1. В стейкинге не участвуют и монеты на адресе, который вы из него исключили.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>Монет по %2, которые ещё ни разу не перемешивались: %1, всего на %3. Монеты такого номинала перемешивают немногие, поэтому перемешивание всех может занять очень много времени.&lt;br&gt;&lt;br&gt;Превратить их сначала обратно в обычные средства? Из них можно будет создать более крупные монеты для целевого баланса. Комиссия: %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Поиск монет для стейкинга.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Монеты не участвуют в стейкинге, пока они незрелые или слишком новые, а также если их стоимость меньше минимальной ставки, больше максимальной либо в точности равна залогу мастерноды или одной из сумм CoinJoin, например 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ For more information on using this console, type %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>На этот платёж будет потрачена %n монета, которую этот кошелёк считает полностью перемешанной.</numerusform><numerusform>На этот платёж будут потрачены %n монеты, которые этот кошелёк считает полностью перемешанными.</numerusform><numerusform>На этот платёж будет потрачено %n монет, которые этот кошелёк считает полностью перемешанными.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Комиссия составляет %1% от отправляемой суммы.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

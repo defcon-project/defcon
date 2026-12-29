@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Größere Beträge&lt;/b&gt;&lt;p&gt;Für größere Summen gibt es drei weitere Beträge: 100.001, 1000.01 und 10000.1 DFCN. %1 Von da an erstellt Ihre Wallet für ein Zielguthaben ab 2 000 DFCN auch Coins mit diesen Beträgen. In Standardbeträgen erstellt sie höchstens etwa 600 DFCN, sofern sie nicht bereits mehr in Standardbeträgen hält. Für jeden Coin verwendet die Wallet Guthaben von einer einzigen Adresse. Reicht das Guthaben keiner einzelnen Adresse für einen solchen Coin aus, wird der entsprechende Betrag ebenfalls in Standardbeträgen erstellt. Das gilt auch für alles, was über 1 000 Coins je größerem Betrag hinausgeht. Die Wallet verwendet bevorzugt Guthaben, das nicht für Staking eingesetzt wird. Teilt sie einen für Staking eingesetzten Coin auf, kann der Rest nach etwa einer Stunde wieder am Staking teilnehmen, sofern er noch groß genug ist.&lt;/p&gt;&lt;p&gt;Solange das Mischen eingeschaltet ist, mischt Ihre Wallet jeden Coin mit einem dieser Beträge, den sie auf einer eigenen P2PKH-Adresse hält, unabhängig vom Zielguthaben unter »Guthaben auswählen«. Wenn Sie einen Coin vom Mischen ausschließen möchten, sperren Sie ihn, bevor Sie mit dem Mischen beginnen. Setzen Sie dazu unter »Konfiguration…« das Häkchen bei »"Coin Control"-Funktionen aktivieren«. Verwenden Sie dann »Inputs…« auf der Seite »Überweisen«.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Ihre Wallet erstellt die Sicherheitsleistungen für das Mischen dieser Beträge aus gewöhnlichem, ungemischtem Guthaben. Hat sie dafür kein solches Guthaben mehr, kann sich das Mischen dieser Beträge verzögern.&lt;/li&gt;&lt;li&gt;Bei einer normalen Zahlung können diese Coins wie jeder andere Coin ausgegeben werden, ob gemischt oder ungemischt. Sperren Sie die Coins, die Sie behalten möchten, bevor Sie mit dem Mischen beginnen, oder wählen Sie die Coins für die Zahlung selbst aus. Wählen Sie bei laufendem Mischen Coins, deren Wert weder einem Standardbetrag noch einem der größeren Beträge entspricht. Wartet ein Coin mit einem dieser Beträge auf das Mischen, dürfen Sie ihn bis zum Ende seiner Sitzung weder sperren noch ausgeben. Verliert eine Sitzung ihren Coin, kann das eine Sicherheitsleistung kosten.&lt;/li&gt;&lt;li&gt;Für eine Sitzung werden andere Wallets benötigt, die gleichzeitig denselben Betrag mischen. Bei einem größeren Betrag kann die Wartezeit auf die Runden daher länger sein.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Wie viel soll gemischt werden?&lt;/b&gt;&lt;p&gt;Die Standardbeträge liegen bei höchstens etwa 10 DFCN. Für sich genommen eignen sie sich daher für kleinere Summen. Da sich in einer Zahlung nur eine begrenzte Anzahl von Coins verwenden lässt, sind mit Coins in Standardbeträgen pro Zahlung höchstens etwa 6 700 DFCN möglich.&lt;/p&gt;&lt;p&gt;Ihre Wallet wählt das Zielguthaben selbst. Von den Beträgen 1 000, 10 000 und 100 000 DFCN wählt sie den größten, der höchstens einem Zehntel Ihres Guthabens entspricht. Bei geringerem Guthaben wählt sie 1 000 DFCN. Coins, die Sie gesperrt haben oder die als Sicherheitsleistung für eine Masternode gesperrt sind, zählen dabei nicht mit. Unter »Konfiguration…« können Sie bei »Guthaben auswählen« ein anderes Zielguthaben von bis zu 1 000 000 DFCN einstellen. Für ein Zielguthaben ab 2 000 DFCN erstellt Ihre Wallet auch größere Coins, sobald das Mischen dieser Beträge begonnen hat. Coins zum Mischen nehmen nicht am Staking teil. Wird dafür ein Coin aufgeteilt, nimmt auch der Rest nicht am Staking teil, wenn er unter dem Mindestbetrag für Staking liegt. Im Hauptnetz beträgt dieser Mindestbetrag 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Bei einer Zahlung aus Ihrem %1-Guthaben gibt es normalerweise kein Wechselgeld. Die gemischten Coins müssen zusammen die Summe decken, die Sie senden. Was übrig bleibt, wird zur Gebühr, die standardmäßig höchstens 1.1 DFCN betragen darf. Wenn Sie Coins mit den größeren Beträgen verwenden, schalten Sie für jeden Empfänger »Gebühren vom Betrag abziehen« aus und senden Sie etwas weniger als den Gesamtwert der Coins. Die Differenz ist die Gebühr. Sie muss die übliche Netzwerkgebühr decken und darf die Gebührengrenze der Wallet nicht überschreiten. Alternativ können Sie Coins mit Standardbeträgen behalten, um die Restsumme zu decken. Passt die Summe der Coins nicht, kann Ihre Wallet in der Regel mit Wechselgeld zahlen. Das Wechselgeld kommt als ungemischtes Guthaben zurück. Die Wallet fragt Sie vorher.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Wie viel soll gemischt werden?&lt;/b&gt;&lt;p&gt;Die Standardbeträge liegen bei höchstens etwa 10 DFCN. Für sich genommen eignen sie sich daher für kleinere Summen. Da sich in einer Zahlung nur eine begrenzte Anzahl von Coins verwenden lässt, sind mit Coins in Standardbeträgen pro Zahlung höchstens etwa 6 700 DFCN möglich.&lt;/p&gt;&lt;p&gt;Ihre Wallet wählt das Zielguthaben selbst. Von den Beträgen 1 000, 10 000 und 100 000 DFCN wählt sie den größten, der höchstens einem Zehntel Ihres Guthabens entspricht. Bei geringerem Guthaben wählt sie 1 000 DFCN. Coins, die Sie gesperrt haben oder die als Sicherheitsleistung für eine Masternode gesperrt sind, zählen dabei nicht mit. Unter »Konfiguration…« können Sie bei »Guthaben auswählen« ein anderes Zielguthaben von bis zu 1 000 000 DFCN einstellen. Für ein Zielguthaben ab 2 000 DFCN erstellt Ihre Wallet auch größere Coins, sobald das Mischen dieser Beträge begonnen hat. Coins zum Mischen nehmen nicht am Staking teil. Wird dafür ein Coin aufgeteilt, nimmt auch der Rest nicht am Staking teil, wenn er unter dem Mindestbetrag für Staking liegt. Im Hauptnetz beträgt dieser Mindestbetrag 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Bei einer Zahlung aus Ihrem %1-Guthaben gibt es normalerweise kein Wechselgeld. Die gemischten Coins müssen zusammen die Summe decken, die Sie senden. Was übrig bleibt, wird zur Gebühr, die standardmäßig höchstens 0.1 DFCN plus ein Prozent des Zahlungsbetrags und niemals mehr als 1.1 DFCN betragen darf. Wenn Sie Coins mit den größeren Beträgen verwenden, schalten Sie für jeden Empfänger »Gebühren vom Betrag abziehen« aus und senden Sie etwas weniger als den Gesamtwert der Coins. Die Differenz ist die Gebühr. Sie muss die übliche Netzwerkgebühr decken und darf die Gebührengrenze der Wallet nicht überschreiten. Alternativ können Sie Coins mit Standardbeträgen behalten, um die Restsumme zu decken. Passt die Summe der Coins nicht, kann Ihre Wallet in der Regel mit Wechselgeld zahlen. Das Wechselgeld kommt als ungemischtes Guthaben zurück. Die Wallet fragt Sie vorher.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Nur der Listeneintrag wird entfernt. Falls die Adresse in die Wallet importiert 
         <translation>R&amp;PC-Server einschalten</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Ob der Abzug der Gebühr vom Gesamtbetrag als Standard festgelegt werden soll oder nicht.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>&amp;Gebühr vom Gesamtbetrag standardmäßig abziehen</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Ob die benutzerdefinierte Wechselgeld-Adresse beibehalten wird oder nicht.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Nur der Listeneintrag wird entfernt. Falls die Adresse in die Wallet importiert 
     <message>
         <source>Target</source>
         <translation>Ziel</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Erstelle so viele Inputs für jeden Stückelungsbetrag. &lt;br/&gt;Verringern Sie diese Zahl, wenn Sie weniger kleinere Stückelungen wünschen.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Nach Möglichkeit mindestens so viele Inputs pro Standardbetrag erstellen.&lt;br/&gt;Verringern Sie diese Zahl, wenn Sie weniger kleinere Stückelungen wünschen.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Höchstens so viele Inputs pro Standardbetrag erstellen, außer für den größten, 10.0001 DFCN.&lt;br/&gt;Verringern Sie diese Zahl, wenn Sie weniger kleinere Stückelungen wünschen.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>im Mempool</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Coins werden ausgeschlossen, solange sie unreif oder zu jung sind, unter dem Mindest- oder über dem Höchstbetrag für Staking liegen oder genau einer Masternode-Sicherheitsleistung oder einem CoinJoin-Betrag wie etwa 10000.1 entsprechen. Das gilt auch für Coins an einer Adresse, die Sie vom Staking ausschließen.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 Coins zu je %2, zusammen %3, wurden noch nie gemischt. Nur wenige andere mischen Coins mit diesem Betrag, daher kann es sehr lange dauern, sie alle zu mischen.&lt;br&gt;&lt;br&gt;Möchten Sie sie zuerst wieder in normales Guthaben umwandeln? Daraus können dann größere Coins für Ihr Zielguthaben erstellt werden. Die Gebühr beträgt %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Geeignete Coins für Staking werden gesucht.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Coins werden ausgeschlossen, solange sie unreif oder zu jung sind, unter dem Mindest- oder über dem Höchstbetrag für Staking liegen oder genau einer Masternode-Sicherheitsleistung oder einem CoinJoin-Betrag wie etwa 10000.1 entsprechen.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Für mehr Information, wie diese Konsole zu nutzen ist, %6 tippen.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Für diese Zahlung wird %n Coin ausgegeben, den diese Wallet als vollständig gemischt einstuft.</numerusform><numerusform>Für diese Zahlung werden %n Coins ausgegeben, die diese Wallet als vollständig gemischt einstuft.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Anteil der Gebühr am Sendebetrag: %1%.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Các mệnh giá lớn hơn&lt;/b&gt;&lt;p&gt;Đối với những khoản tiền lớn hơn, còn có ba mệnh giá là 100.001, 1000.01 và 10000.1 DFCN. %1 Từ đó trở đi, nếu Số dư mục tiêu từ 2 000 DFCN trở lên, ví cũng tạo các đồng tiền thuộc những mệnh giá này để đạt mục tiêu đó. Ví chỉ tạo tối đa khoảng 600 DFCN ở các mệnh giá chuẩn, trừ khi ví đã có nhiều hơn mức này ở các mệnh giá đó. Mỗi đồng tiền được tạo từ tiền của một địa chỉ duy nhất. Nếu không có địa chỉ nào đủ tiền để tạo một đồng có mệnh giá lớn hơn, ví cũng chia phần tiền đó thành các mệnh giá chuẩn. Với mỗi mệnh giá lớn hơn, phần vượt quá 1 000 đồng tiền cũng được chia thành các mệnh giá chuẩn. Ví ưu tiên dùng tiền không tham gia staking. Khi ví chia một đồng tiền đang staking, phần còn lại của đồng đó có thể tham gia staking trở lại sau khoảng một giờ nếu vẫn đủ lớn.&lt;/p&gt;&lt;p&gt;Khi tính năng trộn được bật, ví sẽ trộn mọi đồng tiền thuộc các mệnh giá này mà ví giữ tại địa chỉ P2PKH của chính mình, bất kể số dư mục tiêu là bao nhiêu. Để tránh trộn một đồng tiền, hãy khoá đồng tiền đó trước khi bắt đầu trộn. Trong phần Tuỳ chọn, chọn Bật kiểm soát tiền rồi dùng Đầu vào… trên trang Gửi.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Ví dùng tiền thông thường chưa trộn để tạo các khoản thế chấp khi trộn các mệnh giá này. Nếu ví không còn tiền như vậy để làm thế chấp, việc trộn các mệnh giá này có thể phải chờ.&lt;/li&gt;&lt;li&gt;Một khoản thanh toán thông thường có thể dùng các đồng tiền này như bất kỳ đồng tiền nào khác, dù đã trộn hay chưa. Hãy khoá những đồng tiền bạn muốn giữ lại trước khi bắt đầu trộn, hoặc tự chọn các đồng tiền dùng để thanh toán. Khi ví đang trộn, hãy chọn những đồng tiền không thuộc mệnh giá chuẩn hay mệnh giá lớn hơn. Nếu một đồng tiền thuộc một trong các mệnh giá này đang chờ trộn, đừng khoá hoặc chi tiêu đồng đó cho đến khi phiên trộn của nó kết thúc. Nếu phiên trộn mất đồng tiền đó, bạn có thể mất một khoản thế chấp.&lt;/li&gt;&lt;li&gt;Mỗi phiên cần có các ví khác cùng trộn một mệnh giá vào cùng thời điểm, nên đồng tiền có mệnh giá lớn hơn có thể phải chờ lâu hơn mới đến lượt tham gia các vòng trộn.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Số tiền cần trộn&lt;/b&gt;&lt;p&gt;Mệnh giá chuẩn lớn nhất chỉ khoảng 10 DFCN, nên khi dùng riêng, các mệnh giá chuẩn phù hợp với những khoản tiền nhỏ hơn. Số đồng tiền có thể dùng trong một lần thanh toán có giới hạn, nên nếu chỉ dùng các đồng tiền có mệnh giá chuẩn, mỗi lần bạn có thể thanh toán tối đa khoảng 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Ví tự chọn Số dư mục tiêu trong ba mức 1 000, 10 000 hoặc 100 000 DFCN. Ví chọn mức cao nhất không vượt quá một phần mười số dư của bạn. Nếu một phần mười số dư thấp hơn cả ba mức, ví chọn 1 000 DFCN. Các đồng tiền bị khoá, dù do bạn khoá hay để làm thế chấp cho masternode, đều không được tính vào số dư này. Bạn có thể đặt mục tiêu khác trong phần Tuỳ chọn, tối đa là 1 000 000 DFCN. Với mục tiêu từ 2 000 DFCN trở lên, ví cũng tạo các đồng tiền có mệnh giá lớn hơn để đạt mục tiêu đó ngay khi việc trộn các mệnh giá này bắt đầu. Các đồng tiền dùng để trộn không tham gia staking. Phần còn lại của đồng tiền được chia để tạo các đồng này cũng không tham gia staking nếu thấp hơn mức staking tối thiểu (10 000 DFCN trên mạng chính).&lt;/p&gt;&lt;p&gt;Khi thanh toán từ số dư %1, bạn thường không có tiền trả lại. Tổng giá trị các đồng tiền đã trộn phải đủ cho số tiền bạn gửi. Phần còn dư được dùng làm phí và theo mặc định, mức phí tối đa là 1.1 DFCN. Khi dùng các đồng tiền có mệnh giá lớn hơn, hãy tắt “Trừ phí vào số tiền” cho từng người nhận và gửi ít hơn một chút so với tổng giá trị các đồng tiền đó. Phần chênh lệch chính là phí, vì vậy khoản này phải đủ trả phí mạng thông thường và không vượt quá giới hạn phí của ví. Bạn cũng có thể giữ lại các đồng tiền có mệnh giá chuẩn để bù phần còn thiếu. Nếu tổng giá trị các đồng tiền không khớp với số tiền cần gửi, ví thường vẫn có thể thanh toán và bạn sẽ nhận được tiền trả lại dưới dạng tiền chưa trộn. Ví sẽ hỏi bạn trước.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Số tiền cần trộn&lt;/b&gt;&lt;p&gt;Mệnh giá chuẩn lớn nhất chỉ khoảng 10 DFCN, nên khi dùng riêng, các mệnh giá chuẩn phù hợp với những khoản tiền nhỏ hơn. Số đồng tiền có thể dùng trong một lần thanh toán có giới hạn, nên nếu chỉ dùng các đồng tiền có mệnh giá chuẩn, mỗi lần bạn có thể thanh toán tối đa khoảng 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Ví tự chọn Số dư mục tiêu trong ba mức 1 000, 10 000 hoặc 100 000 DFCN. Ví chọn mức cao nhất không vượt quá một phần mười số dư của bạn. Nếu một phần mười số dư thấp hơn cả ba mức, ví chọn 1 000 DFCN. Các đồng tiền bị khoá, dù do bạn khoá hay để làm thế chấp cho masternode, đều không được tính vào số dư này. Bạn có thể đặt mục tiêu khác trong phần Tuỳ chọn, tối đa là 1 000 000 DFCN. Với mục tiêu từ 2 000 DFCN trở lên, ví cũng tạo các đồng tiền có mệnh giá lớn hơn để đạt mục tiêu đó ngay khi việc trộn các mệnh giá này bắt đầu. Các đồng tiền dùng để trộn không tham gia staking. Phần còn lại của đồng tiền được chia để tạo các đồng này cũng không tham gia staking nếu thấp hơn mức staking tối thiểu (10 000 DFCN trên mạng chính).&lt;/p&gt;&lt;p&gt;Khi thanh toán từ số dư %1, bạn thường không có tiền trả lại. Tổng giá trị các đồng tiền đã trộn phải đủ cho số tiền bạn gửi. Phần còn dư được dùng làm phí và theo mặc định, mức phí tối đa là 0.1 DFCN cộng một phần trăm số tiền thanh toán, và không bao giờ vượt quá 1.1 DFCN. Khi dùng các đồng tiền có mệnh giá lớn hơn, hãy tắt “Trừ phí vào số tiền” cho từng người nhận và gửi ít hơn một chút so với tổng giá trị các đồng tiền đó. Phần chênh lệch chính là phí, vì vậy khoản này phải đủ trả phí mạng thông thường và không vượt quá giới hạn phí của ví. Bạn cũng có thể giữ lại các đồng tiền có mệnh giá chuẩn để bù phần còn thiếu. Nếu tổng giá trị các đồng tiền không khớp với số tiền cần gửi, ví thường vẫn có thể thanh toán và bạn sẽ nhận được tiền trả lại dưới dạng tiền chưa trộn. Ví sẽ hỏi bạn trước.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Thao tác này chỉ xoá mục trong danh sách. Nếu địa chỉ đã đư�
         <translation>Bật máy chủ R&amp;PC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Chọn có trừ phí vào số tiền theo mặc định hay không.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Mặc định trừ &amp;phí vào số tiền</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Chọn có giữ lại địa chỉ tiền trả lại tuỳ chỉnh đã chỉ định hay không.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Thao tác này chỉ xoá mục trong danh sách. Nếu địa chỉ đã đư�
     <message>
         <source>Target</source>
         <translation>Mục tiêu</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Tạo tối đa số đầu vào đã đặt cho mỗi mệnh giá.&lt;br/&gt;Hãy giảm số này nếu muốn có ít đầu vào mệnh giá nhỏ hơn.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Cố gắng tạo ít nhất số đầu vào đã đặt cho mỗi mệnh giá chuẩn.&lt;br/&gt;Hãy giảm số này nếu muốn có ít đầu vào mệnh giá nhỏ hơn.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Tạo tối đa số đầu vào đã đặt cho mỗi mệnh giá chuẩn, trừ mệnh giá lớn nhất là 10.0001 DFCN.&lt;br/&gt;Hãy giảm số này nếu muốn có ít đầu vào mệnh giá nhỏ hơn.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>trong mempool</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Các đồng tiền không đủ điều kiện staking nếu chưa trưởng thành hoặc chưa đủ tuổi, có giá trị dưới mức staking tối thiểu hoặc trên mức tối đa, hoặc có giá trị đúng bằng khoản thế chấp masternode hoặc một mệnh giá CoinJoin, chẳng hạn như 10000.1. Các đồng tiền tại địa chỉ mà bạn không cho tham gia staking cũng vậy.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 đồng tiền trị giá %2 mỗi đồng, tổng cộng %3, chưa từng được trộn. Ít người khác trộn đồng tiền có giá trị này, nên việc trộn hết có thể mất rất lâu.&lt;br&gt;&lt;br&gt;Bạn có muốn chuyển chúng trở lại thành tiền thông thường trước không? Sau đó ví có thể tạo từ số tiền này các đồng tiền lớn hơn cho Số dư mục tiêu của bạn. Phí là %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Đang tìm tiền để staking.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Các đồng tiền không đủ điều kiện staking nếu chưa trưởng thành hoặc chưa đủ tuổi, có giá trị dưới mức staking tối thiểu hoặc trên mức tối đa, hoặc có giá trị đúng bằng khoản thế chấp masternode hoặc một mệnh giá CoinJoin, chẳng hạn như 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Nhập %5 để xem tổng quan về các lệnh hiện có.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Khoản thanh toán này dùng %n đồng tiền mà ví này tính là đã trộn đủ vòng.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Phí chiếm %1% tổng số tiền gửi.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

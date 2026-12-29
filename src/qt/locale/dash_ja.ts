@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;大きな額面&lt;/b&gt;&lt;p&gt;高額の送金には、100.001、1000.01、10000.1 DFCNの3種類の額面もあります。%1それ以降、「対象残高」が2,000 DFCN以上の場合、ウォレットは「対象残高」に合わせてこれらの大きな額面のコインも作成します。規定の額面のコインは合計で最大約600 DFCNまで作成しますが、すでにそれを超える額を保有している場合は例外です。各コインは1つのアドレスの資金だけで作成します。どのアドレスにも十分な資金がなくて大きな額面にできない分や、大きな額面ごとに1,000枚を超える分も、規定の額面で作成します。ステーキングに使われていない資金が優先されます。ステーキング中のコインを分割した場合、残った分がステーキングの下限額以上であれば、約1時間後に再びステーキングに使えます。&lt;/p&gt;&lt;p&gt;ミキシングが有効な間、ウォレットは「対象残高」の設定にかかわらず、自身のP2PKHアドレスで保有するこれらの額面のコインをすべてミキシングします。対象から外したいコインは、ミキシングを開始する前にロックしてください。「オプション…」で「コインコントロール機能を有効化」をオンにし、「送金」ページの「インプット…」を使います。&lt;/p&gt;&lt;ul&gt;&lt;li&gt;ウォレットは、これらの額面のミキシング用の担保を、未ミキシングの通常の資金から作成します。担保に使えるこうした資金が残っていない場合、これらの額面のミキシングが待機状態になることがあります。&lt;/li&gt;&lt;li&gt;通常の送金では、ミキシング済みかどうかにかかわらず、これらのコインも他のコインと同じように使えます。残しておきたいコインはミキシングを開始する前にロックするか、送金に使うコインを自分で選んでください。ミキシングの実行中は、規定の額面にも大きな額面にも該当しないコインを選んでください。これらの額面のコインがミキシングを待っている場合は、そのセッションが終了するまでロックも使用もしないでください。セッションに必要なコインが使えなくなると、担保を失うことがあります。&lt;/li&gt;&lt;li&gt;セッションには、同じ額面を同時にミキシングする他のウォレットが必要です。そのため、大きな額面では各ラウンドの待ち時間が長くなることがあります。&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;ミキシングする金額&lt;/b&gt;&lt;p&gt;規定の額面は最大でも約10 DFCNなので、それだけを使う方法は少額の送金に適しています。1回の送金に使えるコインの枚数には限りがあるため、規定の額面のコインだけで一度に送れるのは最大でも約6,700 DFCNです。&lt;/p&gt;&lt;p&gt;ウォレットは「対象残高」を自動で選びます。1,000、10,000、100,000 DFCNのうち、残高の10分の1を超えない最大の金額が選ばれます。残高が少なく該当する金額がない場合は、1,000 DFCNになります。自分でロックしたコインや、マスターノードの担保としてロックされているコインは残高に含めません。「オプション…」で「対象残高」を1,000,000 DFCNまでの別の金額に設定することもできます。大きな額面のミキシングが始まると、「対象残高」が2,000 DFCN以上であれば、ウォレットは「対象残高」に合わせて大きな額面のコインも作成します。ミキシング用のコインはステーキングに使われません。こうしたコインを作成するためにコインを分割したときの残りも、ステーキングの下限額（メインネットワークでは10,000 DFCN）未満であれば、ステーキングに使われません。&lt;/p&gt;&lt;p&gt;%1の残高からの送金では、通常チェンジは発生しません。ミキシング済みのコインを組み合わせて送金額をまかなう必要があります。余りは手数料となり、手数料の上限はデフォルトで1.1 DFCNです。大きな額面のコインを使う場合は、すべての受取人について「金額から手数料を差し引く」をオフにし、コインの合計額を少し下回る金額を送ってください。差額が手数料になるため、通常のネットワーク手数料をまかなえ、かつウォレットの手数料上限を超えない金額にする必要があります。あるいは、残りを補えるように規定の額面のコインを残しておいてください。コインを組み合わせても金額が合わない場合、通常はチェンジが発生する形で送金できます。チェンジは未ミキシングの資金として戻ります。この場合、ウォレットは送金前に確認を求めます。&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;ミキシングする金額&lt;/b&gt;&lt;p&gt;規定の額面は最大でも約10 DFCNなので、それだけを使う方法は少額の送金に適しています。1回の送金に使えるコインの枚数には限りがあるため、規定の額面のコインだけで一度に送れるのは最大でも約6,700 DFCNです。&lt;/p&gt;&lt;p&gt;ウォレットは「対象残高」を自動で選びます。1,000、10,000、100,000 DFCNのうち、残高の10分の1を超えない最大の金額が選ばれます。残高が少なく該当する金額がない場合は、1,000 DFCNになります。自分でロックしたコインや、マスターノードの担保としてロックされているコインは残高に含めません。「オプション…」で「対象残高」を1,000,000 DFCNまでの別の金額に設定することもできます。大きな額面のミキシングが始まると、「対象残高」が2,000 DFCN以上であれば、ウォレットは「対象残高」に合わせて大きな額面のコインも作成します。ミキシング用のコインはステーキングに使われません。こうしたコインを作成するためにコインを分割したときの残りも、ステーキングの下限額（メインネットワークでは10,000 DFCN）未満であれば、ステーキングに使われません。&lt;/p&gt;&lt;p&gt;%1の残高からの送金では、通常チェンジは発生しません。ミキシング済みのコインを組み合わせて送金額をまかなう必要があります。余りは手数料となり、手数料の上限はデフォルトで0.1 DFCNに送金額の1%を加えた額で、1.1 DFCNを超えることはありません。大きな額面のコインを使う場合は、すべての受取人について「金額から手数料を差し引く」をオフにし、コインの合計額を少し下回る金額を送ってください。差額が手数料になるため、通常のネットワーク手数料をまかなえ、かつウォレットの手数料上限を超えない金額にする必要があります。あるいは、残りを補えるように規定の額面のコインを残しておいてください。コインを組み合わせても金額が合わない場合、通常はチェンジが発生する形で送金できます。チェンジは未ミキシングの資金として戻ります。この場合、ウォレットは送金前に確認を求めます。&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>RPCサーバーを有効にする(&amp;P)</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>デフォルトで送金額から手数料を差し引くかどうかを設定します。</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>デフォルトで金額から手数料を差し引く(&amp;F)</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>指定したカスタムチェンジアドレスを保持するかどうかを設定します。</translation>
     </message>
@@ -3037,10 +3027,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
     <message>
         <source>Target</source>
         <translation>目標値</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>各額面について、この数を上限にインプットを作成します。&lt;br/&gt;小額面のインプットを減らすには、この値を小さくしてください。</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>規定の額面ごとに、少なくともこの数のインプットの作成を試みます。&lt;br/&gt;小額面のインプットを減らすには、この値を小さくしてください。</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>最大の額面である10.0001 DFCNを除く規定の額面ごとに、この数を上限にインプットを作成します。&lt;br/&gt;小額面のインプットを減らすには、この値を小さくしてください。</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>メモリプール内</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>未成熟のコイン、必要な時間が経過していないコイン、ステーキングの下限額未満または上限額超のコイン、マスターノードの担保額またはCoinJoinの額面（例：10000.1）と同額のコインは対象外です。ステーキングから除外しているアドレスにあるコインも対象外です。</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%2のコイン%1枚（合計%3）は、まだ一度もミキシングされていません。この額のコインをミキシングする人は少ないため、すべてをミキシングするには非常に時間がかかることがあります。&lt;br&gt;&lt;br&gt;先にこれらを通常の資金に戻しますか？その資金から「対象残高」用のより大きなコインを作成できるようになります。手数料は%4です。</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>ステーキングできるコインを探しています。</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>未成熟のコイン、必要な時間が経過していないコイン、ステーキングの下限額未満または上限額超のコイン、マスターノードの担保額またはCoinJoinの額面（例：10000.1）と同額のコインは対象外です。</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ For more information on using this console, type %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>この送金では、このウォレットが完全にミキシングされたとみなすコインを%n枚使用します。</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>手数料は送金額の%1%です。</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

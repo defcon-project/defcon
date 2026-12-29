@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;큰 단위 금액&lt;/b&gt;&lt;p&gt;큰돈을 믹싱할 때는 100.001, 1000.01, 10000.1 DFCN의 세 가지 금액을 추가로 사용할 수 있습니다. %1 그때부터 목표 잔액이 2,000 DFCN 이상이면 지갑은 목표 잔액을 채우기 위해 이 금액의 코인도 만듭니다. 표준 금액의 코인은 총액이 최대 약 600 DFCN이 되도록 만들되, 이미 그보다 많이 보유한 경우는 예외입니다. 코인 하나를 만들 때는 한 주소의 자금만 사용합니다. 큰 단위 금액의 코인을 만들기에 자금이 충분한 주소가 하나도 없으면 그 몫도 표준 금액의 코인으로 만듭니다. 큰 단위 금액별로 코인 1,000개를 초과하는 몫도 마찬가지입니다. 스테이킹에 쓰이지 않는 자금을 우선 사용합니다. 스테이킹 중인 코인을 나누면 남은 부분은 금액이 여전히 충분할 경우 약 한 시간 후에 다시 스테이킹할 수 있습니다.&lt;/p&gt;&lt;p&gt;믹싱이 켜져 있는 동안에는 목표 잔액과 관계없이 지갑이 자신의 P2PKH 주소에 보유한 이 세 가지 금액의 코인을 모두 믹싱합니다. 제외할 코인은 믹싱을 시작하기 전에 잠그세요. 옵션에서 ‘코인 제어 기능 활성화’를 선택한 다음 보내기 페이지에서 ‘입력…’을 사용하세요.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;지갑은 이 금액의 코인을 믹싱할 때 필요한 담보를 믹싱하지 않은 일반 자금으로 만듭니다. 담보로 쓸 일반 자금이 남아 있지 않으면 이 금액의 코인 믹싱이 지연될 수 있습니다.&lt;/li&gt;&lt;li&gt;이 코인들도 믹싱 여부와 관계없이 다른 코인처럼 일반 결제에 쓰일 수 있습니다. 믹싱을 시작하기 전에 보관할 코인을 잠그거나, 결제에 쓸 코인을 직접 선택하세요. 믹싱이 진행 중일 때는 표준 금액과 큰 단위 금액 중 어디에도 해당하지 않는 코인을 선택하세요. 이때 두 종류의 금액 중 하나에 해당하는 코인이 믹싱을 기다리고 있다면 세션이 끝날 때까지 그 코인을 잠그거나 쓰지 마세요. 세션에서 코인이 빠지면 담보를 잃을 수 있습니다.&lt;/li&gt;&lt;li&gt;세션에는 같은 금액을 동시에 믹싱하는 다른 지갑도 필요하므로 큰 단위 금액의 코인은 각 라운드가 시작될 때까지 더 오래 기다릴 수 있습니다.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;믹싱할 금액&lt;/b&gt;&lt;p&gt;표준 금액은 최대 약 10 DFCN이므로 그 자체로는 소액을 믹싱하기에 적합합니다. 한 번의 결제에 쓸 수 있는 코인 수에는 한계가 있어 표준 금액의 코인으로 한 번에 결제할 수 있는 금액은 최대 약 6,700 DFCN입니다.&lt;/p&gt;&lt;p&gt;지갑은 1,000, 10,000, 100,000 DFCN 중 잔액의 10분의 1을 넘지 않는 가장 큰 금액을 목표 잔액으로 자동 설정합니다. 잔액이 적어 이 조건에 맞는 금액이 없으면 1,000 DFCN으로 설정합니다. 사용자가 잠근 코인이나 마스터노드 담보로 잠긴 코인은 잔액 계산에서 제외됩니다. 옵션에서 목표 잔액을 직접 설정할 수도 있습니다. 최대 금액은 1,000,000 DFCN입니다. 목표 잔액이 2,000 DFCN 이상이면 지갑은 큰 단위 금액의 믹싱이 시작된 후부터 이 금액의 코인도 만들어 목표 잔액을 채웁니다. 믹싱할 코인은 스테이킹에 쓰이지 않습니다. 이 코인을 만들기 위해 다른 코인을 나누고 남은 금액도 최소 스테이킹 금액(메인넷에서는 10,000 DFCN)보다 적으면 스테이킹에 쓰이지 않습니다.&lt;/p&gt;&lt;p&gt;%1 잔액에서 결제하면 보통 잔돈이 생기지 않습니다. 믹싱한 코인을 합쳐 보낼 금액을 맞춰야 하며, 남는 금액은 수수료가 됩니다. 수수료는 기본적으로 최대 1.1 DFCN입니다. 큰 단위 금액의 코인으로 보낼 때는 모든 수신자에 대해 “금액에서 수수료 차감”을 끄고 코인의 합계보다 조금 적은 금액을 보내세요. 그 차액이 수수료이므로 일반 네트워크 수수료를 충당할 수 있어야 하며 지갑의 수수료 한도를 넘지 않아야 합니다. 또는 나머지 금액을 채울 수 있도록 표준 금액의 코인을 남겨 두세요. 합계가 맞지 않아도 보통은 잔돈을 받는 방식으로 결제할 수 있습니다. 이때 잔돈은 믹싱하지 않은 자금으로 돌아옵니다. 지갑은 이렇게 결제할지 먼저 묻습니다.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;믹싱할 금액&lt;/b&gt;&lt;p&gt;표준 금액은 최대 약 10 DFCN이므로 그 자체로는 소액을 믹싱하기에 적합합니다. 한 번의 결제에 쓸 수 있는 코인 수에는 한계가 있어 표준 금액의 코인으로 한 번에 결제할 수 있는 금액은 최대 약 6,700 DFCN입니다.&lt;/p&gt;&lt;p&gt;지갑은 1,000, 10,000, 100,000 DFCN 중 잔액의 10분의 1을 넘지 않는 가장 큰 금액을 목표 잔액으로 자동 설정합니다. 잔액이 적어 이 조건에 맞는 금액이 없으면 1,000 DFCN으로 설정합니다. 사용자가 잠근 코인이나 마스터노드 담보로 잠긴 코인은 잔액 계산에서 제외됩니다. 옵션에서 목표 잔액을 직접 설정할 수도 있습니다. 최대 금액은 1,000,000 DFCN입니다. 목표 잔액이 2,000 DFCN 이상이면 지갑은 큰 단위 금액의 믹싱이 시작된 후부터 이 금액의 코인도 만들어 목표 잔액을 채웁니다. 믹싱할 코인은 스테이킹에 쓰이지 않습니다. 이 코인을 만들기 위해 다른 코인을 나누고 남은 금액도 최소 스테이킹 금액(메인넷에서는 10,000 DFCN)보다 적으면 스테이킹에 쓰이지 않습니다.&lt;/p&gt;&lt;p&gt;%1 잔액에서 결제하면 보통 잔돈이 생기지 않습니다. 믹싱한 코인을 합쳐 보낼 금액을 맞춰야 하며, 남는 금액은 수수료가 됩니다. 수수료는 기본적으로 최대 0.1 DFCN에 결제 금액의 1%를 더한 금액이며, 어떤 경우에도 1.1 DFCN을 넘지 않습니다. 큰 단위 금액의 코인으로 보낼 때는 모든 수신자에 대해 “금액에서 수수료 차감”을 끄고 코인의 합계보다 조금 적은 금액을 보내세요. 그 차액이 수수료이므로 일반 네트워크 수수료를 충당할 수 있어야 하며 지갑의 수수료 한도를 넘지 않아야 합니다. 또는 나머지 금액을 채울 수 있도록 표준 금액의 코인을 남겨 두세요. 합계가 맞지 않아도 보통은 잔돈을 받는 방식으로 결제할 수 있습니다. 이때 잔돈은 믹싱하지 않은 자금으로 돌아옵니다. 지갑은 이렇게 결제할지 먼저 묻습니다.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>RPC 서버 활성화(&amp;P)</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>금액에서 수수료를 차감하는 옵션을 기본으로 선택할지 설정합니다.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>기본적으로 금액에서 수수료 차감(&amp;F)</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>지정한 사용자 지정 잔돈 주소를 유지할지 설정합니다.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
     <message>
         <source>Target</source>
         <translation>목표</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>표준 금액별로 최대 이 수만큼 입력을 생성합니다.&lt;br/&gt;소액 단위의 수를 줄이려면 이 값을 낮추세요.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>표준 금액별로 적어도 이 수만큼 입력을 생성하려고 합니다.&lt;br/&gt;소액 단위의 수를 줄이려면 이 값을 낮추세요.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>가장 큰 금액인 10.0001 DFCN을 제외한 표준 금액별로 최대 이 수만큼 입력을 생성합니다.&lt;br/&gt;소액 단위의 수를 줄이려면 이 값을 낮추세요.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>메모리 풀에 있음</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>아직 성숙하지 않았거나 보유 기간이 짧은 코인은 제외됩니다. 금액이 스테이킹 최소 금액보다 적거나 최대 금액보다 많은 코인, 마스터노드 담보 금액이나 10000.1과 같은 CoinJoin 금액과 정확히 일치하는 코인도 제외됩니다. 스테이킹에서 제외해 둔 주소에 있는 코인도 제외됩니다.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%2짜리 코인 %1개(합계 %3)는 한 번도 믹싱되지 않았습니다. 이 금액의 코인을 믹싱하는 사람이 적어 모두 믹싱하려면 매우 오래 걸릴 수 있습니다.&lt;br&gt;&lt;br&gt;먼저 이 코인들을 일반 자금으로 되돌리시겠습니까? 그러면 그 자금으로 목표 잔액에 맞는 더 큰 코인을 만들 수 있습니다. 수수료는 %4입니다.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>스테이킹할 코인을 찾고 있습니다.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>아직 성숙하지 않았거나 보유 기간이 짧은 코인은 제외됩니다. 금액이 스테이킹 최소 금액보다 적거나 최대 금액보다 많은 코인, 마스터노드 담보 금액이나 10000.1과 같은 CoinJoin 금액과 정확히 일치하는 코인도 제외됩니다.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ For more information on using this console, type %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>이 결제에는 이 지갑에서 완전히 믹싱된 것으로 간주하는 코인 %n개가 사용됩니다.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>수수료는 전송 금액의 %1%입니다.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

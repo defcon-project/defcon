@@ -1650,7 +1650,7 @@
         <translation>%1: %2</translation>
     </message>
     <message>
-        <location line="+140"/>
+        <location line="+141"/>
         <source>Topic: %1</source>
         <translation>Topic: %1</translation>
     </message>
@@ -1816,7 +1816,7 @@
         <translation>Edit sending address</translation>
     </message>
     <message>
-        <location line="+113"/>
+        <location line="+117"/>
         <source>Address &quot;%1&quot; already exists as a receiving address with label &quot;%2&quot; and so cannot be added as a sending address.</source>
         <translation>Address &quot;%1&quot; already exists as a receiving address with label &quot;%2&quot; and so cannot be added as a sending address.</translation>
     </message>
@@ -1826,7 +1826,7 @@
         <translation>The entered address &quot;%1&quot; is already in the address book with label &quot;%2&quot;.</translation>
     </message>
     <message>
-        <location line="-30"/>
+        <location line="-31"/>
         <source>Could not unlock wallet.</source>
         <translation>Could not unlock wallet.</translation>
     </message>
@@ -1980,8 +1980,8 @@
     </message>
     <message>
         <location line="+30"/>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off &quot;Subtract fee from amount&quot; for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet&apos;s fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off &quot;Subtract fee from amount&quot; for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet&apos;s fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off &quot;Subtract fee from amount&quot; for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet&apos;s fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off &quot;Subtract fee from amount&quot; for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet&apos;s fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3684,19 +3684,7 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>Enable R&amp;PC server</translation>
     </message>
     <message>
-        <location line="+24"/>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Whether to set subtract fee from amount as default or not.</translation>
-    </message>
-    <message>
-        <location line="+3"/>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Subtract &amp;fee from amount by default</translation>
-    </message>
-    <message>
-        <location line="+19"/>
+        <location line="+36"/>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Whether to keep the specified custom change address or not.</translation>
     </message>
@@ -3802,7 +3790,7 @@ Only the list entry is removed. If the address was imported into the wallet it r
     </message>
     <message>
         <location line="+20"/>
-        <location filename="../overviewpage.cpp" line="+1565"/>
+        <location filename="../overviewpage.cpp" line="+1578"/>
         <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
         <translation>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</translation>
     </message>
@@ -3822,12 +3810,7 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>Target</translation>
     </message>
     <message>
-        <location line="+27"/>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</translation>
-    </message>
-    <message>
-        <location line="+3"/>
+        <location line="+30"/>
         <source>Maximum</source>
         <translation>Maximum</translation>
     </message>
@@ -3871,12 +3854,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Options set in this dialog are overridden by the command line or in the configuration file:</translation>
     </message>
     <message>
-        <location line="-974"/>
+        <location line="-964"/>
         <source>Minimize instead of exit the application when the window is closed. When this option is enabled, the application will be closed only after selecting Exit in the menu.</source>
         <translation>Minimize instead of exit the application when the window is closed. When this option is enabled, the application will be closed only after selecting Exit in the menu.</translation>
     </message>
     <message>
-        <location line="+512"/>
+        <location line="+502"/>
         <source>Automatically open the DeFCoN client port on the router. This only works when your router supports UPnP and it is enabled.</source>
         <translation>Automatically open the DeFCoN client port on the router. This only works when your router supports UPnP and it is enabled.</translation>
     </message>
@@ -3912,7 +3895,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Whether to show coin control features or not.</translation>
     </message>
     <message>
-        <location line="-231"/>
+        <location line="-221"/>
         <source>Automatically start %1 after logging in to the system.</source>
         <translation>Automatically start %1 after logging in to the system.</translation>
     </message>
@@ -3922,7 +3905,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Start %1 on system login</translation>
     </message>
     <message>
-        <location line="+231"/>
+        <location line="+221"/>
         <source>Enable coin &amp;control features</source>
         <translation>Enable coin &amp;control features</translation>
     </message>
@@ -3937,7 +3920,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>This setting determines the amount of individual masternodes that an input will be mixed through.&lt;br/&gt;More rounds of mixing gives a higher degree of privacy, but also costs more in fees.</translation>
     </message>
     <message>
-        <location line="-430"/>
+        <location line="-420"/>
         <source>&amp;Network</source>
         <translation>&amp;Network</translation>
     </message>
@@ -3947,7 +3930,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Enabling pruning significantly reduces the disk space required to store transactions. All blocks are still fully validated. Reverting this setting requires re-downloading the entire blockchain.</translation>
     </message>
     <message>
-        <location line="+503"/>
+        <location line="+493"/>
         <source>Map port using &amp;UPnP</source>
         <translation>Map port using &amp;UPnP</translation>
     </message>
@@ -3996,7 +3979,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Tor</translation>
     </message>
     <message>
-        <location line="-687"/>
+        <location line="-677"/>
         <source>Show only a tray icon after minimizing the window.</source>
         <translation>Show only a tray icon after minimizing the window.</translation>
     </message>
@@ -4016,7 +3999,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Display</translation>
     </message>
     <message>
-        <location line="+465"/>
+        <location line="+455"/>
         <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
         <translation>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</translation>
     </message>
@@ -4036,7 +4019,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</translation>
     </message>
     <message>
-        <location line="+282"/>
+        <location line="+30"/>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</translation>
+    </message>
+    <message>
+        <location line="+252"/>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</translation>
     </message>
@@ -4086,7 +4074,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Cancel</translation>
     </message>
     <message>
-        <location filename="../optionsdialog.cpp" line="+76"/>
+        <location filename="../optionsdialog.cpp" line="+78"/>
         <source>Enable %1 features</source>
         <translation>Enable %1 features</translation>
     </message>
@@ -4096,7 +4084,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>default</translation>
     </message>
     <message>
-        <location line="+261"/>
+        <location line="+262"/>
         <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
         <translation>If you raise it, coins that had fewer rounds count as mixed only after further ones.</translation>
     </message>
@@ -4272,23 +4260,23 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>The denominations you submitted to the Masternode.&lt;br&gt;To mix, other users must submit the exact same denominations.</translation>
     </message>
     <message>
-        <location filename="../overviewpage.cpp" line="-1230"/>
+        <location filename="../overviewpage.cpp" line="-1243"/>
         <source>out of sync</source>
         <translation>out of sync</translation>
     </message>
     <message>
-        <location line="+1563"/>
+        <location line="+1583"/>
         <source>Automatic backups are disabled, no mixing available!</source>
         <translation>Automatic backups are disabled, no mixing available!</translation>
     </message>
     <message>
-        <location line="-245"/>
-        <location line="+55"/>
+        <location line="-251"/>
+        <location line="+57"/>
         <source>No inputs detected</source>
         <translation>No inputs detected</translation>
     </message>
     <message>
-        <location line="-1887"/>
+        <location line="-1903"/>
         <source>Overview</source>
         <translation>Overview</translation>
     </message>
@@ -4408,13 +4396,13 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <location line="+28"/>
-        <location line="+1501"/>
+        <location line="+1515"/>
         <location line="+111"/>
         <source>Automatic</source>
         <translation>Automatic</translation>
     </message>
     <message>
-        <location line="-1541"/>
+        <location line="-1555"/>
         <source>No recent transactions</source>
         <translation>No recent transactions</translation>
     </message>
@@ -4510,12 +4498,12 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <location line="+13"/>
-        <location line="+1452"/>
+        <location line="+1468"/>
         <source>%1 ago</source>
         <translation>%1 ago</translation>
     </message>
     <message>
-        <location line="-1452"/>
+        <location line="-1468"/>
         <source>%1 behind</source>
         <translation>%1 behind</translation>
     </message>
@@ -4568,7 +4556,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>in mempool</translation>
     </message>
     <message>
-        <location line="+1744"/>
+        <location line="+237"/>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</translation>
+    </message>
+    <message>
+        <location line="+1527"/>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</translation>
     </message>
@@ -4583,7 +4576,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</translation>
     </message>
     <message>
-        <location line="-1584"/>
+        <location line="-1604"/>
         <source>Not available</source>
         <translation>Not available</translation>
     </message>
@@ -4600,12 +4593,12 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <location line="-4"/>
-        <location line="+1105"/>
+        <location line="+1121"/>
         <source>Paused: wallet locked</source>
         <translation>Paused: wallet locked</translation>
     </message>
     <message>
-        <location line="-1100"/>
+        <location line="-1116"/>
         <source>Start staking to earn rewards with your balance.</source>
         <translation>Start staking to earn rewards with your balance.</translation>
     </message>
@@ -4616,12 +4609,12 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1088"/>
+        <location line="+1104"/>
         <source>Waiting for sync</source>
         <translation>Waiting for sync</translation>
     </message>
     <message>
-        <location line="-1087"/>
+        <location line="-1103"/>
         <source>Staking starts once the wallet is up to date with the network.</source>
         <translation>Staking starts once the wallet is up to date with the network.</translation>
     </message>
@@ -4653,12 +4646,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Looking for coins to stake.</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</translation>
-    </message>
-    <message>
-        <location line="+8"/>
+        <location line="+10"/>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
         <translation>This wallet is staking. A reward comes with each block it stakes.</translation>
     </message>
@@ -4684,9 +4672,9 @@ https://app.transifex.com/defcon/defcon/</translation>
     </message>
     <message numerus="yes">
         <location line="+849"/>
-        <location line="+21"/>
+        <location line="+34"/>
         <location line="+27"/>
-        <location line="+83"/>
+        <location line="+84"/>
         <location line="+5"/>
         <location line="+11"/>
         <source>%n Rounds</source>
@@ -4706,7 +4694,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Not enough compatible inputs to mix &lt;span style=&apos;%1&apos;&gt;%2&lt;/span&gt;,&lt;br&gt;will mix &lt;span style=&apos;%1&apos;&gt;%3&lt;/span&gt; instead</translation>
     </message>
     <message>
-        <location line="+84"/>
+        <location line="+86"/>
         <source>Overall progress</source>
         <translation>Overall progress</translation>
     </message>
@@ -4784,7 +4772,7 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Mixing is done for now. There is nothing to mix.</translation>
     </message>
     <message>
-        <location line="+151"/>
+        <location line="+155"/>
         <source>keys left: %1</source>
         <translation>keys left: %1</translation>
     </message>
@@ -4846,8 +4834,8 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>WARNING! Something went wrong on automatic backup</translation>
     </message>
     <message>
-        <location line="-289"/>
-        <location line="+297"/>
+        <location line="-293"/>
+        <location line="+301"/>
         <location line="+18"/>
         <source>ERROR! Failed to create automatic backup</source>
         <translation>ERROR! Failed to create automatic backup</translation>
@@ -4864,8 +4852,8 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Enabled</translation>
     </message>
     <message>
-        <location line="-305"/>
-        <location line="+316"/>
+        <location line="-309"/>
+        <location line="+320"/>
         <source>see debug.log for details.</source>
         <translation>see debug.log for details.</translation>
     </message>
@@ -7011,8 +6999,8 @@ For more information on using this console, type %6.
     <name>SendCoinsDialog</name>
     <message>
         <location filename="../forms/sendcoinsdialog.ui" line="+14"/>
-        <location filename="../sendcoinsdialog.cpp" line="+448"/>
-        <location line="+1131"/>
+        <location filename="../sendcoinsdialog.cpp" line="+452"/>
+        <location line="+1160"/>
         <source>Send Coins</source>
         <translation>Send Coins</translation>
     </message>
@@ -7153,7 +7141,7 @@ For more information on using this console, type %6.
     </message>
     <message>
         <location line="+165"/>
-        <location filename="../sendcoinsdialog.cpp" line="-1347"/>
+        <location filename="../sendcoinsdialog.cpp" line="-1380"/>
         <source>Confirm the send action</source>
         <translation>Confirm the send action</translation>
     </message>
@@ -7224,12 +7212,12 @@ For more information on using this console, type %6.
         <translation>Copy change</translation>
     </message>
     <message>
-        <location line="+103"/>
+        <location line="+106"/>
         <source>%1 (%2 blocks)</source>
         <translation>%1 (%2 blocks)</translation>
     </message>
     <message>
-        <location line="+216"/>
+        <location line="+217"/>
         <source>This will produce a Partially Signed Transaction (PSBT) which you can save or copy and then sign with e.g. an offline %1 wallet, or a PSBT-compatible hardware wallet.</source>
         <translation>This will produce a Partially Signed Transaction (PSBT) which you can save or copy and then sign with e.g. an offline %1 wallet, or a PSBT-compatible hardware wallet.</translation>
     </message>
@@ -7255,7 +7243,7 @@ For more information on using this console, type %6.
         <translation>&lt;b&gt;(%1 of %2 entries displayed)&lt;/b&gt;</translation>
     </message>
     <message>
-        <location line="-324"/>
+        <location line="-328"/>
         <source>S&amp;end mixed funds</source>
         <translation>S&amp;end mixed funds</translation>
     </message>
@@ -7265,12 +7253,12 @@ For more information on using this console, type %6.
         <translation>Confirm the %1 send action</translation>
     </message>
     <message>
-        <location line="+87"/>
+        <location line="+90"/>
         <source>Cr&amp;eate Unsigned</source>
         <translation>Cr&amp;eate Unsigned</translation>
     </message>
     <message>
-        <location line="+167"/>
+        <location line="+168"/>
         <source> from wallet &apos;%1&apos;</source>
         <translation> from wallet &apos;%1&apos;</translation>
     </message>
@@ -7305,7 +7293,7 @@ For more information on using this console, type %6.
         <translation>(%1 transactions have higher fees usually due to no change output being allowed)</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+15"/>
         <source>Transaction size: %1</source>
         <translation>Transaction size: %1</translation>
     </message>
@@ -7334,12 +7322,12 @@ For more information on using this console, type %6.
     </message>
     <message>
         <location line="+3"/>
-        <location line="+913"/>
+        <location line="+934"/>
         <source>or</source>
         <translation>or</translation>
     </message>
     <message>
-        <location line="-898"/>
+        <location line="-919"/>
         <source>Confirm send coins</source>
         <translation>Confirm send coins</translation>
     </message>
@@ -7365,22 +7353,22 @@ For more information on using this console, type %6.
         <translation>PSBT saved</translation>
     </message>
     <message>
-        <location line="+723"/>
+        <location line="+744"/>
         <source>Watch-only balance:</source>
         <translation>Watch-only balance:</translation>
     </message>
     <message>
-        <location line="-831"/>
+        <location line="-852"/>
         <source>Send</source>
         <translation>Send</translation>
     </message>
     <message>
-        <location line="-308"/>
+        <location line="-317"/>
         <source>Creates a Partially Signed Blockchain Transaction (PSBT) for use with e.g. an offline %1 wallet, or a PSBT-compatible hardware wallet.</source>
         <translation>Creates a Partially Signed Blockchain Transaction (PSBT) for use with e.g. an offline %1 wallet, or a PSBT-compatible hardware wallet.</translation>
     </message>
     <message>
-        <location line="+175"/>
+        <location line="+176"/>
         <source>%1 (fee subtracted from amount)</source>
         <extracomment>%1 is the amount and its recipient, as in &quot;0.99 DFCN to &apos;Shop&apos; (address)&quot;.</extracomment>
         <translation>%1 (fee subtracted from amount)</translation>
@@ -7412,7 +7400,12 @@ For more information on using this console, type %6.
         </translation>
     </message>
     <message>
-        <location line="+74"/>
+        <location line="+38"/>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>The fee is %1% of the amount being sent.</translation>
+    </message>
+    <message>
+        <location line="+44"/>
         <source>To review recipient list click &quot;Show Details…&quot;</source>
         <translation>To review recipient list click &quot;Show Details…&quot;</translation>
     </message>
@@ -7449,7 +7442,7 @@ For more information on using this console, type %6.
         <translation>PSBT saved to disk.</translation>
     </message>
     <message>
-        <location line="+122"/>
+        <location line="+123"/>
         <source>Send DeFCoN</source>
         <translation>Send DeFCoN</translation>
     </message>
@@ -7484,7 +7477,7 @@ For more information on using this console, type %6.
         <translation>The final transaction fee is shown in the confirmation dialog.</translation>
     </message>
     <message>
-        <location line="+609"/>
+        <location line="+629"/>
         <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
         <translation>Your mixed coins cannot pay this amount without change. They can make up %1.</translation>
     </message>
@@ -7524,7 +7517,7 @@ For more information on using this console, type %6.
         <translation>A fee higher than %1 is considered an absurdly high fee.</translation>
     </message>
     <message numerus="yes">
-        <location line="+131"/>
+        <location line="+125"/>
         <source>Estimated to begin confirmation within %n block(s).</source>
         <translation>
             <numerusform>Estimated to begin confirmation within %n block.</numerusform>
@@ -7667,7 +7660,7 @@ For more information on using this console, type %6.
         <translation>Memo:</translation>
     </message>
     <message>
-        <location filename="../sendcoinsentry.cpp" line="+187"/>
+        <location filename="../sendcoinsentry.cpp" line="+195"/>
         <source>Recipient</source>
         <translation>Recipient</translation>
     </message>
@@ -8898,7 +8891,7 @@ For more information on using this console, type %6.
 <context>
     <name>TxViewDelegate</name>
     <message>
-        <location filename="../overviewpage.cpp" line="-2431"/>
+        <location filename="../overviewpage.cpp" line="-2451"/>
         <source>Amount: %1</source>
         <translation>Amount: %1</translation>
     </message>
