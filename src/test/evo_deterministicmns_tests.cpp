@@ -2102,6 +2102,46 @@ void FuncMasternodePaymentCount(TestChainSetup& setup, bool legacy)
     params.DIP0003EnforcementHeight = saved_enforcement;
 }
 
+// The change of the list that a block brings waits for the next full flush as the bytes that the database gets. A manager without
+// caches builds the list from what waits and from what was written, and disconnects the block from either.
+void FuncListDiffWaitsSerialized(TestChainSetup& setup)
+{
+    auto& chainman = *Assert(setup.m_node.chainman.get());
+    auto& evodb = *Assert(setup.m_node.evodb);
+    auto utxos = BuildSimpleUtxoMap(setup.m_coinbase_txns);
+    CKey owner_key;
+    CBLSSecretKey operator_key;
+    const auto tx_reg = CreateProRegTx(chainman.ActiveChain(), *(setup.m_node.mempool), utxos, 1, GenerateRandomAddress(), setup.coinbaseKey, owner_key, operator_key);
+    BOOST_REQUIRE(evodb.CommitRootTransaction()); // nothing waits
+    const size_t before{evodb.GetMemoryUsage()};
+    const auto block = std::make_shared<CBlock>(setup.CreateBlock({tx_reg}, setup.coinbaseKey, chainman.ActiveChainstate()));
+    BOOST_REQUIRE(chainman.ProcessNewBlock(Params(), block, true, nullptr));
+    const CBlockIndex* tip = WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip());
+    const auto key = std::make_pair(CDeterministicMNManager::ListDiffDbKey(), tip->GetBlockHash());
+    BOOST_REQUIRE(!evodb.GetRawDB().Exists(key));
+    BOOST_CHECK_GT(evodb.GetMemoryUsage(), before);
+    const auto cold_list = [&] { return CDeterministicMNManager{chainman.ActiveChainstate(), evodb}.GetListForBlock(tip); };
+    const auto waiting = cold_list();
+    BOOST_CHECK(waiting.HasMN(tx_reg.GetHash()) && waiting.GetAllMNsCount() == 1);
+
+    BOOST_REQUIRE(evodb.CommitRootTransaction());
+    CDeterministicMNListDiff stored;
+    BOOST_REQUIRE(evodb.GetRawDB().Read(key, stored));
+    BOOST_REQUIRE_EQUAL(stored.addedMNs.size(), 1U);
+    BOOST_CHECK(stored.addedMNs.front()->proTxHash == tx_reg.GetHash() && stored.updatedMNs.empty() && stored.removedMns.empty());
+    BOOST_CHECK(waiting.BuildDiff(cold_list()).addedMNs.empty() && !waiting.BuildDiff(cold_list()).HasChanges());
+
+    // Undone while the change of another block waits, too
+    std::optional<MNListUpdates> updates;
+    CDeterministicMNManager cold{chainman.ActiveChainstate(), evodb};
+    BOOST_CHECK(cold.UndoBlock(tip, updates) && updates.has_value());
+    setup.CreateAndProcessBlock({}, setup.coinbaseKey);
+    const CBlockIndex* next = WITH_LOCK(::cs_main, return chainman.ActiveChain().Tip());
+    BOOST_REQUIRE(!evodb.GetRawDB().Exists(std::make_pair(CDeterministicMNManager::ListDiffDbKey(), next->GetBlockHash())));
+    updates.reset();
+    BOOST_CHECK(cold.UndoBlock(next, updates));
+}
+
 // Disconnecting a block whose stored list diff is missing must stop as damaged local history, not
 // pass as a block without masternode changes: taken as the latter, the disconnect reported no
 // change and erased the caches as if the list were known. A block that really had no changes has
@@ -2815,6 +2855,12 @@ BOOST_AUTO_TEST_CASE(undo_block_missing_diff_stops)
 {
     TestChainDIP3Setup setup;
     FuncUndoBlockMissingDiffStops(setup);
+}
+
+BOOST_AUTO_TEST_CASE(list_diff_waits_serialized)
+{
+    TestChainDIP3Setup setup;
+    FuncListDiffWaitsSerialized(setup);
 }
 
 BOOST_AUTO_TEST_CASE(mempool_reorg_revalidates_provider_txs_legacy)
