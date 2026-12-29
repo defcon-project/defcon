@@ -42,6 +42,7 @@ class LLMQDKGInvalidShareTest(DashTestFramework):
         # node 0, no masternode, watches quorums: it can ask for encrypted contributions (quorum getdata)
         self.set_dash_test_params(4, 3, [["-whitelist=127.0.0.1", "-watchquorums"]] + [["-whitelist=127.0.0.1"]] * 3)
         self.set_dash_llmq_test_params(3, 2)
+        self.other_quorum_types = ("llmq_test_instantsend", "llmq_test_platform")  # none punishes a masternode for what comes late
 
     def run_test(self):
         self.nodes[0].sporkupdate("SPORK_17_QUORUM_DKG_ENABLED", 0)

@@ -54,6 +54,9 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
 
         self.log.info("Should be spendable and should use correct paths")
         for i in range(5):
+            # Each pays more than the one before, so the block has the last one first. The rescan with one key of each kind in
+            # the pool, further below, finds one only after the one before it: in the order of sending it would find them all.
+            node.settxfee((i + 1) / 10000)
             txid = node.sendtoaddress(node.getnewaddress(), 1)
             outs = node.decoderawtransaction(node.gettransaction(txid)['hex'])['vout']
             for out in outs:

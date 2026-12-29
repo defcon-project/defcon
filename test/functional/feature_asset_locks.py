@@ -466,6 +466,9 @@ class AssetLocksTest(DashTestFramework):
         self.check_mempool_result(tx=asset_unlock_tx_too_late,
                 result_expected={'allowed': False, 'reject-reason' : 'bad-assetunlock-too-old-quorum'})
 
+        # Node 1 as well, for which mine_quorum() does not wait. A block that it still asks for is not sent any more once
+        # it is invalid, and when the mock time moves on, node 1 would take that for a timeout and drop its peer for good.
+        self.sync_blocks()
         block_to_reconsider = node.getbestblockhash()
         self.log.info("Test block invalidation with asset unlock tx...")
         for inode in self.nodes:
