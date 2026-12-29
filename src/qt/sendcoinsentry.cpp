@@ -456,12 +456,20 @@ void SendCoinsEntry::setAmount(const CAmount &amount)
     ui->payAmount->setValue(amount);
 }
 
-void SendCoinsEntry::setWholeBalance(const CAmount& amount)
+void SendCoinsEntry::setWholeBalance(const CAmount& amount, const CAmount& others)
 {
     // A box that the user checked is not unchecked with the next amount.
     if (m_fee_box_for || !ui->checkboxSubtractFeeFromAmount->isChecked()) m_fee_box_for = amount;
+    m_fee_box_others = others;
     ui->checkboxSubtractFeeFromAmount->setChecked(true);
     setAmount(amount);
+}
+
+void SendCoinsEntry::setOthersAmount(const CAmount& others)
+{
+    if (!m_fee_box_for || others == m_fee_box_others) return;
+    m_fee_box_for.reset();
+    ui->checkboxSubtractFeeFromAmount->setChecked(false); // not all of the money goes any more, or more than there is
 }
 
 void SendCoinsEntry::setAmountHint(const QString& html)

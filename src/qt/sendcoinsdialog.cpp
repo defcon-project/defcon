@@ -784,6 +784,7 @@ SendCoinsEntry *SendCoinsDialog::addEntry()
     ui->entries->addWidget(entry);
     connect(entry, &SendCoinsEntry::removeEntry, this, &SendCoinsDialog::removeEntry);
     connect(entry, &SendCoinsEntry::useAvailableBalance, this, &SendCoinsDialog::useAvailableBalance);
+    connect(entry, &SendCoinsEntry::payAmountChanged, this, &SendCoinsDialog::updateOthersAmounts);
     connect(entry, &SendCoinsEntry::payAmountChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
     connect(entry, &SendCoinsEntry::payAmountChanged, this, &SendCoinsDialog::updatePaymentSummary);
     connect(entry, &SendCoinsEntry::subtractFeeFromAmountChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
@@ -1372,7 +1373,27 @@ void SendCoinsDialog::removeEntry(SendCoinsEntry* entry)
 
     entry->deleteLater();
 
+    updateOthersAmounts();
     updateTabsAndLabels();
+}
+
+CAmount SendCoinsDialog::othersAmount(const SendCoinsEntry* entry) const
+{
+    CAmount sum{0};
+    for (int i = 0; i < ui->entries->count(); ++i) {
+        const auto* other = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
+        // More than MAX_MONEY there is not, and the sum of many such amounts would not fit.
+        if (other && !other->isHidden() && other != entry) sum = std::min(sum + other->amount(), MAX_MONEY);
+    }
+    return sum;
+}
+
+void SendCoinsDialog::updateOthersAmounts()
+{
+    for (int i = 0; i < ui->entries->count(); ++i) {
+        auto* entry = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
+        if (entry && !entry->isHidden() && entry->hasWholeBalance()) entry->setOthersAmount(othersAmount(entry));
+    }
 }
 
 QWidget *SendCoinsDialog::setupTabChain(QWidget *prev)
@@ -1610,16 +1631,11 @@ void SendCoinsDialog::useAvailableBalance(SendCoinsEntry* entry)
     m_coin_control->fAllowWatchOnly = model->wallet().privateKeysDisabled();
 
     // Calculate available amount to send.
-    CAmount amount = model->wallet().getAvailableBalance(*m_coin_control);
-    for (int i = 0; i < ui->entries->count(); ++i) {
-        SendCoinsEntry* e = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
-        if (e && !e->isHidden() && e != entry) {
-            amount -= e->getValue().amount;
-        }
-    }
+    const CAmount others = othersAmount(entry);
+    const CAmount amount = model->wallet().getAvailableBalance(*m_coin_control) - others;
 
     if (amount > 0) {
-      entry->setWholeBalance(amount);
+      entry->setWholeBalance(amount, others);
     } else {
       entry->setAmount(0);
     }

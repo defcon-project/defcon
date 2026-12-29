@@ -3456,6 +3456,78 @@ void AbyssTests::feeOutOfTheWholeBalance()
     }
 }
 
+void AbyssTests::feeOutOfWhatOthersLeave()
+{
+    // The second of two recipients gets all that the first one leaves, with the fee out of it. If the first one gets another amount then, or is removed, it is not all of the money any more:
+    // the fee is added again, and the amount stays. What the user checks stays.
+    RestoreAppearance restore;
+    for (const char* theme : {"Abyss", "Light"}) {
+        Theme(theme);
+        WalletFixture fixture(m_node);
+        // A payment of 5, ten blocks deep (its input is made up)
+        const QString own = fixture.model->getAddressTableModel()->addRow(AddressTableModel::Receive, "", "");
+        const CBlockIndex* tip = WITH_LOCK(::cs_main, return fixture.chain.m_node.chainman->ActiveChain().Tip());
+        const CBlockIndex* deep = tip->GetAncestor(tip->nHeight - 10);
+        WITH_LOCK(fixture.wallet->cs_wallet, fixture.wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash()));
+        CMutableTransaction fund;
+        fund.vin.emplace_back(COutPoint(uint256S("0700000000000000000000000000000000000000000000000000000000000000"), 0));
+        fund.vout.emplace_back(5 * COIN, GetScriptForDestination(DecodeDestination(own.toStdString())));
+        QVERIFY(fixture.wallet->AddToWallet(MakeTransactionRef(std::move(fund)), CWalletTx::Confirmation(CWalletTx::CONFIRMED, deep->nHeight, deep->GetBlockHash(), 1)));
+        SendCoinsDialog send;
+        send.setClientModel(fixture.client.get());
+        send.setModel(fixture.model.get());
+        send.resize(1026, 850);
+        send.show(); Settle();
+        const auto entries = [&send] {
+            QList<SendCoinsEntry*> ret;
+            for (auto* one : send.findChildren<SendCoinsEntry*>()) if (one->isVisible()) ret << one;
+            return ret;
+        };
+        const auto box = [](SendCoinsEntry* entry) { return entry->findChild<QCheckBox*>("checkboxSubtractFeeFromAmount"); };
+        const auto use_all = [](SendCoinsEntry* entry) { entry->findChild<QPushButton*>("useAvailableBalanceButton")->click(); };
+        auto* first = entries().at(0);
+        first->setAmount(COIN);
+        send.findChild<QPushButton*>("addButton")->click(); Settle();
+        QCOMPARE(entries().size(), 2);
+        auto* second = entries().at(1);
+        QVERIFY(first != second);
+        use_all(second);
+        QVERIFY(second->amount() == 4 * COIN && box(second)->isChecked() && !box(first)->isChecked());
+        // Another recipient without an amount changes nothing, nor does the unit
+        send.findChild<QPushButton*>("addButton")->click(); Settle();
+        QVERIFY(entries().size() == 3 && box(second)->isChecked());
+        fixture.options->setDisplayUnit(int{BitcoinUnits::mDASH});
+        QVERIFY(second->amount() == 4 * COIN && box(second)->isChecked());
+        fixture.options->setDisplayUnit(int{BitcoinUnits::DASH});
+        first->setAmount(COIN / 2);
+        QVERIFY(second->amount() == 4 * COIN && !box(second)->isChecked());
+        use_all(second);
+        QVERIFY(second->amount() == 9 * COIN / 2 && box(second)->isChecked());
+        first->findChild<QToolButton*>("deleteButton")->click(); Settle();
+        QVERIFY(second->amount() == 9 * COIN / 2 && !box(second)->isChecked());
+        // By hand it stays as it was put
+        auto* third = entries().last();
+        QVERIFY(third != second);
+        box(second)->click();
+        third->setAmount(COIN / 2);
+        QVERIFY(box(second)->isChecked());
+        use_all(second);
+        third->setAmount(COIN);
+        QVERIFY(second->amount() == 9 * COIN / 2 && box(second)->isChecked());
+        // The largest amount for so many others that their sum does not fit into a CAmount: once is enough
+        if (std::string(theme) == "Abyss") continue;
+        box(second)->click();
+        use_all(second);
+        QVERIFY(second->amount() == 4 * COIN && box(second)->isChecked());
+        constexpr int many{190};
+        static_assert(std::numeric_limits<CAmount>::max() / MAX_MONEY < many);
+        for (int n{0}; n < many; ++n) send.addEntry()->setAmount(MAX_MONEY);
+        QVERIFY(second->amount() == 4 * COIN && !box(second)->isChecked());
+        use_all(second);
+        QCOMPARE(second->amount(), CAmount{0});
+    }
+}
+
 void AbyssTests::sendAmountRow()
 {
     // U17, 2: in Abyss the recipient card's "Use available balance" button
