@@ -1285,6 +1285,9 @@ public:
 
     bool HasCollateralInputs(bool fOnlyConfirmed = true) const;
     int  CountInputsWithAmount(CAmount nInputAmount) const;
+    //! Whether the outputs of a transaction are the wallet's to mix, now or soon. They are not where it conflicts with the chain, was abandoned, or is somebody else's
+    //! payment that has dropped out of the mempool, which may never come. An own transaction will be sent again: the wallet's money is in it.
+    bool CountsForMixing(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     // get the CoinJoin chain depth for a given input; a caller that asks about many coins under one cs_wallet lock
     // passes its DfcnScaleRoundsMemo, so the DFCN-scale coins' histories are walked once for all of them (CJ4)
