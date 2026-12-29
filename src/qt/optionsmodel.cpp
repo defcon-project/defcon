@@ -279,11 +279,6 @@ void OptionsModel::Init(bool resetSettings)
     if (!gArgs.SoftSetBoolArg("-spendzeroconfchange", settings.value("bSpendZeroConfChange").toBool()))
         addOverriddenOption("-spendzeroconfchange");
 
-    if (!settings.contains("SubFeeFromAmount")) {
-        settings.setValue("SubFeeFromAmount", false);
-    }
-    m_sub_fee_from_amount = settings.value("SubFeeFromAmount", false).toBool();
-
     if (!settings.contains("fShowMultisigTab")) {
         settings.setValue("fShowMultisigTab", false);
     }
@@ -539,8 +534,6 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
 #ifdef ENABLE_WALLET
         case SpendZeroConfChange:
             return settings.value("bSpendZeroConfChange");
-        case SubFeeFromAmount:
-            return m_sub_fee_from_amount;
         case ShowMultisigTab:
             return settings.value("fShowMultisigTab", false);
         case ShowMasternodesTab:
@@ -719,10 +712,6 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
                 settings.setValue("fShowMasternodesTab", value);
                 setRestartRequired(true);
             }
-            break;
-        case SubFeeFromAmount:
-            m_sub_fee_from_amount = value.toBool();
-            settings.setValue("SubFeeFromAmount", m_sub_fee_from_amount);
             break;
         case ShowMultisigTab:
             if (settings.value("fShowMultisigTab", false) != value) {
