@@ -56,6 +56,7 @@
 #include <qt/rpcconsole.h>
 #include <qt/sendcoinsdialog.h>
 #include <qt/signverifymessagedialog.h>
+#include <qt/splashscreen.h>
 #include <qt/utilitydialog.h>
 #include <qt/walletmodel.h>
 #include <qt/walletframe.h>
@@ -14136,6 +14137,62 @@ void SetSessionStateForTest(CCoinJoinClientManager& clientman, PoolState state, 
     clientman.deqSessions.at(0).SetState(state);
     clientman.deqSessions.at(0).nSessionID = session_id;
     clientman.deqSessions.at(0).mixingMasternode = masternode;
+}
+
+// A line of the start window's message that is wider than the window, as the longest one is in many translations, was cut at both sides. All of it is seen now, if it fits in letters of 8
+// points, and the message does not get higher, to where the logo is. One that fits stays as it was.
+void AbyssTests::startWindowMessageFits()
+{
+    if (!GUIUtil::fontsLoaded()) QSKIP("Text positions require a font-capable platform; run minimal:enable_fonts");
+    std::unique_ptr<const NetworkStyle> style(NetworkStyle::instantiate(Params().NetworkIDString()));
+    SplashScreen window(style.get());
+    const QString title{"Verifying blocks…"};
+    const auto shown = [&](const QString& line) { // in the middle of the message
+        window.showMessage(title + "\n" + line + "\n12%", Qt::AlignBottom | Qt::AlignHCenter, QColor(255, 0, 0));
+        return window.grab().toImage();
+    };
+    window.showMessage("", Qt::AlignBottom | Qt::AlignHCenter, QColor(255, 0, 0));
+    const QImage empty{window.grab().toImage()};
+    const auto place = [&](const QImage& image) { // of what the message changes
+        QRect rect;
+        for (int y{0}; y < image.height(); ++y) {
+            for (int x{0}; x < image.width(); ++x) {
+                if (image.pixel(x, y) != empty.pixel(x, y)) rect |= QRect(x, y, 1, 1);
+            }
+        }
+        return rect;
+    };
+    QFont font{GUIUtil::getFontNormal()};
+    const auto width = [&](const QString& text, int points) {
+        font.setPointSize(points);
+        return GUIUtil::TextWidth(QFontMetrics{font}, text);
+    };
+    const int room{window.width() - 10};
+    const QRect fits{place(shown("(press q)"))};
+    QVERIFY(fits.width() > width(title, 14) * empty.devicePixelRatio() * 0.96); // in letters of 14 points
+
+    // One of these letters in place of the other moves nothing, so that it makes a difference only where it is seen
+    const QStringList pairs{"38", "nu", "bd", "pq"};
+    const auto pair{std::find_if(pairs.begin(), pairs.end(), [&](const QString& letters) {
+        for (int points{8}; points <= 14; ++points) {
+            if (width(letters.left(1), points) != width(letters.right(1), points)) return false;
+        }
+        return true;
+    })};
+    if (pair == pairs.end()) QSKIP("No two of these letters are of one width in this font");
+    const QString one{pair->left(1)}, other{pair->right(1)};
+    QString made{"(press q"}; // a line that is too wide for sure, and fits in the smallest letters
+    while (width(made, 14) <= window.width()) made += " later";
+    for (const QString& line : {made, QString("(press q to shutdown and continue later)"), QString("(zum Herunterfahren q drücken und später fortführen)"),
+                                QString("(a q megnyomásával leállíthatja, és később folytathatja)"), QString("(stlačením q ukončíte aplikáciu a môžete pokračovať neskôr)"),
+                                QString("(натисніть q, щоб завершити роботу та продовжити пізніше)")}) {
+        const QString marked{one + " " + line + " " + one};
+        const QImage image{shown(marked)};
+        QVERIFY2(place(image).top() >= fits.top(), qPrintable(line));
+        if (line != made && width(marked, 8) > room) continue; // on a display with large letters
+        QVERIFY2(image != shown(other + " " + line + " " + one), qPrintable(line));
+        QVERIFY2(image != shown(one + " " + line + " " + other), qPrintable(line));
+    }
 }
 
 void AbyssTests::coinJoinDoneMessage()

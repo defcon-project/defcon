@@ -243,6 +243,11 @@ void SplashScreen::paintEvent(QPaintEvent *event)
     painter.setFont(messageFont);
     painter.drawPixmap(0, 0, pixmap);
     QRect r = rect().adjusted(5, 5, -5, -15);
+    // The longest line is wider than this in many translations, and one more line would go over the logo: the letters get smaller.
+    for (int size = 13; size >= 8 && painter.fontMetrics().size(0, curMessage).width() > r.width(); --size) {
+        messageFont.setPointSize(size);
+        painter.setFont(messageFont);
+    }
     painter.setPen(curColor);
     painter.drawText(r, curAlignment, curMessage);
 }
