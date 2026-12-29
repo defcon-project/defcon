@@ -223,7 +223,7 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
         # version written
         bad_checksum = " ".join(["abandon"] * 11 + ["able"])
         version = w_long.getwalletinfo()['walletversion']
-        assert_raises_rpc_error(-8, "Invalid mnemonic", w_long.upgradetohd, bad_checksum)
+        assert_raises_rpc_error(-8, "Use -allow-deprecated-mnemonic-checksums only to recover an existing wallet", w_long.upgradetohd, bad_checksum)
         assert_raises_rpc_error(-8, "Invalid mnemonic", w_long.upgradetohd, bad_checksum, "", "walletpass")
         assert 'unlocked_until' not in w_long.getwalletinfo()
         assert 'hdchainid' not in w_long.getwalletinfo()
@@ -254,6 +254,17 @@ class WalletUpgradeToHDTest(BitcoinTestFramework):
         self.restart_node(0, extra_args=['-usehd=1'])
         # the refusal left no wallet behind: the name is free
         node.createwallet("w-bad-checksum")
+        # a wallet that an older version made from such words is recovered with the option, also with -mnemonic at its creation
+        self.restart_node(0, extra_args=['-usehd=0', '-nowallet', '-allow-deprecated-mnemonic-checksums'])
+        node.createwallet("w-old-checksum")
+        w_old = node.get_wallet_rpc("w-old-checksum")
+        assert_raises_rpc_error(-8, "Invalid mnemonic", w_old.upgradetohd, " ".join(["abandon"] * 12))
+        assert w_old.upgradetohd(bad_checksum)
+        chain = w_old.dumphdinfo()
+        assert_equal(chain['mnemonic'], bad_checksum)
+        self.restart_node(0, extra_args=['-usehd=1', '-nowallet', '-allow-deprecated-mnemonic-checksums', '-mnemonic=' + bad_checksum])
+        node.createwallet("w-old-checksum-startup")
+        assert_equal(node.get_wallet_rpc("w-old-checksum-startup").dumphdinfo(), chain)
 
         self.log.info("Refuse a seed that is not hex before the wallet is created")
         self.restart_node(0, extra_args=['-usehd=1', '-hdseed=nothex'])

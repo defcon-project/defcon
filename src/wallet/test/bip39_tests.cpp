@@ -99,6 +99,45 @@ BOOST_AUTO_TEST_CASE(bip39_checksum_validation)
     }
 }
 
+// A mnemonic that only the old mask lets pass is refused, with a word about the option that recovers a wallet made from it. The option takes no others: each of the old mask's bits still counts.
+BOOST_AUTO_TEST_CASE(bip39_deprecated_checksum)
+{
+    const std::string eleven{"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon "};
+    const SecureString right{(eleven + "about").c_str()}, old_only{(eleven + "able").c_str()}, wrong{(eleven + "abandon").c_str()}; // checksums 3 (0011), 2 and 0
+    BOOST_CHECK(CMnemonic::Check(right) && CMnemonic::Check(right, /*deprecated_checksum=*/true));
+    BOOST_CHECK(!CMnemonic::Check(old_only) && CMnemonic::Check(old_only, /*deprecated_checksum=*/true));
+    BOOST_CHECK(!CMnemonic::Check(wrong) && !CMnemonic::Check(wrong, /*deprecated_checksum=*/true));
+    for (const int entropy_bytes : {16, 20, 24, 28, 32}) {
+        const SecureString mnemonic{CMnemonic::FromData(SecureVector(entropy_bytes, 0), entropy_bytes)};
+        const size_t last_word_pos{mnemonic.rfind(' ') + 1};
+        uint32_t last_word_index{0};
+        while (mnemonic.substr(last_word_pos) != wordlist[last_word_index]) ++last_word_index;
+        const uint32_t checksum_bits(entropy_bytes / 4), old_mask{2 ^ checksum_bits}; // "2 to the power of" was meant
+        for (uint32_t change{1}; change < 1U << checksum_bits; ++change) {
+            const SecureString changed{mnemonic.substr(0, last_word_pos) + wordlist[last_word_index ^ change]};
+            BOOST_REQUIRE(!CMnemonic::Check(changed));
+            BOOST_REQUIRE_EQUAL(CMnemonic::Check(changed, /*deprecated_checksum=*/true), (change & old_mask) == 0);
+        }
+    }
+
+    const auto set = [](const SecureString& mnemonic) {
+        CHDChain chain;
+        return chain.SetMnemonic(mnemonic, SecureString{}, /*fUpdateID=*/true);
+    };
+    const auto error = [](const SecureString& mnemonic) { return CHDChain::NewMnemonicError(mnemonic, 0).value_or("none"); };
+    BOOST_CHECK_EQUAL(error(right), "none");
+    BOOST_CHECK_EQUAL(error(wrong), "Invalid mnemonic");
+    BOOST_CHECK(error(old_only).find("Use -allow-deprecated-mnemonic-checksums only to recover an existing wallet") != std::string::npos);
+    BOOST_CHECK_THROW(set(old_only), std::runtime_error);
+    gArgs.ForceSetArg("-allow-deprecated-mnemonic-checksums", "1");
+    BOOST_CHECK_EQUAL(error(old_only), "none");
+    BOOST_CHECK(set(old_only));
+    BOOST_CHECK_EQUAL(error(wrong), "Invalid mnemonic");
+    BOOST_CHECK_THROW(set(wrong), std::runtime_error);
+    gArgs.ForceRemoveArg("allow-deprecated-mnemonic-checksums");
+    BOOST_CHECK(error(old_only) != "none");
+}
+
 // A new chain takes no mnemonic passphrase that seed derivation cuts: ToSeed reads at most 256 bytes of "mnemonic"
 // and the passphrase, so a passphrase of 249 to 256 bytes gave the seed of its first 248 bytes. Recovering a wallet
 // made so takes -allow-deprecated-long-mnemonics, which allows up to 256 bytes.
