@@ -4151,11 +4151,7 @@ std::array<int64_t, 3> CWallet::CountDfcnScaleCoins(const MixingTarget& target) 
     // By all transactions: the wallet's set of unspent coins can lack one that a transaction spent which is conflicted by now, and have one that is
     // spent by a transaction which was abandoned and got into a block after all.
     for (const auto& [hash, wtx] : mapWallet) {
-        if (!wtx.HasDfcnScaleOutput() || wtx.isAbandoned()) continue;
-        const int depth{wtx.GetDepthInMainChain()};
-        // A payment that dropped out of the mempool may never come, also one from an address that is only watched. An own transaction will be sent
-        // again: the wallet's money is in it.
-        if (depth < 0 || (depth == 0 && !wtx.InMempool() && !wtx.IsFromMe(ISMINE_SPENDABLE))) continue;
+        if (!wtx.HasDfcnScaleOutput() || !CountsForMixing(wtx)) continue;
         for (unsigned int i = 0; i < wtx.tx->vout.size(); ++i) {
             const CTxOut& txout{wtx.tx->vout[i]};
             if (!IsDfcnScaleCandidate(*this, txout) || !(IsMine(txout) & ISMINE_SPENDABLE) || IsSpent(hash, i)) continue;
@@ -4231,7 +4227,10 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
         if (it == mapWallet.end() || outpoint.n >= it->second.tx->vout.size()) continue;
         const CAmount value{it->second.tx->vout[outpoint.n].nValue};
         if (!CoinJoin::IsDenominatedAmount(value) || it->second.GetDepthInMainChain() < 0) continue;
-        add(ret.m_normalized, value, std::min(asked, GetRealOutpointCoinJoinRounds(outpoint)));
+        // Each one is asked for: how many rounds the wallet counts for a coin of an old amount depends on which ones were asked for before.
+        const int rounds{std::min(asked, GetRealOutpointCoinJoinRounds(outpoint))};
+        // The set can still have a coin that is spent by a transaction which was abandoned and came back.
+        if (CountsForMixing(it->second) && !IsSpent(outpoint.hash, outpoint.n)) add(ret.m_normalized, value, rounds);
     }
     // As the mixing client: from U the wallet makes DFCN-scale coins for a target that is large enough, and they count toward it, and toward every
     // automatic target.
@@ -4269,6 +4268,13 @@ CWallet::MixingProgress CWallet::GetMixingProgress() const
     return ret;
 }
 
+bool CWallet::CountsForMixing(const CWalletTx& wtx) const
+{
+    AssertLockHeld(cs_wallet);
+    const int depth{wtx.GetDepthInMainChain()};
+    return depth > 0 || (depth == 0 && !wtx.isAbandoned() && (wtx.InMempool() || wtx.IsFromMe(ISMINE_SPENDABLE)));
+}
+
 int CWallet::CountInputsWithAmount(CAmount nInputAmount) const
 {
     CAmount nTotal = 0;
@@ -4279,7 +4285,7 @@ int CWallet::CountInputsWithAmount(CAmount nInputAmount) const
         const auto it = mapWallet.find(outpoint.hash);
         if (it == mapWallet.end()) continue;
         if (it->second.tx->vout[outpoint.n].nValue != nInputAmount) continue;
-        if (it->second.GetDepthInMainChain() < 0) continue;
+        if (!CountsForMixing(it->second) || IsSpent(outpoint.hash, outpoint.n)) continue; // the set can have a spent one: see GetMixingProgress
 
         nTotal++;
     }
