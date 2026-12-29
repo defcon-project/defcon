@@ -839,9 +839,10 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
             coins_to_uncache.push_back(txin.prevout);
         }
 
-        // Check to see if any collaterals are spent early
+        // Check to see if any collaterals are spent early. For a peer that is a block ahead it may be no longer early, so it is not
+        // scored for the transaction (as with a coinbase); a block that has it is judged by its own height.
         if (!CheckPrematureCollateralMovement(m_chain_helper.GetMNListAtTip(), txin.prevout, m_active_chainstate.m_chain.Height(), chainparams.GetConsensus())) {
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "txn-spends-premature-collateral");
+            return state.Invalid(TxValidationResult::TX_PREMATURE_SPEND, "txn-spends-premature-collateral");
         }
 
         // Note: this call may add txin.prevout to the coins cache
@@ -4702,7 +4703,7 @@ MempoolAcceptResult ChainstateManager::ProcessTransaction(const CTransactionRef&
         // Check to see if any collaterals are spent early
         if (!CheckPrematureCollateralMovement(active_chainstate.ChainHelper().GetMNListAtTip(), txin.prevout, m_active_chainstate->m_chain.Height(), Params().GetConsensus())) {
             TxValidationState state;
-            state.Invalid(TxValidationResult::TX_CONSENSUS, "txn-spends-premature-collateral");
+            state.Invalid(TxValidationResult::TX_PREMATURE_SPEND, "txn-spends-premature-collateral");
             return MempoolAcceptResult::Failure(state);
         }
     }
