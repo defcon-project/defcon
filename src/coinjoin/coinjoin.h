@@ -215,6 +215,7 @@ public:
     std::vector<unsigned char> vchSig;
     // memory only
     bool fTried{false};
+    bool fFull{false}; //!< memory only: the masternode has announced since that this queue is ready, so it takes nobody more
 
     CCoinJoinQueue() = default;
 
@@ -380,8 +381,9 @@ public:
     /** The queues not tried yet of one of these denominations that are open, for max_age seconds at most: for a wallet that would only help. None is
      *  marked as tried by this. */
     std::vector<CCoinJoinQueue> GetQueuesToHelp(int bits, int64_t max_age) const EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue);
-    //! Marks this queue as tried. False if it is gone or was tried in the meantime.
-    bool TryQueue(const CCoinJoinQueue& queue) EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue);
+    //! Marks this queue as tried, for a wallet that would only help. False if it is gone or full, or was tried in the meantime; not for the latter if `again`:
+    //! the wallet's own walk has tried it just now.
+    bool TryQueue(const CCoinJoinQueue& queue, bool again = false) EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue);
 
     bool HasQueue(const uint256& queueHash) EXCLUSIVE_LOCKS_REQUIRED(!cs_vecqueue)
     {

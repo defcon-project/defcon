@@ -6279,6 +6279,20 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_helps_others_with_a_mixed_coin, MasternodeListT
     queues.Set({queue(TEN)});
     BOOST_CHECK(attempt() && session.HelpsOthers() && session.nSessionDenom == TEN);
     BOOST_CHECK(ends());
+    // Not one that is full by then
+    LockAllBut({mixed, raw_one, collateral, spare});
+    CCoinJoinQueue full{queue(TEN)};
+    full.fFull = true;
+    queues.Set({full});
+    attempt();
+    BOOST_CHECK((queues.Tried() == std::vector<bool>{true}) && !session.HelpsOthers());
+    BOOST_CHECK(ends());
+    // It does not hide the next one, which another masternode has open for the same amount
+    LockAllBut({mixed, raw_one, collateral, spare});
+    queues.Set({full, CCoinJoinQueue{TEN, other->collateralOutpoint, other->proTxHash, now, /*fReady=*/false}});
+    CDeterministicMNCPtr helped;
+    BOOST_CHECK(attempt() && session.HelpsOthers() && session.GetMixingMasternodeInfo(helped) && helped->proTxHash == other->proTxHash);
+    BOOST_CHECK(ends());
 
     // By the client's own attempts, with one session: while that helps, and at the attempts that come meanwhile, there is still nothing to mix.
     using interfaces::CoinJoin::Activity;

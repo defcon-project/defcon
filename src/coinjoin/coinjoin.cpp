@@ -215,16 +215,16 @@ std::vector<CCoinJoinQueue> CCoinJoinBaseManager::GetQueuesToHelp(int bits, int6
     std::vector<CCoinJoinQueue> queues;
     LOCK(cs_vecqueue);
     std::copy_if(vecCoinJoinQueue.begin(), vecCoinJoinQueue.end(), std::back_inserter(queues), [&](const CCoinJoinQueue& dsq) {
-        return !dsq.fTried && !dsq.fReady && CoinJoin::IsValidDenomination(dsq.nDenom) && (dsq.nDenom & bits) != 0 &&
+        return !dsq.fTried && !dsq.fFull && !dsq.fReady && CoinJoin::IsValidDenomination(dsq.nDenom) && (dsq.nDenom & bits) != 0 &&
                !dsq.IsTimeOutOfBounds() && GetAdjustedTime() <= dsq.nTime + max_age;
     });
     return queues;
 }
 
-bool CCoinJoinBaseManager::TryQueue(const CCoinJoinQueue& queue)
+bool CCoinJoinBaseManager::TryQueue(const CCoinJoinQueue& queue, bool again)
 {
     LOCK(cs_vecqueue);
-    const auto it{std::find_if(vecCoinJoinQueue.begin(), vecCoinJoinQueue.end(), [&](const CCoinJoinQueue& dsq) { return !dsq.fTried && dsq == queue; })};
+    const auto it{std::find_if(vecCoinJoinQueue.begin(), vecCoinJoinQueue.end(), [&](const CCoinJoinQueue& dsq) { return (again || !dsq.fTried) && !dsq.fFull && dsq == queue; })};
     if (it == vecCoinJoinQueue.end()) return false;
     it->fTried = true;
     return true;
