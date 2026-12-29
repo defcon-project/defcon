@@ -2422,6 +2422,10 @@ void OverviewPage::coinJoinStatus(bool fForce)
         updateCoinJoinCard();
         return;
     }
+    if (!ui->frameCoinJoin->isEnabled()) { // the backups are on again, after an unlock
+        ui->frameCoinJoin->setEnabled(true);
+        updateCoinJoinButton();
+    }
 
     bool fIsEnabled = clientModel->coinJoinOptions().isEnabled();
     // Abyss keeps the card out of the way until it has something to say; the
