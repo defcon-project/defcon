@@ -582,6 +582,13 @@ private:
      *  one if any was removed; returns whether it asked. */
     bool RemoveMempoolConflictsForLock(PeerManager& peerman, const uint256& hash, const CInstantSendLock& islock)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_inputReqests, !cs_nonLocked, !cs_pendingRetry);
+    /** A block is connected first, and its notice comes later, from another thread (BlockConnected): what the block holds is not known here before.
+     *  Called once a lock is stored or waits, and before the look for the blocks that conflict with it (ResolveBlockConflicts): lets the notices of the
+     *  blocks that are connected by now come first. A block that is connected later is checked against the stored lock then. */
+    void WaitForNotices();
+    std::atomic<const CBlockIndex*> m_notified_tip{nullptr}; //!< the block that the notices have got to; none before the first one
+    const CBlockIndex* m_waited_in_vain{nullptr};            //!< the worker's only: a tip whose notices did not come in time
+    std::chrono::milliseconds m_notice_wait{5000};           //!< how long it waits at most; other values are for the tests
     /** Returns whether the lock is refused for good: a transaction it conflicts with is in a ChainLocked block. */
     [[nodiscard]] bool ResolveBlockConflicts(const uint256& islockHash, const CInstantSendLock& islock)
         EXCLUSIVE_LOCKS_REQUIRED(!cs_inputReqests, !cs_nonLocked, !cs_pendingLocks, !cs_pendingRetry);

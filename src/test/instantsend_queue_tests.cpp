@@ -335,6 +335,8 @@ struct InstantSendQueueTest {
     //! One re-offer step of the worker (ReofferLeftOutTxs): how many transactions it offered again
     static size_t Reoffer(CInstantSendManager& manager) { return manager.ReofferLeftOutTxs(); }
     static constexpr size_t MaxReofferBatch() { return CInstantSendManager::MAX_REOFFER_BATCH; }
+    //! How long the worker waits for the notices of the connected blocks (WaitForNotices)
+    static void SetNoticeWait(CInstantSendManager& manager, std::chrono::milliseconds wait) { manager.m_notice_wait = wait; }
     //! One retry step of the worker (ProcessPendingRetryLockTxs)
     static void RetryPending(CInstantSendManager& manager) { manager.ProcessPendingRetryLockTxs(); }
     //! Whether the lock manager has recorded the request id of an input, as it does when it takes part in the signing
@@ -1989,6 +1991,66 @@ BOOST_FIXTURE_TEST_CASE(chainlocked_conflict_refuses_a_lock_for_good, LockedMemp
     BOOST_CHECK(!Fixture::HasNoTx(manager, SerializeHash(*lock)));
     BOOST_CHECK(!manager.IsWaitingForTx(locked->GetHash()));
     BOOST_CHECK(!manager.IsLocked(locked->GetHash()));
+}
+
+// A lock comes just after a block with another spend of its input, and before the notice of that block: nothing is known of the conflict then, and the block was
+// connected before there was a lock to refuse it. The worker lets the notices come first, and the block goes, as if the lock had come after them. One that an RPC
+// has invalidated meanwhile stays so. If the notices do not come in time, the lock goes on without them, and the locks after it do not wait again.
+BOOST_FIXTURE_TEST_CASE(lock_that_comes_before_the_notice_of_a_block, LockedMempoolSetup)
+{
+    SyncNode();
+    const auto tip = [&] { return WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip()); };
+    const auto notice = [&](std::function<void()> of) { CallFunctionInValidationInterfaceQueue(std::move(of)); };
+    const auto process = [&](const auto& lock) { return std::async(std::launch::async, [this, lock] { return Fixture::Process(manager, peerman, lock).step; }); };
+    using namespace std::chrono_literals;
+    enum class Case { CONFLICT, INVALIDATED, TOO_LATE };
+    for (const Case what : {Case::CONFLICT, Case::INVALIDATED, Case::TOO_LATE}) {
+        const auto [locked, mined]{MakeConflictingPair()};
+        // Made first: a new signature waits for the notices, too
+        const auto lock{LockFor(locked)}, next_lock{LockFor(MakeTx())};
+        const auto before{std::make_shared<const CBlock>(CreateAndProcessBlock({}, pay_to))};
+        notice([&, index = tip()] { manager.BlockConnected(before, index); });
+        SyncWithValidationInterfaceQueue();
+
+        // The queue of the notices is held up before the block is connected
+        std::promise<void> let_go;
+        notice([held = let_go.get_future().share()] { held.wait(); });
+        const auto block{std::make_shared<const CBlock>(CreateAndProcessBlock({CMutableTransaction{*mined}}, pay_to))};
+        CBlockIndex* const index{tip()};
+        BOOST_REQUIRE(index->GetBlockHash() == block->GetHash());
+        notice([&] { manager.BlockConnected(block, index); });
+        if (what == Case::INVALIDATED) {
+            BlockValidationState state;
+            BOOST_REQUIRE(m_node.chainman->ActiveChainstate().InvalidateBlock(state, index));
+            BOOST_REQUIRE(tip() == index->pprev && pool.exists(mined->GetHash()));
+            notice([&, transaction = mined] {
+                manager.BlockDisconnected(block, index);
+                manager.TransactionAddedToMempool(peerman, transaction);
+            });
+        }
+
+        Fixture::SetNoticeWait(manager, what == Case::TOO_LATE ? 50ms : 60s);
+        auto step{process(lock)};
+        if (what == Case::CONFLICT) {
+            BOOST_CHECK(step.wait_for(200ms) == std::future_status::timeout);
+            BOOST_CHECK(tip() == index);
+            let_go.set_value();
+        } else {
+            // No longer than it may; and not at all where the block is gone again, as the notices have got to the tip
+            BOOST_CHECK(step.wait_for(30s) == std::future_status::ready);
+        }
+        BOOST_CHECK(step.get() == LockStep::WAITING);
+        BOOST_CHECK(tip() == (what == Case::TOO_LATE ? index : index->pprev));
+        BOOST_CHECK_EQUAL(WITH_LOCK(cs_main, return index->IsValid()), what != Case::INVALIDATED); // the locked transaction is not known: the block can come back
+        if (what == Case::TOO_LATE) {
+            Fixture::SetNoticeWait(manager, 60s);
+            auto next{process(next_lock)};
+            BOOST_CHECK(next.wait_for(30s) == std::future_status::ready);
+        }
+        if (what != Case::CONFLICT) let_go.set_value();
+        SyncWithValidationInterfaceQueue();
+        BOOST_CHECK(tip() == (what == Case::TOO_LATE ? index : index->pprev)); // the notices that come after it change nothing
+    }
 }
 
 // The test's pause puts -maxmempool back as it found it: a value forced before stays, and where none was forced none is

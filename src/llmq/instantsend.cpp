@@ -21,6 +21,7 @@
 #include <node/blockstorage.h>
 #include <node/storage_error.h>
 #include <policy/policy.h>
+#include <shutdown.h>
 #include <spork.h>
 #include <txmempool.h>
 #include <util/check.h>
@@ -30,9 +31,12 @@
 #include <util/system.h>
 #include <util/thread.h>
 #include <validation.h>
+#include <validationinterface.h>
 
 #include <algorithm>
+#include <future>
 #include <map>
+#include <memory>
 #include <tuple>
 #include <utility>
 
@@ -1618,6 +1622,7 @@ CInstantSendManager::LockOutcome CInstantSendManager::ProcessInstantSendLock(Nod
     // no more. Once the rules are in force the lock is held nowhere from here (one that waits for its transaction
     // leaves its queue), and nothing more is done for it. (Before them the steps below ran for such a lock too, and
     // still do.)
+    WaitForNotices();
     const bool refused{ResolveBlockConflicts(hash, *islock)};
     if (refused && keeps) {
         if (tx == nullptr) WITH_LOCK(cs_pendingLocks, pendingNoTxInstantSendLocks.TakeByTxid(islock->txid));
@@ -1835,6 +1840,7 @@ bool CInstantSendManager::HasLockedDescendantInMempool(const uint256& txid) cons
 void CInstantSendManager::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindex)
 {
     if (!IsInstantSendEnabled()) {
+        m_notified_tip = pindex;
         return;
     }
 
@@ -1858,11 +1864,13 @@ void CInstantSendManager::BlockConnected(const std::shared_ptr<const CBlock>& pb
     }
 
     db.WriteBlockInstantSendLocks(pblock, pindex);
+    m_notified_tip = pindex;
 }
 
 void CInstantSendManager::BlockDisconnected(const std::shared_ptr<const CBlock>& pblock, const CBlockIndex* pindexDisconnected)
 {
     db.RemoveBlockInstantSendLocks(pblock, pindexDisconnected);
+    m_notified_tip = pindexDisconnected->pprev;
 }
 
 void CInstantSendManager::AddNonLockedTx(const CTransactionRef& tx, const CBlockIndex* pindexMined)
@@ -2189,6 +2197,17 @@ bool CInstantSendManager::RemoveMempoolConflictsForLock(PeerManager& peerman, co
     return true;
 }
 
+void CInstantSendManager::WaitForNotices()
+{
+    const CBlockIndex* const tip{WITH_LOCK(::cs_main, return m_chainstate.m_chain.Tip())};
+    if (tip == m_notified_tip || tip == m_waited_in_vain) return;
+    // All that is in the queue by now comes before this. The queue's thread can be held up, by a wallet that has much to do: the lock goes on then as if the
+    // notices had come, and so do the next ones at this tip, without a wait.
+    const auto come{std::make_shared<std::promise<void>>()};
+    CallFunctionInValidationInterfaceQueue([come] { come->set_value(); });
+    if (come->get_future().wait_for(m_notice_wait) != std::future_status::ready) m_waited_in_vain = tip;
+}
+
 bool CInstantSendManager::ResolveBlockConflicts(const uint256& islockHash, const llmq::CInstantSendLock& islock)
 {
     // Lets first collect all non-locked TXs which conflict with the given ISLOCK
@@ -2254,6 +2273,7 @@ bool CInstantSendManager::ResolveBlockConflicts(const uint256& islockHash, const
         // need non-const pointer
         auto pindex2 = WITH_LOCK(::cs_main, return m_chainstate.m_blockman.LookupBlockIndex(pindex->GetBlockHash()));
         if (!m_chainstate.InvalidateBlock(state, pindex2)) {
+            if (ShutdownRequested()) return false; // it stops between two blocks then
             LogPrintf("CInstantSendManager::%s -- InvalidateBlock failed: %s\n", __func__, state.ToString());
             // This should not have happened and we are in a state were it's not safe to continue anymore
             assert(false);
