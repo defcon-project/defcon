@@ -44,7 +44,7 @@ Keep backups on protected offline storage, and do not restore them on a machine 
 
 ### Automatic copies
 
-The node also copies a legacy wallet by itself: before it loads the wallet, after it has created one that is not blank, and while CoinJoin mixes, when few keys are left that a copy contains. The copies are in the `backups` subdirectory of the network data directory, named after the wallet and the minute in UTC, as in `wallet-01.2027-01-29-18-05`. If a copy with that name exists already, loading the wallet makes no new one. The ten newest of each wallet are kept.
+The node also copies a legacy wallet by itself: before it loads the wallet, after it has created one that is not blank, and while CoinJoin mixes, when few keys are left that a copy contains. The copies are in the `backups` subdirectory of the network data directory, named after the wallet and the minute in UTC, as in `wallet-01.2027-01-29-18-05`. A copy that mixing makes ahead of time, before the keys run low, has the seconds, too: `wallet-01.2027-01-29-18-05-30`. If a copy named after the same minute alone exists already, loading the wallet makes no new one. The ten newest of each wallet are kept.
 
 Encrypting an existing wallet makes no new copy, and the older copies stay unencrypted. Delete them after you have made a backup of the encrypted wallet.
 

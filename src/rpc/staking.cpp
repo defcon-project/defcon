@@ -122,7 +122,7 @@ static RPCHelpMan getstakinginfo()
         tip_height = pindex->nHeight;
         tip_time = pindex->GetBlockTime();
         tip_difficulty = GetDifficulty(pindex);
-        warnings = GetWarnings("statusbar", pindex).original;
+        warnings = GetWarnings(/*verbose=*/false, pindex).original;
         nNetworkWeight = NetworkStakeWeightForRpc(GetPoSKernelPS(pindex, consensusParams));
     }
 
@@ -178,7 +178,7 @@ static RPCHelpMan getstakinginfo()
         // is trying to stake it. Reported here rather than as a sibling key so
         // the response stays a map of wallet ids and no existing reader breaks.
         //
-        // "errors" below is GetWarnings("statusbar") -- the node's general
+        // "errors" below is GetWarnings() -- the node's general
         // warning text, which never carried the minter's failure and still
         // does not. last_error is where that now lives.
         obj2.pushKV("minter_running", fMinterRunning.load());

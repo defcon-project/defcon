@@ -104,8 +104,8 @@ void WalletInit::AddWalletOptions(ArgsManager& argsman) const
     argsman.AddArg("-mnemonicpassphrase=<text>", "User defined mnemonic passphrase for HD wallet (BIP39). Only has effect during wallet creation/first start (default: empty string)", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::WALLET_HD);
     argsman.AddArg("-usehd", strprintf("Use hierarchical deterministic key generation (HD) after BIP39/BIP44. Only has effect during wallet creation/first start (default: %u)", DEFAULT_USE_HD_WALLET), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_HD);
 
-    argsman.AddArg("-enablecoinjoin", strprintf("Enable use of CoinJoin for funds stored in this wallet (0-1, default: %u)", 0), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_COINJOIN);
-    argsman.AddArg("-coinjoinamount=<n>", strprintf("Target CoinJoin balance. From %u on, coins of 100.001, 1000.01 and 10000.1 are made for it, too, where the network has opened these and one address has enough for a coin (%u-%u, or %u for 1000, 10000 or 100000, the largest that is at most a tenth of a wallet's balance without the coins locked by the user or for a masternode, and 1000 for a smaller balance; default: %u, in the GUI the saved target)", CoinJoin::LARGE_COINS_TARGET / COIN, MIN_COINJOIN_AMOUNT, MAX_COINJOIN_AMOUNT, AUTOMATIC_COINJOIN_AMOUNT, DEFAULT_COINJOIN_AMOUNT), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_COINJOIN);
+    argsman.AddArg("-enablecoinjoin", strprintf("Enable use of CoinJoin for funds stored in this wallet (0-1, default: %u). Nothing is mixed before mixing is started: with the coinjoin command, with -coinjoinautostart or in the GUI. While it is on, a wallet that is the only one open and has no coin of an amount left to mix can also offer a mixed one to a mix of others, until two days after it last started a mix of its own coins, and at most %u times a day while it stays open", 1, CCoinJoinClientManager::MAX_HELPS_PER_DAY), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_COINJOIN);
+    argsman.AddArg("-coinjoinamount=<n>", strprintf("Target CoinJoin balance. Coins of a CoinJoin amount do not stake. From %u on, coins of 100.001, 1000.01 and 10000.1 are made for it, too, where the network has opened these and one address has enough for a coin (%u-%u, or %u for 1000, 10000 or 100000, the largest that is at most a tenth of a wallet's balance without the coins locked by the user or for a masternode, and 1000 for a smaller balance; default: %u, in the GUI the saved target)", CoinJoin::LARGE_COINS_TARGET / COIN, MIN_COINJOIN_AMOUNT, MAX_COINJOIN_AMOUNT, AUTOMATIC_COINJOIN_AMOUNT, DEFAULT_COINJOIN_AMOUNT), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_COINJOIN);
     argsman.AddArg("-coinjoinautostart", strprintf("Start CoinJoin automatically (0-1, default: %u)", DEFAULT_COINJOIN_AUTOSTART), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_COINJOIN);
     argsman.AddArg("-coinjoindenomsgoal=<n>", strprintf("Try to create at least N inputs of each denominated amount up to 10.0001 (%u-%u, default: %u)", MIN_COINJOIN_DENOMS_GOAL, MAX_COINJOIN_DENOMS_GOAL, DEFAULT_COINJOIN_DENOMS_GOAL), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_COINJOIN);
     argsman.AddArg("-coinjoindenomshardcap=<n>", strprintf("Create up to N inputs of each denominated amount but the largest, 10.0001 (%u-%u, default: %u)", MIN_COINJOIN_DENOMS_HARDCAP, MAX_COINJOIN_DENOMS_HARDCAP, DEFAULT_COINJOIN_DENOMS_HARDCAP), ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_COINJOIN);
@@ -130,6 +130,12 @@ void WalletInit::AddWalletOptions(ArgsManager& argsman) const
     argsman.AddArg("-walletrejectlongchains", strprintf("Wallet will not create transactions that violate mempool chain limits (default: %u)", DEFAULT_WALLET_REJECT_LONG_CHAINS), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::WALLET_DEBUG_TEST);
 
     argsman.AddHiddenArgs({"-zapwallettxes"});
+}
+
+//! An option with a value that cannot be used counts as not given, wherever the value came from: the default holds, and SoftSetArg can still set it.
+static void TakeAsNotGiven(const std::string& name)
+{
+    gArgs.LockSettings([&name](util::Settings& settings) { settings.forced_settings[name] = util::SettingsValue{}; });
 }
 
 bool WalletInit::ParameterInteraction() const
@@ -161,7 +167,7 @@ bool WalletInit::ParameterInteraction() const
     if (rescan_mode < 0 || rescan_mode > 2) {
         LogPrintf("%s: Warning: incorrect -rescan mode, falling back to default value.\n", __func__);
         InitWarning(_("Incorrect -rescan mode, falling back to default value"));
-        gArgs.ForceRemoveArg("rescan");
+        TakeAsNotGiven("rescan");
     }
 
     if (gArgs.GetBoolArg("-sysperms", false))
@@ -170,7 +176,7 @@ bool WalletInit::ParameterInteraction() const
     if (gArgs.IsArgSet("-walletbackupsdir")) {
         if (!fs::is_directory(gArgs.GetArg("-walletbackupsdir", ""))) {
             InitWarning(strprintf(_("Warning: incorrect parameter %s, path must exist! Using default path."), "-walletbackupsdir"));
-            gArgs.ForceRemoveArg("walletbackupsdir");
+            TakeAsNotGiven("walletbackupsdir");
         }
     }
 
