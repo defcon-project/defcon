@@ -97,7 +97,11 @@ static RPCHelpMan coinjoin_start()
 {
     return RPCHelpMan{"coinjoin start",
         "\nStart CoinJoin mixing\n"
-        "Wallet must be unlocked for mixing\n",
+        "Wallet must be unlocked for mixing\n"
+        "Coins of the CoinJoin amounts do not stake, whether they are mixed or not. setcoinjoinamount sets how much the wallet makes of them.\n"
+        "While mixing is on, a wallet that is the only one open and has no coin of an amount left to mix can also offer a mixed one to a mix\n"
+        "of others, until two days after it last started a mix of its own coins, and at most " + ToString(CCoinJoinClientManager::MAX_HELPS_PER_DAY) + " times a day while it stays open. The coin\n"
+        "comes back to a new address of the wallet. A small collateral can be charged if that mix fails, and by chance if it succeeds.\n",
         {},
         RPCResult{
             RPCResult::Type::STR, "", "Status of request"

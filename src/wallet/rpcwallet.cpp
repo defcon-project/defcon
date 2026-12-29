@@ -2998,7 +2998,8 @@ static RPCHelpMan setcoinjoinamount()
         "the network has opened these amounts, as the main network has, and at most about 600 in small ones: for a goal of 53300 from\n"
         "one coin, with the default settings, 51 of 1000.01, 18 of 100.001 and about 245 small ones. Small coins that it has already\n"
         "count first. Each large coin is made of the funds of one address. What no address has enough for is made in small coins,\n"
-        "too, and what is more than 1000 coins of each large amount. Funds that do not stake are preferred.\n"
+        "too, and what is more than 1000 coins of each large amount. Funds that do not stake are preferred: coins of all these amounts\n"
+        "do not stake, whether they are mixed or not.\n"
         "The large coins of the wallet at P2PKH addresses of its own are mixed whatever the goal is. That takes collateral, or a\n"
         "little ordinary money, such as 0.01 " + CURRENCY_UNIT + ", at an address without small coins to make it from.\n",
         {
@@ -3122,7 +3123,7 @@ static RPCHelpMan getwalletinfo()
                             {RPCResult::Type::NUM, "keypoolsize", "how many new keys are pre-generated (only counts external keys)"},
                             {RPCResult::Type::NUM, "keypoolsize_hd_internal", "how many new keys are pre-generated for internal use (used for change outputs, only appears if the wallet is using this feature, otherwise external keys are used)"},
                             {RPCResult::Type::NUM, "keys_left", "how many new keys are left since last automatic backup"},
-                            {RPCResult::Type::NUM_TIME, "unlocked_until", /* optional */ true, "the " + UNIX_EPOCH_TIME + " until which the wallet is unlocked for transfers, or 0 if the wallet is locked (only present for passphrase-encrypted wallets)"},
+                            {RPCResult::Type::NUM_TIME, "unlocked_until", /* optional */ true, "the " + UNIX_EPOCH_TIME + " until which the wallet stays unlocked, in the way that unlock_mode names, or 0 if the wallet is locked or has no time limit (only present for passphrase-encrypted wallets)"},
                             {RPCResult::Type::STR, "unlock_mode", /* optional */ true, "how far the wallet is unlocked: \"locked\", \"mixing_staking_only\" (it mixes and stakes, but does not send, sign or export keys) or \"full\" (only present for passphrase-encrypted wallets)"},
                             {RPCResult::Type::STR_AMOUNT, "paytxfee", "the transaction fee configuration, set in " + CURRENCY_UNIT + "/kB"},
                             {RPCResult::Type::STR_HEX, "hdchainid", "the ID of the HD chain"},

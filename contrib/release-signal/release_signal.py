@@ -80,11 +80,20 @@ def check_fields(kind, version, height, sequence, until, tip, release):
 
 class Node:
     def __init__(self, command):
-        self.command = shlex.split(command)
+        try:
+            self.command = shlex.split(command)
+        except ValueError as error:
+            raise Refused(f'--cli: {error}') from error
+        if not self.command:
+            raise Refused('--cli is empty')
 
     def __call__(self, *args):
         arguments = [arg if isinstance(arg, str) else json.dumps(arg) for arg in args]
-        result = subprocess.run(self.command + arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        try:
+            result = subprocess.run(self.command + arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        except OSError as error:
+            # On Windows a path in --cli needs quotes within the argument, or forward slashes: a backslash is taken as in a shell
+            raise Refused(f'{self.command[0]}: {error.strerror or error}') from error
         if result.returncode:
             raise Refused(f'{args[0]}: {result.stderr.strip()}')
         output = result.stdout.strip()
@@ -151,8 +160,8 @@ def main():
         sub.add_argument('--cli', default='defcon-cli', help='the command line client, with its options (default: %(default)s)')
         sub.add_argument('--send', action='store_true', help='send the transaction')
     args = parser.parse_args()
-    node = Node(args.cli)
     try:
+        node = Node(args.cli)
         network, transaction = make(node, args)
         if args.send:
             # Blocks can come while the transaction is made: the signal can have expired, or a newer one be in the chain.

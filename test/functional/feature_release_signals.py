@@ -64,11 +64,12 @@ class ReleaseSignalsTest(BitcoinTestFramework):
         self.extra_args = [self.alert_args, ['-releasesignals=0']]
         super().setup_network()
 
-    def tool(self, *args, refused=None, address=ADDRESS, before_cli=()):
+    def tool(self, *args, refused=None, address=ADDRESS, before_cli=(), cli=None):
         """Run the sending tool for the first node."""
         node = self.nodes[0]
         script = os.path.join(self.config['environment']['SRCDIR'], 'contrib', 'release-signal', 'release_signal.py')
-        cli = ' '.join(shlex.quote(str(part)) for part in (*before_cli, self.options.bitcoincli, f'-datadir={node.datadir}', f'-rpcwallet={self.default_wallet_name}'))
+        if cli is None:
+            cli = ' '.join(shlex.quote(str(part)) for part in (*before_cli, self.options.bitcoincli, f'-datadir={node.datadir}', f'-rpcwallet={self.default_wallet_name}'))
         command = [sys.executable, script, *[str(arg) for arg in args], '--address', address, '--cli', cli]
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         if refused is not None:
@@ -146,6 +147,9 @@ class ReleaseSignalsTest(BitcoinTestFramework):
         assert 'Nothing was sent' in self.tool('recommended', '200.1.2', '--until', until, '--seq', 5, *self.signed(text))
         assert_equal(node.getrawmempool(), [])
         self.tool('recommended', '200.1.2', '--until', until, '--seq', 6, *self.signed(text), refused='the signature is not one of')
+        missing = os.path.join(self.options.tmpdir, 'no-such-client').replace(os.sep, '/')
+        for cli, why in (('', '--cli is empty'), ('"', '--cli: '), (missing, f'{missing}: ')):
+            self.tool('recommended', '200.1.2', '--until', until, '--seq', 5, *self.signed(text), refused=f'refused: {why}', cli=cli)
         self.tool('recommended', '200.1.2', '--until', until, '--seq', 5, '--signature', '', refused='the signature is not one of')
         self.tool('recommended', '200.1.2', '--until', until + 1, '--seq', 5, refused=f'such as {until} or {until + EXPIRY_UNIT}')
         self.tool('recommended', '200.1.2', '--until', 100 * EXPIRY_UNIT, '--seq', 5, refused='fewer than 20160 blocks')
