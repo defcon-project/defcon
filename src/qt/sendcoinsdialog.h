@@ -137,6 +137,10 @@ private:
     QSize m_inherited_scroll_minimum{-1, -1};
     void updateThemePresentation();
     void updatePaymentSummary();
+    //! What the recipients other than this one get.
+    CAmount othersAmount(const SendCoinsEntry* entry) const;
+    //! Tells what the others get to each recipient whose fee box was checked for all that they left.
+    void updateOthersAmounts();
     QScrollArea* recipientScrollArea() const;
     void ensureRecipientVisible(SendCoinsEntry* entry, bool validation);
     QWidget* m_modern_header{nullptr};

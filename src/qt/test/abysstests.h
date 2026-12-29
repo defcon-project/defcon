@@ -73,6 +73,7 @@ private Q_SLOTS:
     void topMenuOpenShown();
     void sendAmountRow();
     void feeOutOfTheWholeBalance();
+    void feeOutOfWhatOthersLeave();
     void sendRecommendedFee();
     void paymentPages();
     void paymentSummaryLifecycle();

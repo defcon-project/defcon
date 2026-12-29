@@ -1029,8 +1029,8 @@ void WalletTests::mixedPaymentWithChange()
         QCOMPARE(field->value(), 200 * COIN);
         QTRY_VERIFY(says({}));
 
-        // An amount is offered as it can be paid with the fee box as it is. So its link keeps the box that "Use available balance" checked, here for the rest beside a recipient who is
-        // removed then: with the fee added to it, and a high one, the coins could not pay it.
+        // An amount is offered as it can be paid with the fee box as it is. The box that "Use available balance" checked for the rest beside another recipient goes off when that one is
+        // removed: it is not all of the money any more. So the amount that is offered then can be paid with the fee added to it, here a high one.
         page.findChild<QAbstractButton*>("radioCustomFee")->click();
         custom_fee->setValue(COIN / 100);
         field->setValue(50 * COIN);
@@ -1042,11 +1042,21 @@ void WalletTests::mixedPaymentWithChange()
         QVERIFY(rest_field->value() == 5 * amount - 50 * COIN && rest_box->isChecked());
         page.removeEntry(entry);
         QTRY_VERIFY(rest_hint->text().contains("href"));
-        const QString offered{rest_hint->text().section("href=", 1, 1).section('"', 1, 1)}; // the first one
-        Q_EMIT rest_hint->linkActivated(offered);
-        QCOMPARE(rest_field->value(), offered.toLongLong());
-        QVERIFY(rest_box->isChecked());
+        QVERIFY(rest_field->value() == 5 * amount - 50 * COIN && !rest_box->isChecked());
+        const auto take_first_offer = [&] {
+            const QString offered{rest_hint->text().section("href=", 1, 1).section('"', 1, 1)};
+            Q_EMIT rest_hint->linkActivated(offered);
+            return !offered.isEmpty() && rest_field->value() == offered.toLongLong();
+        };
+        QVERIFY(take_first_offer());
+        QVERIFY(!rest_box->isChecked());
         QTRY_VERIFY2(rest_hint->isHidden(), qPrintable(rest_hint->text())); // nothing else is offered: it can be paid
+        // For the only recipient it is all of the money, and the box stays. A link keeps it, too, as an amount is worked out with the box as it is. All of the coins can always be paid, so the
+        // page offers nothing instead, and this link is made up.
+        rest->findChild<QPushButton*>("useAvailableBalanceButton")->click();
+        QVERIFY(rest_field->value() == 5 * amount && rest_box->isChecked());
+        Q_EMIT rest_hint->linkActivated(QString::number(300 * COIN));
+        QVERIFY(rest_field->value() == 300 * COIN && rest_box->isChecked());
         rest_field->setValue(200 * COIN); // as typed
         QVERIFY(!rest_box->isChecked());
         page.findChild<QAbstractButton*>("radioSmartFee")->click();
