@@ -20,6 +20,9 @@ getrawtransaction and masternode payments:
   4  A block taken off the chain by invalidateblock still answers the same.
   5  The errors: genesis, a height above the tip, a negative height, an unknown hash.
 
+Beside the answers for two of the staked blocks, what getblockstats says of them: by how much they changed
+the number of unspent outputs, and the average size of their ordinary transactions.
+
 What it does not show: a platform transfer (its fee comes from its payload, as in
 getblockstats), the platform share of the masternode payment (mn_rr is pushed out of
 reach), and a stored block that was never connected (it has no undo data; the error is
@@ -187,6 +190,13 @@ class GetBlockRewardTest(DashTestFramework):
         assert_equal(node.getblockreward(answer["blockhash"]), answer)
         return answer
 
+    def check_stats(self, node, height, unspent_before):
+        """The tip is at `height`, and the chain had so many unspent outputs before that block."""
+        stats = node.getblockstats(height)
+        ordinary = node.getblock(node.getblockhash(height), 2)["tx"][2:]
+        assert_equal(stats["utxo_increase"], node.gettxoutsetinfo("none")["txouts"] - unspent_before)
+        assert_equal(stats["avgtxsize"], sum(tx["size"] for tx in ordinary) // len(ordinary) if ordinary else 0)
+
     # ---- the test -----------------------------------------------------------
 
     def run_test(self):
@@ -253,14 +263,18 @@ class GetBlockRewardTest(DashTestFramework):
         txid = main.sendtoaddress(fee_source, 1)
         fee = -main.gettransaction(txid)["fee"]
         self.advance_clock(TX_AGE)
+        unspent = staker.gettxoutsetinfo("none")["txouts"]
         with_tx = self.stake_exactly_to(staker, self.default_wallet_name, LAST_POW_BLOCK + 3)
         assert txid in staker.getblock(with_tx)["tx"]
         answer = self.check(staker, LAST_POW_BLOCK + 3)
         assert_equal(answer["fees"], sat(fee))
+        self.check_stats(staker, LAST_POW_BLOCK + 3, unspent)
 
         self.log.info("A coinstake split into several outputs")
+        unspent = staker.gettxoutsetinfo("none")["txouts"]
         split_block = self.stake_exactly_to(staker, "split", LAST_POW_BLOCK + 4)
         answer = self.check(staker, LAST_POW_BLOCK + 4)
+        self.check_stats(staker, LAST_POW_BLOCK + 4, unspent)
         assert_equal([(i["txid"], i["amount"]) for i in answer["staker"]["inputs"]], [(split_stake, sat(SPLIT_STAKE))])
         assert_greater_than(len(answer["staker"]["outputs"]), 1)
         assert all(split.getaddressinfo(o["address"])["ismine"] for o in answer["staker"]["outputs"])
