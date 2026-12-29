@@ -568,6 +568,14 @@ bool SendCoinsDialog::send(const QList<SendCoinsRecipient>& recipients, QString&
             question_string.append(QString("<br /><span style='font-size:10pt; font-weight:normal;'>%1</span>")
                 .arg(tr("(%1 transactions have higher fees usually due to no change output being allowed)").arg(strCoinJoinName)));
         }
+
+        // Where the coins give no change, the fee of a small payment can be more than the payment.
+        const CAmount paid{m_current_transaction->getTotalTransactionAmount()};
+        if (paid > 0 && txFee > paid / 10) {
+            question_string.append(QString("<br /><span style='font-weight:normal; %1'>%2</span>")
+                .arg(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_WARNING))
+                .arg(tr("The fee is %1% of the amount being sent.").arg(QString::number(100.0 * txFee / paid, 'f', 2)))); // as the multisig window says it
+        }
     }
 
     // Show some additioinal information
