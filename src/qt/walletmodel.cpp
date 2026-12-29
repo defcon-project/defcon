@@ -87,6 +87,11 @@ void WalletModel::setClientModel(ClientModel* client_model)
     if (!m_client_model) timer->stop();
 }
 
+std::optional<std::string> WalletModel::setMixingTarget(int amount) const
+{
+    return m_node.coinJoinLoader()->SetAmountUnlessMixing(m_wallet->getWalletName(), amount);
+}
+
 bool WalletModel::withCoinJoin(const std::function<void(interfaces::CoinJoin::Client&)>& func) const
 {
     return m_node.coinJoinLoader()->WithClient(m_wallet->getWalletName(), func);

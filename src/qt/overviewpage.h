@@ -165,7 +165,8 @@ private:
     bool m_cj_widgets_last_show_advanced{false};
     int64_t m_cj_last_progress_time{0};
     //! What mixing does now, in a line of its own on Abyss's card, behind a dot in its colour as on the staking card, and its help under
-    //! it. Empty while it is off. While it says something, the card's row of the status is left out, but for the advanced interface, and its tooltip is the line's.
+    //! it. While it is off, it is empty, but for a while after a target was not set, when it says why. While it says something, the card's row of the status is
+    //! left out, but for the advanced interface, and its tooltip is the line's.
     QLabel* m_cj_state{nullptr};
     struct CoinJoinState {
         QString text;
@@ -287,8 +288,9 @@ private:
     void placeCoinJoinRounds();
     //! How many coins that were never mixed the user chose to keep, to be asked again only if there are more
     size_t m_unmixed_kept{0};
-    //! Sets and saves the target balance, as the options do.
-    void setCoinJoinGoal(int goal);
+    //! Sets and saves the target balance, as the options do. False where a wallet mixes: it stays as it is then, and the page says why if that is another wallet.
+    bool setCoinJoinGoal(int goal);
+    int64_t m_goal_refused{0}; //!< when another wallet kept the target from being set, until the user has gone on or has read it; 0 otherwise
     std::optional<int> m_goal_shown; //!< the target of the line; none in discreet mode, which hides it, nor in the classic themes
     bool m_coinjoin_card_pinned{false};
     void updateCoinJoinCard();

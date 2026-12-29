@@ -18,6 +18,7 @@
 #include <consensus/consensus.h>
 #include <consensus/merkle.h>
 #include <interfaces/coinjoin.h>
+#include <interfaces/handler.h>
 #include <interfaces/wallet.h>
 #include <key.h>
 #include <key_io.h>
@@ -1020,6 +1021,68 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_maintenance_runs_for_every_wallet, CTransaction
     BOOST_CHECK(second.IsMixing());
     tick(second);
     BOOST_CHECK_MESSAGE(!second.IsMixing(), "the other wallet had no automatic attempt at its own tick");
+}
+
+// The target is one for all wallets. The window sets it only while none of them mixes, in one step: a start that is on its way, as by a command, comes before it.
+BOOST_FIXTURE_TEST_CASE(coinjoin_target_is_not_set_while_a_wallet_mixes, CTransactionBuilderTestSetup)
+{
+    struct RestoreAmount {
+        const int amount{CCoinJoinClientOptions::GetAmount()};
+        ~RestoreAmount() { CCoinJoinClientOptions::SetAmount(amount); }
+    } restore_amount;
+    auto& loader{*Assert(m_node.coinjoin_loader)};
+    const auto other{std::make_shared<CWallet>(m_node.chain.get(), &loader, "other", CreateMockWalletDatabase())};
+    other->SetupLegacyScriptPubKeyMan();
+    BOOST_REQUIRE(AddWallet(other));
+    const auto remove{interfaces::MakeHandler([&other] { RemoveWallet(other, std::nullopt); })};
+    CCoinJoinClientOptions::SetAmount(1000);
+    BOOST_CHECK(!loader.SetAmountUnlessMixing("other", 2000) && CCoinJoinClientOptions::GetAmount() == 2000);
+    // It says which wallet mixes. If more of them do, it is the one that asks, if that is one of them.
+    for (const auto& mixes : {wallet, other}) {
+        BOOST_REQUIRE(mixes->StartMixing());
+        for (const auto& asks : {wallet, other}) BOOST_CHECK(loader.SetAmountUnlessMixing(asks->GetName(), 3000) == mixes->GetName());
+        mixes->StopMixing();
+    }
+    BOOST_REQUIRE(wallet->StartMixing() && other->StartMixing());
+    for (const auto& asks : {wallet, other}) BOOST_CHECK(loader.SetAmountUnlessMixing(asks->GetName(), 3000) == asks->GetName());
+    BOOST_CHECK(loader.SetAmountUnlessMixing("a third one", 3000));
+    wallet->StopMixing();
+    other->StopMixing();
+    BOOST_CHECK_EQUAL(CCoinJoinClientOptions::GetAmount(), 2000);
+    std::promise<void> on_its_way, asked;
+    std::atomic<bool> started{false};
+    std::thread command([&] {
+        loader.walletman().DoForClient("other", [&](CCoinJoinClientManager& manager) {
+            on_its_way.set_value();
+            asked.get_future().wait();
+            UninterruptibleSleep(std::chrono::milliseconds{50}); // for the other thread to come to the lock
+            started = manager.StartMixing();
+        });
+    });
+    on_its_way.get_future().wait();
+    asked.set_value();
+    BOOST_CHECK(loader.SetAmountUnlessMixing(wallet->GetName(), 3000) == "other");
+    command.join();
+    BOOST_CHECK(started && CCoinJoinClientOptions::GetAmount() == 2000);
+    other->StopMixing();
+    BOOST_CHECK(!loader.SetAmountUnlessMixing("other", 3000) && CCoinJoinClientOptions::GetAmount() == 3000);
+    // However the starts and the settings follow each other, the target stays from a start on. Every start goes by the wallet's client, under the lock of all clients.
+    std::atomic<bool> over{false};
+    std::thread window([&] { for (int n{0}; !over; ++n) (void)loader.SetAmountUnlessMixing("other", 1000 + n % 1000); });
+    int starts{0}, changes{0};
+    for (int n{0}; n < 2000; ++n) {
+        loader.walletman().DoForClient("other", [&](CCoinJoinClientManager& manager) { starts += manager.StartMixing(); });
+        const int target{CCoinJoinClientOptions::GetAmount()};
+        for (int look{0}; look < 20; ++look) {
+            std::this_thread::yield();
+            changes += CCoinJoinClientOptions::GetAmount() != target;
+        }
+        other->StopMixing();
+    }
+    over = true;
+    window.join();
+    BOOST_CHECK_EQUAL(starts, 2000);
+    BOOST_CHECK_EQUAL(changes, 0);
 }
 
 // A mixing attempt that finds few keys left since the last backup, and whose new backup cannot be made, ends there: it

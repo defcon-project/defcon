@@ -117,6 +117,9 @@ public:
 
     void Remove(const std::string& name);
     void Flush(const std::string& name);
+    //! Sets the target unless a wallet mixes. Returns the name of that one then, and `name` if it does itself. All that start the mixing of a wallet have the
+    //! same lock.
+    std::optional<std::string> SetAmountUnlessMixing(const std::string& name, int amount) const EXCLUSIVE_LOCKS_REQUIRED(!cs_wallet_manager_map);
 
     //! Invoke func under the manager lock. The client must not escape func.
     //! Return false without calling func when the wallet has been removed.
