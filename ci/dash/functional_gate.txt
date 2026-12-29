@@ -160,6 +160,7 @@
 27   feature_dsl_perf_burst.py              # internal InstantSend locks and a new ChainLock during the real report cutoff
 27   feature_dsl_perf.py                    # bounded epoch diagnostics and report BLS reuse in the real service scenario
 26   p2p_sendheaders.py                     # headers announcements: sendheaders, the inv fallback, reorgs, and unconnecting headers until the peer is dropped
+25   wallet_createwallet.py                 # createwallet's options: blank, without private keys, born encrypted; one whose creation fails is closed, and can be opened later
 24   rpc_rawtransaction.py                  # createrawtransaction, signing and sending, and the multisig spends
 24   wallet_balance.py                      # getbalance and getbalances with unconfirmed, untrusted and watch-only coins
 24   wallet_txn_doublespend.py              # the wallet's accounting when a double-spend of its funding transactions confirms instead

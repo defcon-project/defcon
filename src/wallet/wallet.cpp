@@ -343,6 +343,19 @@ std::shared_ptr<CWallet> CreateWallet(interfaces::Chain& chain, interfaces::Coin
 
     // Encrypt the wallet
     if (!passphrase.empty() && !(wallet_creation_flags & WALLET_FLAG_DISABLE_PRIVATE_KEYS)) {
+        // The chain, CoinJoin and the windows have been told of the wallet, and each of them holds it. If it does not get finished here, they let it go again,
+        // as when a wallet is unloaded: it would stay open for as long as the program runs.
+        struct CloseUnfinished {
+            const std::shared_ptr<CWallet> wallet;
+            bool finished{false};
+            ~CloseUnfinished()
+            {
+                if (finished) return;
+                wallet->m_chain_notifications_handler.reset();
+                wallet->coinjoin_loader().RemoveWallet(wallet->GetName());
+                wallet->NotifyUnload();
+            }
+        } closer{wallet};
         if (!wallet->EncryptWallet(passphrase)) {
             error = Untranslated("Error: Wallet created but failed to encrypt.");
             status = DatabaseStatus::FAILED_ENCRYPT;
@@ -381,6 +394,7 @@ std::shared_ptr<CWallet> CreateWallet(interfaces::Chain& chain, interfaces::Coin
             // Relock the wallet
             wallet->Lock();
         }
+        closer.finished = true;
     }
     AddWallet(wallet);
     wallet->postInitProcess();

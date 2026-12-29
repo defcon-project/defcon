@@ -5,6 +5,9 @@
 """Test createwallet arguments.
 """
 
+import os
+import shutil
+
 from test_framework.address import key_to_p2pkh
 from test_framework.descriptors import descsum_create
 from test_framework.key import ECKey
@@ -164,6 +167,22 @@ class CreateWalletTest(BitcoinTestFramework):
 
         self.log.info('Using a passphrase with private keys disabled returns error')
         assert_raises_rpc_error(-4, 'Passphrase provided but private keys are disabled. A passphrase is only used to encrypt private keys, so cannot be used for wallets with private keys disabled.', self.nodes[0].createwallet, wallet_name='w9', disable_private_keys=True, passphrase='thisisapassphrase')
+
+        if not self.options.descriptors:  # these have no automatic backups
+            self.log.info('A wallet whose creation fails is closed, and can be opened when the reason is gone')
+            self.restart_node(0, extra_args=['-createwalletbackups=1'])
+            backups = os.path.join(node.datadir, self.chain, 'backups')
+            shutil.rmtree(backups, ignore_errors=True)
+            with open(backups, 'w', encoding='utf8'):
+                pass
+            assert_raises_rpc_error(-16, 'is not a valid backup folder', node.createwallet, wallet_name='w10', passphrase='thisisapassphrase')
+            assert 'w10' not in node.listwallets()
+            os.remove(backups)
+            node.loadwallet('w10')
+            w10 = node.get_wallet_rpc('w10')
+            assert_equal(w10.getwalletinfo()['unlock_mode'], 'locked')
+            w10.walletpassphrase('thisisapassphrase', 60)
+            w10.signmessage(w10.getnewaddress(), 'test')
 
 if __name__ == '__main__':
     CreateWalletTest().main()
