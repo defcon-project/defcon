@@ -552,6 +552,8 @@ RPCHelpMan importwallet()
 {
     return RPCHelpMan{"importwallet",
         "\nImports keys from a wallet dump file (see dumpwallet). Requires a new wallet backup to include imported keys.\n"
+        "The scan that follows passes over transactions that the wallet has saved already. What one of them pays to an imported key can be\n"
+        "missing from the balance until the wallet is opened again. If it is confirmed, \"rescanblockchain\" brings it in, too.\n"
         "Note: Use \"getwalletinfo\" to query the scanning progress.\n",
         {
             {"filename", RPCArg::Type::STR, RPCArg::Optional::NO, "The wallet file"},
