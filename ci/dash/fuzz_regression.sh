@@ -40,11 +40,9 @@ EXPECTED_TARGETS=ci/dash/fuzz_targets.txt
 # Dash targets with inputs in that qa-assets commit that this build does not have (Dash's own later targets); their
 # inputs are left out by name. Any other directory there that is not a target here fails the corpus step.
 QA_ASSETS_DASH_ONLY=ci/dash/fuzz_qa_assets_dash_only.txt
-# Targets that fail today for a known reason, tracked elsewhere; each leaves this list with its fix.
-#  - rpc stops at its first RPC command that is on neither of its two lists; 83 Dash and DeFCoN commands are on
-#    none (as in Dash upstream), so it has never run past that check.
+# Targets that fail today for a known reason, tracked elsewhere; each leaves this list with its fix. None now. (rpc has no
+# saved inputs, but its start checks that every RPC command is on one of its two lists.)
 EXCLUDED_TARGETS=(
-  rpc
 )
 
 jobs=${FUZZ_JOBS:-$(nproc)}
@@ -155,7 +153,7 @@ case "${1:-}" in
       exit 1
     fi
     excluded=$(IFS=,; echo "${EXCLUDED_TARGETS[*]}")
-    echo "corpus: $dash_inputs pinned Dash inputs; not run (known failures, see EXCLUDED_TARGETS): $excluded"
+    echo "corpus: $dash_inputs pinned Dash inputs; not run (known failures, see EXCLUDED_TARGETS): ${excluded:-none}"
     timeout --kill-after=60 "${FUZZ_TIME_LIMIT:-1800}" python3 test/fuzz/test_runner.py --par "$jobs" --exclude "$excluded" "$corpus"
     ;;
   *)
