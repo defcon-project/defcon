@@ -650,6 +650,56 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_many_keys_are_kept_with_one_flush, CountedFlush
     BOOST_CHECK(flushes.empty());
 }
 
+// The keys for a transaction with many outputs are made a few times, many at once, and are the ones that the pool would give anyway.
+BOOST_FIXTURE_TEST_CASE(coinjoin_keys_for_many_outputs_are_made_together, CountedFlushesSetup)
+{
+    const struct KeyPool {
+        KeyPool() { gArgs.ForceSetArg("-keypool", "20"); }
+        ~KeyPool() { gArgs.ForceRemoveArg("keypool"); }
+    } key_pool;
+    CWallet& wallet{*this->wallet};
+    LegacyScriptPubKeyMan& keys{*Assert(wallet.GetLegacyScriptPubKeyMan())};
+    std::vector<bool>& flushes{static_cast<CountingDatabase&>(wallet.GetDatabase()).flushes};
+    std::atomic<int> top_ups{0};
+    const auto connection{LogInstance().PushBackCallback([&](const std::string& line) {
+        if (line.find("Keypool added") != std::string::npos) ++top_ups;
+    })};
+    const auto pool = [&] { return WITH_LOCK(wallet.cs_wallet, return keys.KeypoolCountExternalKeys()); };
+    BOOST_REQUIRE(wallet.TopUpKeyPool());
+    BOOST_REQUIRE_EQUAL(pool(), 20U);
+    // The keys for receiving in the pool, by their number. One that is only reserved is still among them.
+    const auto keys_in_pool = [&] {
+        std::vector<CScript> scripts;
+        WalletBatch batch(wallet.GetDatabase(), /*_fFlushOnClose=*/false);
+        for (int64_t index{0}; index < 1000; ++index) {
+            if (CKeyPool entry; batch.ReadPool(index, entry) && !entry.fInternal) scripts.push_back(GetScriptForDestination(PKHash(entry.vchPubKey)));
+        }
+        return scripts;
+    };
+
+    const CompactTallyItem coins{GetTallyItem({500 * COIN})};
+    BOOST_REQUIRE(wallet.TopUpKeyPool());
+    // {outputs, top-ups at most}: one by one, or ten times one by one and then once for each forty outputs
+    for (const auto& [outputs, most_top_ups] : std::vector<std::pair<size_t, int>>{{5, 5}, {200, 16}}) {
+        top_ups = 0;
+        flushes.clear();
+        CTransactionBuilder builder(wallet, coins);
+        std::vector<CScript> scripts;
+        for (size_t i{0}; i < outputs; ++i) scripts.push_back(Assert(builder.AddOutput(COIN))->GetScript());
+        BOOST_CHECK_LE(top_ups.load(), most_top_ups);
+        BOOST_CHECK_LE(size_t(std::count(flushes.begin(), flushes.end(), true)), outputs + most_top_ups); // each key is also read once from the pool
+        // Never fewer in the pool than it has to have after one is taken, and not many more
+        BOOST_CHECK_GE(pool(), 19U);
+        BOOST_CHECK_LE(pool(), 20U + 40U);
+        // In the order of the pool, as ever
+        std::vector<CScript> expected{keys_in_pool()};
+        BOOST_REQUIRE_GE(expected.size(), outputs);
+        expected.resize(outputs);
+        BOOST_CHECK(scripts == expected);
+    }
+    LogInstance().DeleteCallback(connection);
+}
+
 // A mixing session releases the locks it took, and no lock that somebody else asked for before or since: the user, for
 // good or not, or another session.
 BOOST_FIXTURE_TEST_CASE(coinjoin_session_releases_only_its_own_locks, CTransactionBuilderTestSetup)
