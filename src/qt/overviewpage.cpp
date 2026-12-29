@@ -2058,23 +2058,36 @@ QString OverviewPage::maskedGoal() const
     return "#### " + BitcoinUnits::name(nDisplayUnit) + " / " + tr("%n Rounds", "", 0);
 }
 
+//! An amount without what follows its decimal point, which the smallest unit does not have
+static QString WholeUnits(QString amount, int unit)
+{
+    const int point{amount.indexOf('.')};
+    return point < 0 ? amount : amount.remove(point, BitcoinUnits::decimals(unit) + 1);
+}
+
+bool OverviewPage::goalIsCurrent() const
+{
+    auto& options = clientModel->coinJoinOptions();
+    return !m_abyss_rows.goal.isEmpty() && m_abyss_rows.of == options.getAmount() && m_abyss_rows.rounds == options.getRounds() && m_abyss_rows.unit == nDisplayUnit;
+}
+
 void OverviewPage::showCoinJoinRows()
 {
     CoinJoinRows rows{GUIUtil::isModernTheme() ? m_abyss_rows : m_classic_rows};
     if (GUIUtil::isModernTheme()) {
         // The goal is there before mixing is started, too: masked in discreet mode, and until the wallet has looked at its coins, which it does
-        // once the chain is in, what the settings say.
+        // once the chain is in, what the settings say. So it is, too, where these say something else by now than when that was worked out.
         if (m_privacy) {
             rows.goal = maskedGoal();
             rows.goal_help.clear();
-        } else if (rows.goal.isEmpty() && clientModel != nullptr) {
+        } else if (clientModel != nullptr && !goalIsCurrent()) {
             const int amount{clientModel->coinJoinOptions().getAmount()};
             rows.of = amount;
             rows.more = false;
+            rows.goal_help.clear();
             QString target{tr("Automatic")};
             if (amount != AUTOMATIC_COINJOIN_AMOUNT) {
-                target = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, amount * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS);
-                target.remove(target.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
+                target = WholeUnits(BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, amount * COIN, false, BitcoinUnits::SeparatorStyle::ALWAYS), nDisplayUnit);
             }
             rows.goal = target + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
         }
@@ -2169,6 +2182,7 @@ void OverviewPage::workOutCoinJoinRows(bool classic)
     const interfaces::WalletMixingProgress mixing = walletModel->wallet().getMixingProgress();
     // What the coins of 100.001, 1000.01 and 10000.1 are of the target, where the wallet makes those, too, but not those that the user locked.
     const CAmount nLargePart{mixing.large_part};
+    const int rounds{clientModel->coinJoinOptions().getRounds()}; // read once, as a command can change them meanwhile
     QString strCoinJoinAmount = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, mixing.target, false, BitcoinUnits::SeparatorStyle::ALWAYS);
 
     CAmount nMaxToAnonymize{0};
@@ -2184,14 +2198,14 @@ void OverviewPage::workOutCoinJoinRows(bool classic)
         if (mixing.automatic_target && mixing.target == 0) {
             strCoinJoinAmount = tr("Automatic"); // CoinJoin is off, and the wallet has chosen none
         } else {
-            strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
+            strCoinJoinAmount = WholeUnits(strCoinJoinAmount, nDisplayUnit);
         }
-        strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
+        strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", rounds);
         help = tr("No inputs detected");
     } else if (nMaxToAnonymize + nLargePart >= mixing.target) {
         help = tr("Found enough compatible inputs to mix %1").arg(strCoinJoinAmount);
-        strCoinJoinAmount = strCoinJoinAmount.remove(strCoinJoinAmount.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
-        strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds());
+        strCoinJoinAmount = WholeUnits(strCoinJoinAmount, nDisplayUnit);
+        strAmountAndRounds = strCoinJoinAmount + " / " + tr("%n Rounds", "", rounds);
     } else {
         QString strMaxToAnonymize = BitcoinUnits::formatHtmlWithUnit(nDisplayUnit, nMaxToAnonymize + nLargePart, false, BitcoinUnits::SeparatorStyle::ALWAYS);
         help = tr("Not enough compatible inputs to mix <span style='%1'>%2</span>,<br>"
@@ -2199,14 +2213,16 @@ void OverviewPage::workOutCoinJoinRows(bool classic)
                    .arg(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR))
                    .arg(strCoinJoinAmount)
                    .arg(strMaxToAnonymize);
-        strMaxToAnonymize = strMaxToAnonymize.remove(strMaxToAnonymize.indexOf("."), BitcoinUnits::decimals(nDisplayUnit) + 1);
+        strMaxToAnonymize = WholeUnits(strMaxToAnonymize, nDisplayUnit);
         strAmountAndRounds = "<span style='" + GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR) + "'>" +
                 QString(BitcoinUnits::factor(nDisplayUnit) == 1 ? "" : "~") + strMaxToAnonymize +
-                " / " + tr("%n Rounds", "", clientModel->coinJoinOptions().getRounds()) + "</span>";
+                " / " + tr("%n Rounds", "", rounds) + "</span>";
     }
     m_abyss_rows.goal = strAmountAndRounds;
     m_abyss_rows.goal_help = help;
     m_abyss_rows.of = mixing.automatic_target ? AUTOMATIC_COINJOIN_AMOUNT : int(mixing.target / COIN);
+    m_abyss_rows.rounds = rounds;
+    m_abyss_rows.unit = nDisplayUnit;
     m_abyss_rows.more = (mixing.automatic_target && mixing.target != 0) || (nMaxToAnonymize + nLargePart != 0 && nMaxToAnonymize + nLargePart < mixing.target);
     if (classic) {
         // An automatic target tells how much the wallet has, about.
@@ -2426,7 +2442,11 @@ void OverviewPage::coinJoinStatus(bool fForce)
 {
     if (!walletModel || !clientModel) return;
 
-    if (!fForce && (clientModel->node().shutdownRequested() || !clientModel->masternodeSync().isBlockchainSynced())) return;
+    if (!fForce && (clientModel->node().shutdownRequested() || !clientModel->masternodeSync().isBlockchainSynced())) {
+        // During the sync nothing is worked out, but Abyss's card names the goal that is set, which a command can change meanwhile.
+        if (GUIUtil::isModernTheme() && !clientModel->node().shutdownRequested()) showCoinJoinRows();
+        return;
+    }
 
     // Disable any PS UI for masternode or when autobackup is disabled or failed for whatever reason
     if (clientModel->node().isMasternode() || nWalletBackups <= 0) {
@@ -2544,7 +2564,7 @@ void OverviewPage::coinJoinStatus(bool fForce)
     // What Abyss shows more than a classic theme: the goal, as soon as the chain is in, and the progress from the start of mixing on.
     const auto work_out_abyss_rows = [&] {
         if (!GUIUtil::isModernTheme()) return;
-        if (m_abyss_rows.goal.isEmpty() || m_abyss_rows.of != clientModel->coinJoinOptions().getAmount() || (m_coinjoin_mixing && !m_progress_known && !m_privacy)) {
+        if (!goalIsCurrent() || (m_coinjoin_mixing && !m_progress_known && !m_privacy)) {
             workOutCoinJoinRows(/*classic=*/false);
         }
     };

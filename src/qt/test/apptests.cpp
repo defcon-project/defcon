@@ -58,6 +58,7 @@
 #include <QTextEdit>
 #include <QToolBar>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QtGlobal>
@@ -493,6 +494,29 @@ void TestCommandBrowser(RPCConsole* console, interfaces::Node& node)
     for (int g = 0; g < list->topLevelItemCount(); ++g) items += list->topLevelItem(g)->childCount();
     QCOMPARE(items, int(listed.size()));
     for (int g = 0; g < 3; ++g) QCOMPARE(list->topLevelItem(g)->text(0), CommandBrowser::featuredTopics()[g]);
+    // The hint of a command is its summary, which Qt wraps where it is long.
+    int wrapped = 0;
+    for (int g = 0; g < list->topLevelItemCount(); ++g) {
+        for (int c = 0; c < list->topLevelItem(g)->childCount(); ++c) {
+            const QTreeWidgetItem* item = list->topLevelItem(g)->child(c);
+            const auto entry = std::find_if(browser->entries().begin(), browser->entries().end(), [&](const CommandBrowser::Entry& entry) { return entry.name == item->text(0); });
+            QVERIFY(entry != browser->entries().end());
+            QCOMPARE(item->toolTip(0).isEmpty(), entry->summary.isEmpty()); // an empty one would be an empty bubble
+            if (entry->summary.size() < 150) continue;
+            QTextDocument words;
+            words.setHtml(item->toolTip(0));
+            QCOMPARE(words.toPlainText().simplified(), entry->summary.simplified());
+            QToolTip::showText(QPoint(1, 1), item->toolTip(0));
+            for (const QWidget* window : QApplication::topLevelWidgets()) {
+                if (!window->inherits("QTipLabel")) continue;
+                const int line = QFontMetrics(window->font()).horizontalAdvance(entry->summary);
+                QVERIFY2(window->width() < line * 3 / 4, qPrintable(QString("%1: %2 of %3 px").arg(entry->name).arg(window->width()).arg(line)));
+                ++wrapped;
+            }
+        }
+    }
+    QToolTip::hideText();
+    QVERIFY2(wrapped > 0, "no long hint was shown");
 
     // Each defcon-cli example without an option before the command has a
     // console form, and the console hands the command the very words the shell

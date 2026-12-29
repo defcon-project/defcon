@@ -267,6 +267,8 @@ private:
         QString goal_help;
         bool more{false}; //!< whether the line of the goal says more than the settings: what the wallet has chosen, or that it has less than the goal
         int of{-1};       //!< the goal as it was set when that was worked out
+        int rounds{-1};   //!< as they were set then
+        int unit{-1};     //!< the one that it is shown in
         int progress{0};
         QString progress_help;
     };
@@ -274,6 +276,8 @@ private:
     CoinJoinRows m_abyss_rows; //!< without a goal until the wallet has looked at its coins
     std::optional<QString> m_submitted_denoms; //!< as they were read last
     QString maskedGoal() const;
+    //! Whether Abyss's row of the goal was worked out for what is set by now: the options, a command or another unit can have changed that since then.
+    bool goalIsCurrent() const;
     void workOutCoinJoinRows(bool classic);
     void showCoinJoinRows();
     //! Abyss's row of the goal. While nothing is mixed, the goal is a field to type in, with the rounds beside it, or with the line under it where that
