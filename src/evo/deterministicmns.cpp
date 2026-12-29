@@ -1917,6 +1917,13 @@ static bool CheckService(const ProTx& proTx, TxValidationState& state)
     return true;
 }
 
+/** An update of a masternode that is not on the list. The peer that sent the transaction may be a block ahead of this node,
+ *  with the registration in that block, so it is not scored for it. A block with such a transaction is as invalid as ever. */
+static bool UnknownMasternode(TxValidationState& state)
+{
+    return state.Invalid(TxValidationResult::TX_BAD_SPECIAL, "bad-protx-hash");
+}
+
 template <typename ProTx>
 static bool CheckHashSig(const ProTx& proTx, const PKHash& pkhash, TxValidationState& state)
 {
@@ -2102,7 +2109,7 @@ bool CheckProUpServTx(CDeterministicMNManager& dmnman, const CTransaction& tx, g
     auto mnList = dmnman.GetListForBlock(pindexPrev);
     auto mn = mnList.GetMN(opt_ptx->proTxHash);
     if (!mn) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-hash");
+        return UnknownMasternode(state);
     }
 
     // Mirror BuildNewListFromBlock: nType must match the registered MN, or a
@@ -2159,7 +2166,7 @@ bool CheckProUpRegTx(CDeterministicMNManager& dmnman, const CTransaction& tx, gs
     auto mnList = dmnman.GetListForBlock(pindexPrev);
     auto dmn = mnList.GetMN(opt_ptx->proTxHash);
     if (!dmn) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-hash");
+        return UnknownMasternode(state);
     }
 
     // don't allow reuse of payee key for other keys (don't allow people to put the payee key onto an online server)
@@ -2229,7 +2236,7 @@ bool CheckProUpRevTx(CDeterministicMNManager& dmnman, const CTransaction& tx, gs
     auto mnList = dmnman.GetListForBlock(pindexPrev);
     auto dmn = mnList.GetMN(opt_ptx->proTxHash);
     if (!dmn)
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-protx-hash");
+        return UnknownMasternode(state);
 
     if (!CheckInputsHash(tx, *opt_ptx, state)) {
         // pass the state returned by the function above

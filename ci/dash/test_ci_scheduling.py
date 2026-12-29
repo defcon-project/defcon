@@ -1045,7 +1045,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'rpc_createmultisig.py', 'mempool_reorg.py', 'interface_rest.py', 'mempool_spend_coinbase.py',
             'rpc_packages.py',
             'rpc_masternode_payments_genesis.py',
-            'rpc_psbt.py', 'mempool_accept.py', 'p2p_invalid_tx.py',
+            'rpc_psbt.py', 'mempool_accept.py', 'p2p_invalid_tx.py', 'p2p_protx_ahead.py',
             'rpc_blockchain.py', 'mining_basic.py', 'feature_minchainwork.py',
             'feature_block.py', 'p2p_invalid_block.py', 'feature_csv_activation.py',
             'p2p_coinjoin_inputs.py',

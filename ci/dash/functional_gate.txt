@@ -177,6 +177,7 @@
 20   wallet_encryption.py                   # encrypting a wallet, walletpassphrase with its time limits, a changed passphrase; both wallets
 20   wallet_coinjoin_backup.py              # mixing makes the next automatic backup before a transaction can use up the keys of the last one, and goes on by itself; nothing is mixed when that fails
 20   feature_stats.py                       # statsd: a stats period with no chain tip yet (fresh data directory, -loadblock still open), and a transaction's input value with a fee delta
+20   p2p_protx_ahead.py                     # an update of a masternode whose registration is in the next block: refused, but the peer that relayed it is not scored
 19   feature_v23_bundle_heights.py          # the v23 bundle's own regtest name on a running chain: three of its heights observed where the one number puts them
 19   rpc_verifychainlock.py                 # the lock-verifying RPCs
 19   p2p_epoll_eof.py                       # a short message and the peer's FIN queued together: the message is handled; both transports
