@@ -182,6 +182,7 @@ class WalletBackupTest(BitcoinTestFramework):
         balance1 = self.nodes[1].getbalance()
         balance2 = self.nodes[2].getbalance()
         balance3 = self.nodes[3].getbalance()
+        txcounts = [self.nodes[i].getwalletinfo()["txcount"] for i in range(3)]
         total = balance0 + balance1 + balance2 + balance3
 
         # At this point, there are COINBASE_MATURITY + 3 blocks for setup, then 10 rounds, then
@@ -242,6 +243,12 @@ class WalletBackupTest(BitcoinTestFramework):
             self.nodes[2].importwallet(os.path.join(self.nodes[2].datadir, 'wallet.dump'))
 
             self.sync_blocks()
+
+            # importwallet has found the rest of the transactions. It passes over those that the wallet had already, by the key
+            # that init_three() gave it, and one of these can pay to an imported key, too: that shows after a rescan.
+            assert_equal([self.nodes[i].getwalletinfo()["txcount"] for i in range(3)], txcounts)
+            for i in range(3):
+                self.nodes[i].rescanblockchain()
 
             assert_equal(self.nodes[0].getbalance(), balance0)
             assert_equal(self.nodes[1].getbalance(), balance1)
