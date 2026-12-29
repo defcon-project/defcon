@@ -284,9 +284,12 @@ void SendCoinsDialog::setModel(WalletModel *_model)
         fKeepChangeAddress = _model->getOptionsModel()->getKeepChangeAddress();
 
         QSettings settings;
-        if (fKeepChangeAddress && settings.contains("sCustomChangeAddress")) {
+        // The name is encoded, as QSettings takes a '/' in it for a group. Older versions kept one address for all wallets.
+        m_change_address_key = "sCustomChangeAddress_" + QString::fromLatin1(_model->getWalletName().toUtf8().toHex());
+        const QVariant kept_address = settings.value(m_change_address_key, settings.value("sCustomChangeAddress"));
+        if (fKeepChangeAddress && kept_address.isValid()) {
             ui->checkBoxCoinControlChange->setChecked(true);
-            ui->lineEditCoinControlChange->setText(settings.value("sCustomChangeAddress").toString());
+            ui->lineEditCoinControlChange->setText(kept_address.toString());
             coinControlChangeEdited(ui->lineEditCoinControlChange->text());
         }
 
@@ -336,8 +339,8 @@ SendCoinsDialog::~SendCoinsDialog()
 {
     QSettings settings;
     // The page for mixed coins, whose payments have no such change, was filled with the address that was kept at its start, and goes last: it would put that one back.
-    if (fKeepChangeAddress && !m_coin_control->IsUsingCoinJoin()) {
-        settings.setValue("sCustomChangeAddress", ui->lineEditCoinControlChange->text());
+    if (fKeepChangeAddress && !m_change_address_key.isEmpty() && !m_coin_control->IsUsingCoinJoin()) {
+        settings.setValue(m_change_address_key, ui->lineEditCoinControlChange->text());
     }
     settings.setValue("fFeeSectionMinimized", fFeeMinimized);
     settings.setValue("nFeeRadio", ui->groupFee->checkedId());

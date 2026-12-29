@@ -4057,10 +4057,78 @@ void AbyssTests::keptChangeAddress()
         QCOMPARE(page->findChild<QLineEdit*>("lineEditCoinControlChange")->text(), before);
     }
     ordinary->findChild<QLineEdit*>("lineEditCoinControlChange")->setText(after);
+    const QString key{"sCustomChangeAddress_" + QString::fromLatin1(fixture.model->getWalletName().toUtf8().toHex())};
+    const auto forget = interfaces::MakeHandler([key] { QSettings().remove(key); });
     ordinary.reset();
-    QCOMPARE(settings.value("sCustomChangeAddress").toString(), after);
+    QCOMPARE(settings.value(key).toString(), after);
     mixed.reset();
-    QCOMPARE(settings.value("sCustomChangeAddress").toString(), after);
+    QCOMPARE(settings.value(key).toString(), after);
+    QCOMPARE(settings.value("sCustomChangeAddress").toString(), before); // for an older version
+    // Set back while its settings are still here
+    QVERIFY(fixture.options->setData(fixture.options->index(OptionsModel::KeepChangeAddress, 0), false));
+}
+
+// Of two open wallets each keeps the change address that was set on its own page, whichever closes last. One that has none kept yet starts with the one that an older version kept for all.
+void AbyssTests::keptChangeAddressOfEachWallet()
+{
+    RestoreAppearance restore;
+    Theme("Abyss");
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    NodeContext& node = fixture.chain.m_node;
+    auto other = std::make_shared<CWallet>(node.chain.get(), node.coinjoin_loader.get(), "a/b", CreateDummyWalletDatabase());
+    AddWallet(other);
+    const auto gone = interfaces::MakeHandler([&other] { RemoveWallet(other, std::nullopt); });
+    WalletModel other_model(interfaces::MakeWallet(other), *fixture.client);
+    QSettings settings;
+    const auto key_of = [](const WalletModel& model) -> QString { return "sCustomChangeAddress_" + QString::fromLatin1(model.getWalletName().toUtf8().toHex()); };
+    const QString key{key_of(*fixture.model)}, other_key{key_of(other_model)};
+    QVERIFY(key != other_key && !other_key.contains('/'));
+    const auto put_back = interfaces::MakeHandler([key, other_key, change = settings.value("sCustomChangeAddress"), keep = settings.value("fKeepChangeAddress")] {
+        for (const auto& [name, value] : {std::make_pair(QString("sCustomChangeAddress"), change), std::make_pair(QString("fKeepChangeAddress"), keep)}) {
+            if (value.isValid()) QSettings().setValue(name, value); else QSettings().remove(name);
+        }
+        for (const QString& name : {key, other_key}) QSettings().remove(name);
+    });
+    const auto address = [](CWallet& wallet) { // of the wallet: the page asks about another one
+        CKey own;
+        own.MakeNewKey(true);
+        LegacyScriptPubKeyMan* spk_man = wallet.GetOrCreateLegacyScriptPubKeyMan();
+        LOCK2(wallet.cs_wallet, spk_man->cs_KeyStore);
+        assert(spk_man->AddKeyPubKey(own, own.GetPubKey()));
+        return QString::fromStdString(EncodeDestination(PKHash(own.GetPubKey())));
+    };
+    const auto field = [](SendCoinsDialog& page) { return page.findChild<QLineEdit*>("lineEditCoinControlChange"); };
+    QVERIFY(fixture.options->setData(fixture.options->index(OptionsModel::KeepChangeAddress, 0), true));
+    settings.remove("sCustomChangeAddress");
+    for (const bool first_closes_first : {true, false}) {
+        for (const QString& name : {key, other_key}) settings.remove(name);
+        const QString its{address(*fixture.wallet)};
+        auto page = std::make_unique<SendCoinsDialog>();
+        auto other_page = std::make_unique<SendCoinsDialog>();
+        page->setModel(fixture.model.get());
+        other_page->setModel(&other_model);
+        field(*page)->setText(its);
+        if (first_closes_first) page.reset();
+        other_page.reset();
+        page.reset();
+        SendCoinsDialog again, other_again;
+        again.setModel(fixture.model.get());
+        other_again.setModel(&other_model);
+        QCOMPARE(field(again)->text(), its);
+        QCOMPARE(field(other_again)->text(), QString());
+    }
+    // What an older version kept, for a wallet that has none of its own
+    const QString old{address(*fixture.wallet)};
+    settings.remove(key);
+    settings.setValue("sCustomChangeAddress", old);
+    {
+        SendCoinsDialog page, other_page;
+        page.setModel(fixture.model.get());
+        other_page.setModel(&other_model); // this one was left without an address above
+        QCOMPARE(field(page)->text(), old);
+        QCOMPARE(field(other_page)->text(), QString());
+    }
+    QCOMPARE(settings.value(key).toString(), old);
     // Set back while its settings are still here
     QVERIFY(fixture.options->setData(fixture.options->index(OptionsModel::KeepChangeAddress, 0), false));
 }

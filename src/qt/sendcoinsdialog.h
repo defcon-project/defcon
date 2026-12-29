@@ -110,6 +110,8 @@ private:
     bool m_not_from_mixed{false};
     bool fFeeMinimized;
     bool fKeepChangeAddress{false};
+    //! The setting that keeps the change address of this page's wallet. Empty as long as the page has no wallet.
+    QString m_change_address_key;
 
     // Process WalletModel::SendCoinsReturn and generate a pair consisting
     // of a message and message flags for use in Q_EMIT message().
