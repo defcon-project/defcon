@@ -6659,13 +6659,19 @@ void CWallet::postInitProcess()
     chain().requestMempoolTransactions(*this);
 }
 
+//! How many automatic backups of a wallet to keep: what was asked for, but ten at most, and none for 0. So it is at the start, and when an unlock turns the
+//! backups on again.
+static int WalletBackupsAsked()
+{
+    return static_cast<int>(std::clamp<int64_t>(gArgs.GetArg("-createwalletbackups", 10), 0, 10));
+}
+
 bool CWallet::InitAutoBackup()
 {
     if (gArgs.GetBoolArg("-disablewallet", DEFAULT_DISABLE_WALLET))
         return true;
 
-    nWalletBackups = gArgs.GetArg("-createwalletbackups", 10);
-    nWalletBackups = std::max(0, std::min(10, nWalletBackups.load()));
+    nWalletBackups = WalletBackupsAsked();
 
     return true;
 }
@@ -7213,7 +7219,7 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase, bool fForMixingOnl
                     TopUpKeyPool();
                     WalletLogPrintf("Keypool replenished, re-initializing automatic backups.\n");
                     int locked{-2}; // unless a backup has failed meanwhile
-                    nWalletBackups.compare_exchange_strong(locked, gArgs.GetArg("-createwalletbackups", 10));
+                    nWalletBackups.compare_exchange_strong(locked, WalletBackupsAsked());
                 }
                 return true;
             }
