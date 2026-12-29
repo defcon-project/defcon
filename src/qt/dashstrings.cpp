@@ -101,6 +101,9 @@ QT_TRANSLATE_NOOP("defcon", ""
 "report it to %s. As a workaround, you can move the file (%s) out of the way "
 "(rename, move, or delete) to have a new one created on the next start."),
 QT_TRANSLATE_NOOP("defcon", ""
+"Mixed coins are spent whole and without change. The wallet found none that "
+"pay this amount with a fee of at most %s %s. Please try another amount."),
+QT_TRANSLATE_NOOP("defcon", ""
 "More than one onion bind address is provided. Using %s for the automatically "
 "created Tor onion service."),
 QT_TRANSLATE_NOOP("defcon", ""
@@ -143,7 +146,21 @@ QT_TRANSLATE_NOOP("defcon", ""
 "space, run a full -reindex, otherwise ignore this error. This error message "
 "will not be displayed again."),
 QT_TRANSLATE_NOOP("defcon", ""
+"The new passphrase may not have been saved. Do not throw away any passphrase "
+"of this wallet: one of them opens it."),
+QT_TRANSLATE_NOOP("defcon", ""
+"The node did not accept the payment: %s. It stays in the list of "
+"transactions and keeps its coins, and it can still be confirmed. Abandoning "
+"it there frees its coins, but does not call it back: if you pay again, now "
+"or later, you can pay twice."),
+QT_TRANSLATE_NOOP("defcon", ""
+"The payment was not sent: a transaction whose coins it spends was removed "
+"from the wallet meanwhile. Please try again."),
+QT_TRANSLATE_NOOP("defcon", ""
 "The transaction amount is too small to send after the fee has been deducted"),
+QT_TRANSLATE_NOOP("defcon", ""
+"The wallet has this very payment already. Look at it in the list of "
+"transactions before you pay again."),
 QT_TRANSLATE_NOOP("defcon", ""
 "This error could occur if this wallet was not shutdown cleanly and was last "
 "loaded using a build with a newer version of Berkeley DB. If so, please use "
@@ -199,6 +216,15 @@ QT_TRANSLATE_NOOP("defcon", ""
 "addnode."),
 QT_TRANSLATE_NOOP("defcon", ""
 "Warning: Private keys detected in wallet {%s} with disabled private keys"),
+QT_TRANSLATE_NOOP("defcon", ""
+"Warning: Version %s has been mandatory since block %d, and this node runs "
+"%s. It may no longer follow the network: update it."),
+QT_TRANSLATE_NOOP("defcon", ""
+"Warning: Version %s is mandatory from block %d (blocks left: %d), and this "
+"node runs %s. Update it before that block."),
+QT_TRANSLATE_NOOP("defcon", ""
+"Warning: Version %s, which this node runs, has been withdrawn. Install "
+"another version."),
 QT_TRANSLATE_NOOP("defcon", ""
 "Warning: We do not appear to fully agree with our peers! You may need to "
 "upgrade, or other nodes may need to upgrade."),
@@ -357,8 +383,12 @@ QT_TRANSLATE_NOOP("defcon", "Submitted to masternode, waiting in queue %s"),
 QT_TRANSLATE_NOOP("defcon", "Synchronization finished"),
 QT_TRANSLATE_NOOP("defcon", "Synchronizing blockchain…"),
 QT_TRANSLATE_NOOP("defcon", "Synchronizing governance objects…"),
+QT_TRANSLATE_NOOP("defcon", "The mixed coins can make up %s %s."),
+QT_TRANSLATE_NOOP("defcon", "The mixed coins can make up %s or %s %s."),
+QT_TRANSLATE_NOOP("defcon", "The payment was not sent: it could not be saved in the wallet file."),
 QT_TRANSLATE_NOOP("defcon", "The specified config file %s does not exist"),
 QT_TRANSLATE_NOOP("defcon", "The transaction amount is too small to pay the fee"),
+QT_TRANSLATE_NOOP("defcon", "The wallet is not fully unlocked. Unlock it fully to send."),
 QT_TRANSLATE_NOOP("defcon", "The wallet will avoid paying less than the minimum relay fee."),
 QT_TRANSLATE_NOOP("defcon", "This is expected because you are running a pruned node."),
 QT_TRANSLATE_NOOP("defcon", "This is the minimum transaction fee you pay on every transaction."),
