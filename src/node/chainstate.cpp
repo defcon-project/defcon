@@ -503,6 +503,7 @@ std::optional<ChainstateLoadingError> LoadChainstate(bool fReset,
             if (chainstate->NeedsTxVersionRevalidation()) {
                 return ChainstateLoadingError::ERROR_TX_VERSIONS_NEED_REVALIDATION;
             }
+            if (shutdown_requested && shutdown_requested()) return ChainstateLoadingError::SHUTDOWN_PROBED;
         }
         // The kept block index must not hold a refusal that an earlier version stored at or above the v23.1
         // height. Under -reindex-chainstate this was asked above, before anything was wiped, and is not
