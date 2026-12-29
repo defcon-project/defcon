@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Importi maggiori&lt;/b&gt;&lt;p&gt;Per le somme più elevate sono disponibili altri tre importi (100.001, 1000.01 e 10000.1 DFCN). %1 Da quel momento, se il saldo obiettivo è di almeno 2 000 DFCN, il portafoglio crea anche monete di questi importi per raggiungerlo. Destina agli importi standard al massimo circa 600 DFCN, a meno che non ne possieda già di più in questi importi. Ogni moneta viene creata con i fondi di un solo indirizzo. Se nessun indirizzo dispone di fondi sufficienti per creare una moneta di un importo maggiore, la somma corrispondente viene suddivisa in importi standard. Lo stesso vale per la parte che supera il limite di 1 000 monete per ciascun importo maggiore. Il portafoglio dà la precedenza ai fondi che non partecipano allo staking. Quando suddivide una moneta che partecipa allo staking, la parte rimanente può tornare a parteciparvi dopo circa un'ora, se il suo valore è ancora sufficiente.&lt;/p&gt;&lt;p&gt;Finché il mixing è attivo, il portafoglio esegue il mixing di ogni moneta di questi importi che detiene su un proprio indirizzo P2PKH, indipendentemente dal saldo obiettivo. Per escludere una moneta, bloccala prima di avviare il mixing. In «Opzioni…» seleziona «Abilita le funzioni di controllo delle monete», poi usa «Input…» nella pagina Invia.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Il portafoglio usa fondi ordinari non mixati per creare le garanzie del mixing di questi importi. Se non ne restano per coprire queste garanzie, il mixing di questi importi potrebbe dover attendere.&lt;/li&gt;&lt;li&gt;Un normale pagamento può spendere queste monete come qualsiasi altra moneta, che abbiano completato il mixing o meno. Prima di avviare il mixing, blocca le monete che vuoi conservare. In alternativa, scegli tu quelle da usare per il pagamento. Mentre il mixing è in corso, scegli monete il cui valore non corrisponda né a un importo standard né a uno degli importi maggiori. Se una moneta di uno di questi importi è in attesa del mixing, non bloccarla e non spenderla finché la sua sessione non è terminata. Se la sessione perde la sua moneta, potresti perdere la garanzia.&lt;/li&gt;&lt;li&gt;Una sessione richiede che altri portafogli eseguano contemporaneamente il mixing dello stesso importo. Per le monete degli importi maggiori, l'attesa per i cicli di mixing può quindi essere più lunga.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Quanto sottoporre a mixing&lt;/b&gt;&lt;p&gt;Gli importi standard arrivano al massimo a circa 10 DFCN, quindi da soli sono adatti alle somme più piccole. Un pagamento può includere solo un numero limitato di monete. Con monete degli importi standard si possono quindi inviare al massimo circa 6 700 DFCN in un solo pagamento.&lt;/p&gt;&lt;p&gt;Il portafoglio sceglie automaticamente come saldo obiettivo, tra 1 000, 10 000 e 100 000 DFCN, il valore più alto che non supera un decimo del tuo saldo. Se tutti e tre i valori superano questa soglia, sceglie 1 000 DFCN. Sono escluse dal calcolo le monete bloccate da te o vincolate come garanzia di un masternode. In «Opzioni…» puoi impostare un altro saldo obiettivo, fino a 1 000 000 DFCN. Per un saldo obiettivo di almeno 2 000 DFCN, il portafoglio crea anche monete degli importi maggiori non appena ha inizio il mixing di questi importi. Le monete da mixare non partecipano allo staking. Se una moneta viene suddivisa per crearle, anche la parte rimanente è esclusa dallo staking se il suo valore è inferiore al minimo richiesto, pari a 10 000 DFCN sulla rete principale.&lt;/p&gt;&lt;p&gt;Di norma un pagamento dal saldo %1 non genera resto. La somma delle monete mescolate deve coprire la cifra da inviare. L'eventuale eccedenza va alla commissione, che per impostazione predefinita non può superare 1.1 DFCN. Se usi monete degli importi maggiori, disattiva l'opzione «Sottrae la commissione dall'importo» per ogni destinatario e invia una somma leggermente inferiore al totale delle monete. La differenza costituisce la commissione, quindi deve coprire la normale commissione di rete e rientrare nel limite previsto dal portafoglio per le commissioni. In alternativa, tieni da parte monete degli importi standard per coprire la somma mancante. Se con le monete disponibili non si riesce a ottenere la somma necessaria, di solito il portafoglio può effettuare il pagamento con resto. Il resto ti viene restituito sotto forma di fondi non mixati. Prima di procedere, il portafoglio ti chiede conferma.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Quanto sottoporre a mixing&lt;/b&gt;&lt;p&gt;Gli importi standard arrivano al massimo a circa 10 DFCN, quindi da soli sono adatti alle somme più piccole. Un pagamento può includere solo un numero limitato di monete. Con monete degli importi standard si possono quindi inviare al massimo circa 6 700 DFCN in un solo pagamento.&lt;/p&gt;&lt;p&gt;Il portafoglio sceglie automaticamente come saldo obiettivo, tra 1 000, 10 000 e 100 000 DFCN, il valore più alto che non supera un decimo del tuo saldo. Se tutti e tre i valori superano questa soglia, sceglie 1 000 DFCN. Sono escluse dal calcolo le monete bloccate da te o vincolate come garanzia di un masternode. In «Opzioni…» puoi impostare un altro saldo obiettivo, fino a 1 000 000 DFCN. Per un saldo obiettivo di almeno 2 000 DFCN, il portafoglio crea anche monete degli importi maggiori non appena ha inizio il mixing di questi importi. Le monete da mixare non partecipano allo staking. Se una moneta viene suddivisa per crearle, anche la parte rimanente è esclusa dallo staking se il suo valore è inferiore al minimo richiesto, pari a 10 000 DFCN sulla rete principale.&lt;/p&gt;&lt;p&gt;Di norma un pagamento dal saldo %1 non genera resto. La somma delle monete mescolate deve coprire la cifra da inviare. L'eventuale eccedenza va alla commissione, che per impostazione predefinita non può superare 0.1 DFCN più l'uno per cento del pagamento, né in ogni caso 1.1 DFCN. Se usi monete degli importi maggiori, disattiva l'opzione «Sottrae la commissione dall'importo» per ogni destinatario e invia una somma leggermente inferiore al totale delle monete. La differenza costituisce la commissione, quindi deve coprire la normale commissione di rete e rientrare nel limite previsto dal portafoglio per le commissioni. In alternativa, tieni da parte monete degli importi standard per coprire la somma mancante. Se con le monete disponibili non si riesce a ottenere la somma necessaria, di solito il portafoglio può effettuare il pagamento con resto. Il resto ti viene restituito sotto forma di fondi non mixati. Prima di procedere, il portafoglio ti chiede conferma.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Verrà rimossa solo la voce dall'elenco. Se l'indirizzo è stato importato nel p
         <translation>Abilita il server R&amp;PC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Se impostare la sottrazione della commissione dall'importo come impostazione predefinita o meno.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Sottrai &amp;commissione dall'importo per impostazione predefinita</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Indica se mantenere l'indirizzo di resto personalizzato specificato.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Verrà rimossa solo la voce dall'elenco. Se l'indirizzo è stato importato nel p
     <message>
         <source>Target</source>
         <translation>Obiettivo</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Crea fino a questo numero di input per ciascun importo denominato. &lt;br/&gt;Abbassa questo numero se desideri meno denominazioni più piccole.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Prova a creare almeno questo numero di input per ciascun importo standard.&lt;br/&gt;Abbassa questo numero se desideri meno denominazioni più piccole.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Crea fino a questo numero di input per ciascun importo standard, tranne il più grande, 10.0001 DFCN.&lt;br/&gt;Abbassa questo numero se desideri meno denominazioni più piccole.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>nella mempool</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Sono escluse le monete non ancora mature o troppo recenti, quelle di importo inferiore al minimo o superiore al massimo per lo staking e quelle di importo esattamente pari alla garanzia di un masternode o a un importo CoinJoin, come 10000.1. Lo stesso vale per le monete di un indirizzo che tieni escluso dallo staking.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 monete da %2, in tutto %3, non sono mai state mixate. Pochi altri mixano monete di quell'importo, quindi mixarle tutte può richiedere molto tempo.&lt;br&gt;&lt;br&gt;Vuoi prima riconvertirle in fondi normali? Se ne potranno poi ricavare monete più grandi per il tuo saldo obiettivo. La commissione è di %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Ricerca di monete idonee allo staking.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Sono escluse le monete non ancora mature o troppo recenti, quelle di importo inferiore al minimo o superiore al massimo per lo staking e quelle di importo esattamente pari alla garanzia di un masternode o a un importo CoinJoin, come 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Per ulteriori informazioni sull'utilizzo di questa console, digitare %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Con questo pagamento spendi %n moneta che il portafoglio considera completamente mixata.</numerusform><numerusform>Con questo pagamento spendi %n monete che il portafoglio considera completamente mixate.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Rispetto all'importo da inviare, la commissione è pari al %1%.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

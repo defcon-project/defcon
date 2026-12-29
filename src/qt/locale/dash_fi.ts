@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Suuremmat nimellisarvot&lt;/b&gt;&lt;p&gt;Suurempia rahamääriä varten on kolme muuta nimellisarvoa: 100.001, 1000.01 ja 10000.1 DFCN. %1 Siitä lähtien lompakkosi luo myös näiden nimellisarvojen kolikoita, jos haluttu saldo on vähintään 2 000 DFCN. Vakionimellisarvojen kolikoita se luo tällöin enintään noin 600 DFCN:n arvosta, ellei niitä ole jo enemmän. Kukin kolikko luodaan yhden osoitteen varoista. Kutakin suurempaa nimellisarvoa luodaan enintään 1 000 kolikkoa. Tämän rajan ylittävä osuus sekä se osuus, johon minkään yksittäisen osoitteen varat eivät riitä, luodaan myös vakionimellisarvoina. Ensisijaisesti käytetään varoja, jotka eivät osallistu stakingiin. Jos lompakko jakaa stakingiin osallistuvan kolikon, siitä jäljelle jäävä osa voi osallistua stakingiin uudelleen noin tunnin kuluttua, jos se on yhä riittävän suuri.&lt;/p&gt;&lt;p&gt;Kun sekoitus on käytössä, lompakkosi sekoittaa kaikki näiden nimellisarvojen kolikot, joita sillä on omissa P2PKH-osoitteissaan. Haluttu saldo ei vaikuta tähän. Jos haluat jättää kolikon sekoituksen ulkopuolelle, lukitse se ennen sekoituksen aloittamista. Ota asetuksissa käyttöön kolikkokontrollin ominaisuudet ja käytä sitten Lähetä-sivun toimintoa ”Syötteet…”.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Lompakkosi luo näiden nimellisarvojen sekoitusvakuudet tavallisesta, sekoittamattomasta rahasta. Jos tällaista rahaa ei ole enää jäljellä vakuuksia varten, näiden nimellisarvojen sekoitus voi joutua odottamaan.&lt;/li&gt;&lt;li&gt;Tavallinen maksu voi käyttää näitä kolikoita muiden kolikoiden tapaan riippumatta siitä, onko ne sekoitettu. Lukitse säilytettävät kolikot ennen sekoituksen aloittamista tai valitse maksussa käytettävät kolikot itse. Kun sekoitus on käynnissä, valitse kolikoita, joiden arvo ei vastaa mitään vakionimellisarvoa eikä suurempaa nimellisarvoa. Jos vakionimellisarvon tai suuremman nimellisarvon kolikko odottaa sekoitusta, älä lukitse äläkä käytä sitä, ennen kuin sen istunto on päättynyt. Jos istunto menettää kolikkonsa, voit menettää vakuuden.&lt;/li&gt;&lt;li&gt;Istuntoon tarvitaan muita lompakoita, jotka sekoittavat samaa nimellisarvoa samaan aikaan. Siksi suurempi nimellisarvo voi joutua odottamaan kierroksiaan pidempään.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Kuinka paljon kannattaa sekoittaa?&lt;/b&gt;&lt;p&gt;Vakionimellisarvot ovat enintään noin 10 DFCN, joten yksinään ne sopivat pienempiin rahamääriin. Yhteen maksuun mahtuu vain rajallinen määrä kolikoita. Pelkillä vakionimellisarvojen kolikoilla voi maksaa kerralla enintään noin 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Lompakkosi valitsee halutun saldon itse. Vaihtoehdot ovat 1 000, 10 000 ja 100 000 DFCN. Lompakko valitsee näistä suurimman määrän, joka on enintään kymmenesosa saldostasi. Jos pieninkin määrä ylittää tämän rajan, lompakko valitsee 1 000 DFCN. Laskennassa ei oteta huomioon itse lukitsemiasi eikä masternoden vakuudeksi lukittuja kolikoita. Voit määrittää asetuksissa halutuksi saldoksi myös muun määrän, kuitenkin enintään 1 000 000 DFCN. Jos haluttu saldo on vähintään 2 000 DFCN, lompakkosi luo sitä varten myös suurempien nimellisarvojen kolikoita, kun niiden sekoitus on alkanut. Sekoitettavaksi tarkoitetut kolikot eivät osallistu stakingiin. Jos niitä varten jaetusta kolikosta jää jäljelle vähimmäispanosta pienempi määrä, sekään ei osallistu stakingiin. Pääverkossa vähimmäispanos on 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Kun maksat %1-saldostasi, et yleensä saa vaihtorahaa. Sekoitettujen kolikoiden yhteisarvon on katettava lähettämäsi määrä. Ylijäämä menee siirtomaksuun, joka voi oletuksena olla enintään 1.1 DFCN. Kun käytät suurempien nimellisarvojen kolikoita, poista ”Vähennä siirtomaksu lähetettävästä määrästä” käytöstä jokaisen vastaanottajan kohdalla ja lähetä hieman kolikoiden yhteisarvoa pienempi määrä. Erotus on siirtomaksu, joten sen on katettava tavallinen verkkomaksu ja pysyttävä lompakon siirtomaksurajan sisällä. Voit myös pitää vakionimellisarvojen kolikoita loppuosan kattamiseen. Jos kolikoiden yhteisarvo ei täsmää, lompakkosi voi yleensä maksaa niin, että saat vaihtorahaa. Vaihtoraha palautuu sekoittamattomana. Lompakko kysyy ensin lupaasi.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Kuinka paljon kannattaa sekoittaa?&lt;/b&gt;&lt;p&gt;Vakionimellisarvot ovat enintään noin 10 DFCN, joten yksinään ne sopivat pienempiin rahamääriin. Yhteen maksuun mahtuu vain rajallinen määrä kolikoita. Pelkillä vakionimellisarvojen kolikoilla voi maksaa kerralla enintään noin 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Lompakkosi valitsee halutun saldon itse. Vaihtoehdot ovat 1 000, 10 000 ja 100 000 DFCN. Lompakko valitsee näistä suurimman määrän, joka on enintään kymmenesosa saldostasi. Jos pieninkin määrä ylittää tämän rajan, lompakko valitsee 1 000 DFCN. Laskennassa ei oteta huomioon itse lukitsemiasi eikä masternoden vakuudeksi lukittuja kolikoita. Voit määrittää asetuksissa halutuksi saldoksi myös muun määrän, kuitenkin enintään 1 000 000 DFCN. Jos haluttu saldo on vähintään 2 000 DFCN, lompakkosi luo sitä varten myös suurempien nimellisarvojen kolikoita, kun niiden sekoitus on alkanut. Sekoitettavaksi tarkoitetut kolikot eivät osallistu stakingiin. Jos niitä varten jaetusta kolikosta jää jäljelle vähimmäispanosta pienempi määrä, sekään ei osallistu stakingiin. Pääverkossa vähimmäispanos on 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Kun maksat %1-saldostasi, et yleensä saa vaihtorahaa. Sekoitettujen kolikoiden yhteisarvon on katettava lähettämäsi määrä. Ylijäämä menee siirtomaksuun, joka voi oletuksena olla enintään 0.1 DFCN plus yksi prosentti maksettavasta summasta eikä koskaan yli 1.1 DFCN. Kun käytät suurempien nimellisarvojen kolikoita, poista ”Vähennä siirtomaksu lähetettävästä määrästä” käytöstä jokaisen vastaanottajan kohdalla ja lähetä hieman kolikoiden yhteisarvoa pienempi määrä. Erotus on siirtomaksu, joten sen on katettava tavallinen verkkomaksu ja pysyttävä lompakon siirtomaksurajan sisällä. Voit myös pitää vakionimellisarvojen kolikoita loppuosan kattamiseen. Jos kolikoiden yhteisarvo ei täsmää, lompakkosi voi yleensä maksaa niin, että saat vaihtorahaa. Vaihtoraha palautuu sekoittamattomana. Lompakko kysyy ensin lupaasi.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Vain luettelomerkintä poistetaan. Jos osoite on tuotu lompakkoon, sen seuranta 
         <translation>Ota &amp;RPC-palvelin käyttöön</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Vähennetäänkö siirtomaksu oletuksena lähetettävästä määrästä.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Vähennä &amp;siirtomaksu oletuksena lähetettävästä määrästä</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Säilytetäänkö määritetty mukautettu vaihtorahaosoite.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Vain luettelomerkintä poistetaan. Jos osoite on tuotu lompakkoon, sen seuranta 
     <message>
         <source>Target</source>
         <translation>Tavoite</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Luo enintään näin monta syötettä kutakin nimellisarvoa kohti.&lt;br/&gt;Pienennä tätä lukua, jos haluat vähemmän pieniä nimellisarvoja.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Pyri luomaan vähintään näin monta syötettä kutakin vakionimellisarvoa kohti.&lt;br/&gt;Pienennä tätä lukua, jos haluat vähemmän pieniä nimellisarvoja.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Luo enintään näin monta syötettä kutakin vakionimellisarvoa kohti, lukuun ottamatta suurinta, 10.0001 DFCN:n nimellisarvoa.&lt;br/&gt;Pienennä tätä lukua, jos haluat vähemmän pieniä nimellisarvoja.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>muistivarannossa</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Kolikko ei osallistu stakingiin, jos se on kypsymätön tai liian nuori tai jos sen arvo alittaa vähimmäispanoksen, ylittää enimmäispanoksen tai vastaa täsmälleen masternoden vakuutta tai jotakin CoinJoin-nimellisarvoa (esimerkiksi 10000.1). Stakingiin eivät osallistu myöskään kolikot osoitteessa, jonka olet sulkenut pois stakingista.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 kolikkoa (à %2, yhteensä %3) ei ole koskaan sekoitettu. Harva muu sekoittaa tämän arvoisia kolikoita, joten niiden kaikkien sekoittaminen voi kestää hyvin kauan.&lt;br&gt;&lt;br&gt;Muutetaanko ne ensin takaisin tavalliseksi rahaksi? Siitä voidaan sitten luoda suurempia kolikoita haluttua saldoa varten. Siirtomaksu on %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Etsitään stakingiin soveltuvia kolikoita.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Kolikko ei osallistu stakingiin, jos se on kypsymätön tai liian nuori tai jos sen arvo alittaa vähimmäispanoksen, ylittää enimmäispanoksen tai vastaa täsmälleen masternoden vakuutta tai jotakin CoinJoin-nimellisarvoa (esimerkiksi 10000.1).</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Saat lisätietoja konsolin käytöstä kirjoittamalla %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Tähän maksuun käytetään %n kolikko, jonka tämä lompakko katsoo täysin sekoitetuksi.</numerusform><numerusform>Tähän maksuun käytetään %n kolikkoa, jotka tämä lompakko katsoo täysin sekoitetuiksi.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Siirtomaksu on %1 % lähetettävästä määrästä.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

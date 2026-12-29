@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Vyššie nominálne hodnoty&lt;/b&gt;&lt;p&gt;Pre väčšie sumy sú k dispozícii ďalšie tri nominálne hodnoty: 100.001, 1000.01 a 10000.1 DFCN. %1 Odvtedy pri cieľovom zostatku aspoň 2 000 DFCN peňaženka na jeho dosiahnutie vytvára aj mince týchto nominálnych hodnôt. V štandardných nominálnych hodnotách vytvorí najviac približne 600 DFCN, ak v nich už nemá viac. Každú mincu vytvorí z prostriedkov na jednej adrese. Ak na niektorú mincu nestačia prostriedky na žiadnej jednotlivej adrese, príslušnú sumu peňaženka rozdelí na štandardné nominálne hodnoty. Pri každej vyššej nominálnej hodnote takto rozdelí aj sumu nad limit 1 000 mincí. Prednostne použije prostriedky, ktoré sa nezapájajú do stakingu. Ak rozdelí mincu zapojenú do stakingu, zvyšná časť mince sa môže približne po hodine znova zapojiť do stakingu, ak má ešte dostatočnú hodnotu.&lt;/p&gt;&lt;p&gt;Pri zapnutom miešaní peňaženka bez ohľadu na cieľový zostatok mieša každú mincu týchto nominálnych hodnôt, ktorú má na vlastnej adrese P2PKH. Ak chcete mincu z miešania vynechať, zamknite ju pred spustením miešania: v okne Možnosti zapnite voľbu „Povoliť možnosti kontroly mincí“ a potom na stránke Odoslať použite Vstupy…&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Zaisťovacie vklady na miešanie týchto nominálnych hodnôt vytvára peňaženka z bežných nezmiešaných prostriedkov. Ak jej už na tieto vklady žiadne nezostali, miešanie týchto nominálnych hodnôt sa môže oneskoriť.&lt;/li&gt;&lt;li&gt;Pri bežnej platbe sa tieto mince môžu minúť ako ktorékoľvek iné bez ohľadu na to, či sú zmiešané. Mince, ktoré si chcete ponechať, zamknite pred spustením miešania alebo sami vyberte mince na platbu. Kým prebieha miešanie, vyberajte mince, ktoré nemajú štandardnú ani vyššiu nominálnu hodnotu. Mincu s niektorou z týchto nominálnych hodnôt, ktorá čaká na zmiešanie, nezamykajte ani nemíňajte, kým sa jej relácia neskončí. Ak relácia príde o mincu, môžete prísť o zaisťovací vklad.&lt;/li&gt;&lt;li&gt;Relácia potrebuje ďalšie peňaženky, ktoré v rovnakom čase miešajú rovnakú nominálnu hodnotu. Pri vyššej nominálnej hodnote preto môže čakanie na jednotlivé kolá trvať dlhšie.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Akú sumu miešať&lt;/b&gt;&lt;p&gt;Štandardné nominálne hodnoty dosahujú najviac približne 10 DFCN, takže samy osebe sú vhodné na menšie sumy. Počet mincí v jednej platbe je obmedzený: jednou platbou z mincí štandardných nominálnych hodnôt možno zaplatiť najviac približne 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Peňaženka si sama zvolí cieľový zostatok zo súm 1 000, 10 000 a 100 000 DFCN. Vyberie najvyššiu z týchto súm, ktorá nepresahuje desatinu vášho zostatku. Ak je zostatok na to príliš nízky, zvolí 1 000 DFCN. Mince, ktoré ste zamkli vy alebo ktoré sú zamknuté ako zaisťovací vklad masternódu, sa nezapočítavajú. V okne Možnosti môžete nastaviť iný cieľ až do výšky 1 000 000 DFCN. Po spustení miešania vyšších nominálnych hodnôt vytvára peňaženka pri cieli aspoň 2 000 DFCN aj mince týchto hodnôt. Mince určené na miešanie sa nezapájajú do stakingu. Do stakingu sa nezapája ani zvyšná časť mince rozdelenej na ich vytvorenie, ak je táto časť menšia ako minimálny vklad na staking (v hlavnej sieti 10 000 DFCN).&lt;/p&gt;&lt;p&gt;Pri platbe zo zostatku %1 sa zvyčajne nevracia žiadny výdavok. Súčet hodnôt zmiešaných mincí musí pokryť odosielanú sumu. Zvyšná časť pripadne na poplatok, ktorý môže byť v predvolenom nastavení najviac 1.1 DFCN. Pri minciach vyšších nominálnych hodnôt vypnite pre každého príjemcu možnosť „Odpočítať poplatok od sumy“ a odošlite o niečo menej, ako je súčet hodnôt mincí. Rozdiel tvorí poplatok, takže musí pokryť bežný sieťový poplatok a neprekročiť limit poplatku peňaženky. Alebo si ponechajte mince štandardných nominálnych hodnôt na doplnenie zvyšnej sumy. Ak sa z mincí nedá zostaviť potrebná suma, peňaženka zvyčajne môže zaplatiť aj s výdavkom, ktorý sa vám vráti v podobe nezmiešaných prostriedkov. Najprv sa vás na to opýta.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Akú sumu miešať&lt;/b&gt;&lt;p&gt;Štandardné nominálne hodnoty dosahujú najviac približne 10 DFCN, takže samy osebe sú vhodné na menšie sumy. Počet mincí v jednej platbe je obmedzený: jednou platbou z mincí štandardných nominálnych hodnôt možno zaplatiť najviac približne 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Peňaženka si sama zvolí cieľový zostatok zo súm 1 000, 10 000 a 100 000 DFCN. Vyberie najvyššiu z týchto súm, ktorá nepresahuje desatinu vášho zostatku. Ak je zostatok na to príliš nízky, zvolí 1 000 DFCN. Mince, ktoré ste zamkli vy alebo ktoré sú zamknuté ako zaisťovací vklad masternódu, sa nezapočítavajú. V okne Možnosti môžete nastaviť iný cieľ až do výšky 1 000 000 DFCN. Po spustení miešania vyšších nominálnych hodnôt vytvára peňaženka pri cieli aspoň 2 000 DFCN aj mince týchto hodnôt. Mince určené na miešanie sa nezapájajú do stakingu. Do stakingu sa nezapája ani zvyšná časť mince rozdelenej na ich vytvorenie, ak je táto časť menšia ako minimálny vklad na staking (v hlavnej sieti 10 000 DFCN).&lt;/p&gt;&lt;p&gt;Pri platbe zo zostatku %1 sa zvyčajne nevracia žiadny výdavok. Súčet hodnôt zmiešaných mincí musí pokryť odosielanú sumu. Zvyšná časť pripadne na poplatok, ktorý môže byť v predvolenom nastavení najviac 0.1 DFCN plus jedno percento zo sumy platby, no nikdy nie viac ako 1.1 DFCN. Pri minciach vyšších nominálnych hodnôt vypnite pre každého príjemcu možnosť „Odpočítať poplatok od sumy“ a odošlite o niečo menej, ako je súčet hodnôt mincí. Rozdiel tvorí poplatok, takže musí pokryť bežný sieťový poplatok a neprekročiť limit poplatku peňaženky. Alebo si ponechajte mince štandardných nominálnych hodnôt na doplnenie zvyšnej sumy. Ak sa z mincí nedá zostaviť potrebná suma, peňaženka zvyčajne môže zaplatiť aj s výdavkom, ktorý sa vám vráti v podobe nezmiešaných prostriedkov. Najprv sa vás na to opýta.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Odstráni sa iba položka zo zoznamu. Ak bola adresa importovaná do peňaženky
         <translation>Zapnúť server &amp;RPC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Určuje, či sa má poplatok predvolene odpočítať od sumy.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Predvolene odpočítať &amp;poplatok od sumy</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Určuje, či sa má zachovať zadaná vlastná adresa pre výdavok.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Odstráni sa iba položka zo zoznamu. Ak bola adresa importovaná do peňaženky
     <message>
         <source>Target</source>
         <translation>Cieľ</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Vytvoriť najviac tento počet vstupov pre každú nominálnu hodnotu.&lt;br/&gt;Ak chcete menej mincí menších nominálnych hodnôt, znížte tento počet.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Pokúsiť sa vytvoriť aspoň tento počet vstupov pre každú štandardnú nominálnu hodnotu.&lt;br/&gt;Ak chcete menej mincí menších nominálnych hodnôt, znížte tento počet.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Vytvoriť najviac tento počet vstupov pre každú štandardnú nominálnu hodnotu okrem najväčšej, 10.0001 DFCN.&lt;br/&gt;Ak chcete menej mincí menších nominálnych hodnôt, znížte tento počet.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>v mempoole</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Mince sa do stakingu nezapájajú, ak sú ešte nezrelé alebo príliš mladé, ak je ich hodnota nižšia ako minimálny vklad na staking alebo vyššia ako maximálny vklad, prípadne ak sa presne rovná zaisťovaciemu vkladu masternódu alebo niektorej z nominálnych hodnôt CoinJoin, napríklad 10000.1. Do stakingu sa nezapájajú ani mince na adrese, ktorú ste z neho vylúčili.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>Mince po %2, ktoré ešte nikdy neboli zmiešané: %1, spolu %3. Mince s touto hodnotou mieša len málo ďalších používateľov, preto môže zmiešanie všetkých trvať veľmi dlho.&lt;br&gt;&lt;br&gt;Chcete ich najprv premeniť späť na bežné prostriedky? Potom z nich možno vytvoriť väčšie mince pre váš cieľový zostatok. Poplatok je %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Hľadajú sa mince na staking.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Mince sa do stakingu nezapájajú, ak sú ešte nezrelé alebo príliš mladé, ak je ich hodnota nižšia ako minimálny vklad na staking alebo vyššia ako maximálny vklad, prípadne ak sa presne rovná zaisťovaciemu vkladu masternódu alebo niektorej z nominálnych hodnôt CoinJoin, napríklad 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Prehľad dostupných príkazov zobrazíte zadaním %5.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Pri tejto platbe sa minie %n minca, ktorú táto peňaženka považuje za úplne zmiešanú.</numerusform><numerusform>Pri tejto platbe sa minú %n mince, ktoré táto peňaženka považuje za úplne zmiešané.</numerusform><numerusform>Pri tejto platbe sa minie %n mincí, ktoré táto peňaženka považuje za úplne zmiešané.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Poplatok predstavuje %1% z odosielanej sumy.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

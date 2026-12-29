@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Pecahan yang lebih besar&lt;/b&gt;&lt;p&gt;Untuk jumlah yang lebih besar, tersedia tiga pecahan tambahan, yaitu 100.001, 1000.01, dan 10000.1 DFCN. %1 Mulai saat itu, jika Target saldo setidaknya 2 000 DFCN, dompet Anda juga membuat koin dengan pecahan tersebut untuk memenuhi target itu. Dompet membuat koin pecahan standar dengan nilai total paling tinggi sekitar 600 DFCN, kecuali jika nilai total koin pecahan standar yang sudah dimilikinya melebihi jumlah itu. Setiap koin dibuat dari dana di satu alamat. Jika tidak ada satu pun alamat dengan dana yang cukup untuk membuat suatu koin, dompet juga menggunakan pecahan standar untuk jumlah itu. Hal yang sama berlaku untuk bagian yang melebihi 1 000 koin untuk setiap pecahan yang lebih besar. Dompet mengutamakan dana yang tidak digunakan untuk staking. Jika dompet memecah koin yang digunakan untuk staking, sisa koin itu dapat digunakan lagi untuk staking setelah sekitar satu jam asalkan nilainya masih cukup besar.&lt;/p&gt;&lt;p&gt;Selama pencampuran aktif, dompet Anda mencampur setiap koin dengan salah satu pecahan tersebut yang disimpannya di alamat P2PKH miliknya sendiri, berapa pun target saldonya. Agar suatu koin tidak ikut dicampur, kunci koin itu sebelum Anda memulai pencampuran. Untuk menguncinya, pilih Aktifkan fitur kontrol koin di Opsi…, lalu gunakan Masukan… di halaman Kirim.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Dompet Anda membuat jaminan pencampuran untuk pecahan tersebut dari dana biasa yang belum dicampur. Jika tidak ada lagi dana seperti itu untuk jaminan, pencampuran pecahan tersebut mungkin harus menunggu.&lt;/li&gt;&lt;li&gt;Dalam pembayaran biasa, koin tersebut dapat dibelanjakan seperti koin lainnya, baik sudah dicampur maupun belum. Kunci koin yang ingin Anda simpan sebelum memulai pencampuran, atau pilih sendiri koin yang akan digunakan untuk pembayaran. Selama pencampuran berlangsung, pilih koin yang nilainya tidak sama dengan pecahan standar maupun pecahan yang lebih besar. Jika koin dengan salah satu pecahan tersebut sedang menunggu untuk dicampur, jangan mengunci atau membelanjakannya sampai sesinya berakhir. Jika koin itu tidak lagi tersedia untuk sesi tersebut, Anda bisa kehilangan jaminan.&lt;/li&gt;&lt;li&gt;Sebuah sesi memerlukan dompet lain yang mencampur pecahan yang sama pada saat yang sama. Karena itu, koin dengan pecahan yang lebih besar mungkin harus menunggu lebih lama untuk menjalani putaran pencampuran.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Berapa banyak yang perlu dicampur?&lt;/b&gt;&lt;p&gt;Nilai pecahan standar paling tinggi sekitar 10 DFCN. Jika digunakan tanpa pecahan lain, pecahan standar cocok untuk jumlah yang lebih kecil. Jumlah koin dalam satu pembayaran terbatas, sehingga nilai satu pembayaran dengan koin pecahan standar paling tinggi sekitar 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Dompet Anda memilih sendiri Target saldo dari tiga nilai, yaitu 1 000, 10 000, atau 100 000 DFCN. Dompet memilih nilai terbesar yang tidak melebihi sepersepuluh saldo Anda. Jika ketiganya melebihi sepersepuluh saldo Anda, dompet memilih 1 000 DFCN. Koin yang Anda kunci atau yang dikunci sebagai jaminan masternode tidak ikut dihitung. Di Opsi…, Anda dapat menetapkan target lain hingga 1 000 000 DFCN. Untuk target mulai dari 2 000 DFCN, dompet Anda juga membuat koin dengan pecahan yang lebih besar untuk memenuhi target itu setelah pencampuran pecahan tersebut dimulai. Koin yang akan dicampur tidak digunakan untuk staking. Jika nilai sisa koin yang dipecah untuk membuatnya di bawah batas minimum staking, sisa itu juga tidak digunakan untuk staking. Di jaringan utama, batas tersebut adalah 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Pembayaran dari saldo %1 Anda biasanya tidak menghasilkan kembalian. Total nilai koin yang sudah dicampur harus mencukupi jumlah yang Anda kirim. Sisanya menjadi biaya, yang secara bawaan tidak boleh melebihi 1.1 DFCN. Jika menggunakan koin dengan pecahan yang lebih besar, nonaktifkan "Potong biaya dari jumlah pembayaran" untuk setiap penerima dan kirim sedikit kurang dari total nilai koin. Selisihnya menjadi biaya, jadi selisih tersebut harus cukup untuk membayar biaya jaringan biasa dan tidak boleh melebihi batas biaya dompet. Anda juga dapat menyimpan koin pecahan standar untuk melengkapi jumlah yang diperlukan. Jika total nilai koin tidak sesuai dengan jumlah yang harus dibayar, dompet Anda biasanya dapat melakukan pembayaran dengan kembalian. Kembalian itu berupa dana yang belum dicampur. Dompet akan meminta persetujuan Anda terlebih dahulu.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Berapa banyak yang perlu dicampur?&lt;/b&gt;&lt;p&gt;Nilai pecahan standar paling tinggi sekitar 10 DFCN. Jika digunakan tanpa pecahan lain, pecahan standar cocok untuk jumlah yang lebih kecil. Jumlah koin dalam satu pembayaran terbatas, sehingga nilai satu pembayaran dengan koin pecahan standar paling tinggi sekitar 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Dompet Anda memilih sendiri Target saldo dari tiga nilai, yaitu 1 000, 10 000, atau 100 000 DFCN. Dompet memilih nilai terbesar yang tidak melebihi sepersepuluh saldo Anda. Jika ketiganya melebihi sepersepuluh saldo Anda, dompet memilih 1 000 DFCN. Koin yang Anda kunci atau yang dikunci sebagai jaminan masternode tidak ikut dihitung. Di Opsi…, Anda dapat menetapkan target lain hingga 1 000 000 DFCN. Untuk target mulai dari 2 000 DFCN, dompet Anda juga membuat koin dengan pecahan yang lebih besar untuk memenuhi target itu setelah pencampuran pecahan tersebut dimulai. Koin yang akan dicampur tidak digunakan untuk staking. Jika nilai sisa koin yang dipecah untuk membuatnya di bawah batas minimum staking, sisa itu juga tidak digunakan untuk staking. Di jaringan utama, batas tersebut adalah 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Pembayaran dari saldo %1 Anda biasanya tidak menghasilkan kembalian. Total nilai koin yang sudah dicampur harus mencukupi jumlah yang Anda kirim. Sisanya menjadi biaya, yang secara bawaan tidak boleh melebihi 0.1 DFCN ditambah satu persen dari jumlah pembayaran, dan tidak pernah lebih dari 1.1 DFCN. Jika menggunakan koin dengan pecahan yang lebih besar, nonaktifkan "Potong biaya dari jumlah pembayaran" untuk setiap penerima dan kirim sedikit kurang dari total nilai koin. Selisihnya menjadi biaya, jadi selisih tersebut harus cukup untuk membayar biaya jaringan biasa dan tidak boleh melebihi batas biaya dompet. Anda juga dapat menyimpan koin pecahan standar untuk melengkapi jumlah yang diperlukan. Jika total nilai koin tidak sesuai dengan jumlah yang harus dibayar, dompet Anda biasanya dapat melakukan pembayaran dengan kembalian. Kembalian itu berupa dana yang belum dicampur. Dompet akan meminta persetujuan Anda terlebih dahulu.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Hanya entri daftar yang dihapus. Jika alamat telah diimpor ke dompet, alamat ter
         <translation>&amp;Aktifkan server RPC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Mengatur apakah biaya dipotong dari jumlah pembayaran secara bawaan.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>&amp;Potong biaya dari jumlah pembayaran secara bawaan</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Mengatur apakah alamat kembalian khusus yang ditentukan tetap disimpan.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Hanya entri daftar yang dihapus. Jika alamat telah diimpor ke dompet, alamat ter
     <message>
         <source>Target</source>
         <translation>Target</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Buat paling banyak sejumlah ini masukan untuk setiap pecahan.&lt;br/&gt;Kurangi nilai ini jika Anda ingin lebih sedikit pecahan kecil.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Untuk setiap pecahan standar, usahakan agar jumlah masukan yang dibuat tidak kurang dari angka ini.&lt;br/&gt;Kurangi nilai ini jika Anda ingin lebih sedikit pecahan kecil.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Buat paling banyak sejumlah ini masukan untuk setiap pecahan standar, kecuali pecahan terbesar, 10.0001 DFCN.&lt;br/&gt;Kurangi nilai ini jika Anda ingin lebih sedikit pecahan kecil.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>di mempool</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Koin tidak diikutsertakan jika belum matang atau terlalu muda, nilainya di bawah batas minimum atau di atas batas maksimum staking, atau nilainya sama persis dengan jaminan masternode atau pecahan CoinJoin, misalnya 10000.1. Begitu pula koin di alamat yang Anda kecualikan dari staking.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 koin yang masing-masing bernilai %2, seluruhnya %3, belum pernah dicampur. Hanya sedikit orang lain yang mencampur koin senilai itu, sehingga pencampuran semuanya bisa sangat lama.&lt;br&gt;&lt;br&gt;Ubah dahulu koin-koin ini kembali menjadi dana biasa? Setelah itu, koin yang lebih besar dapat dibuat darinya untuk Target saldo Anda. Biayanya %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Mencari koin untuk staking.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Koin tidak diikutsertakan jika belum matang atau terlalu muda, nilainya di bawah batas minimum atau di atas batas maksimum staking, atau nilainya sama persis dengan jaminan masternode atau pecahan CoinJoin, misalnya 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Untuk informasi lebih lanjut tentang penggunaan konsol ini, ketik %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Pembayaran ini menggunakan %n koin yang menurut dompet ini sudah selesai dicampur.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Biaya transaksi ini setara dengan %1% nilai kiriman.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

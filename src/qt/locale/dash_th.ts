@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;หน่วยเงินขนาดใหญ่&lt;/b&gt;&lt;p&gt;สำหรับเงินก้อนใหญ่ มีหน่วยเงินเพิ่มอีกสามขนาดคือ 100.001, 1000.01 และ 10000.1 DFCN %1 นับจากนั้น หากยอดคงเหลือเป้าหมายอยู่ที่ 2,000 DFCN ขึ้นไป กระเป๋าสตางค์จะสร้างเหรียญหน่วยเงินเหล่านี้เพื่อให้ถึงเป้าหมายด้วย และจะสร้างเหรียญหน่วยเงินมาตรฐานรวมกันไม่เกินประมาณ 600 DFCN เว้นแต่จะมีเหรียญหน่วยเงินมาตรฐานมากกว่านั้นอยู่แล้ว เหรียญแต่ละเหรียญสร้างจากเงินในที่อยู่เดียว ทั้งส่วนที่ไม่มีที่อยู่ใดมีเงินพอจะสร้างเป็นเหรียญหน่วยเงินขนาดใหญ่และส่วนที่เกิน 1,000 เหรียญสำหรับหน่วยเงินขนาดใหญ่แต่ละขนาด จะถูกแบ่งเป็นหน่วยเงินมาตรฐานเช่นกัน กระเป๋าสตางค์จะเลือกใช้เงินที่ไม่ได้สเตกก่อน เมื่อแบ่งเหรียญที่กำลังสเตกอยู่ ส่วนที่เหลือของเหรียญนั้นจะกลับมาสเตกได้หลังจากผ่านไปประมาณหนึ่งชั่วโมง หากยังมีมูลค่าสูงพอ&lt;/p&gt;&lt;p&gt;ขณะที่เปิดการผสมไว้ กระเป๋าสตางค์จะผสมเหรียญทุกเหรียญที่มีหน่วยเงินเหล่านี้และเก็บอยู่ในที่อยู่ P2PKH ของกระเป๋าสตางค์เอง ไม่ว่าจะกำหนดยอดคงเหลือเป้าหมายไว้เท่าใด หากต้องการกันเหรียญใดออก ให้ล็อกเหรียญนั้นก่อนเริ่มผสม โดยเปิดใช้งานคุณสมบัติการควบคุมเหรียญในตัวเลือก แล้วใช้อินพุต… ในหน้าส่ง&lt;/p&gt;&lt;ul&gt;&lt;li&gt;กระเป๋าสตางค์จะใช้เงินปกติที่ยังไม่ได้ผสมมาสร้างหลักประกันการผสมหน่วยเงินเหล่านี้ หากไม่มีเงินดังกล่าวเหลือไว้เป็นหลักประกัน การผสมหน่วยเงินเหล่านี้อาจต้องรอ&lt;/li&gt;&lt;li&gt;การชำระเงินตามปกติอาจใช้เหรียญเหล่านี้ได้เช่นเดียวกับเหรียญอื่น ไม่ว่าจะผสมแล้วหรือไม่ ให้ล็อกเหรียญที่ต้องการเก็บไว้ก่อนเริ่มผสม หรือเลือกเหรียญที่จะใช้ชำระเงินด้วยตัวเอง ขณะที่การผสมกำลังทำงาน ให้เลือกเหรียญที่ไม่ใช่ทั้งหน่วยเงินมาตรฐานและหน่วยเงินขนาดใหญ่ และอย่าล็อกหรือใช้จ่ายเหรียญหน่วยเงินดังกล่าวที่กำลังรอผสมจนกว่าเซสชันของเหรียญนั้นจะสิ้นสุดลง เพราะหากเซสชันสูญเสียเหรียญไป คุณอาจเสียหลักประกัน&lt;/li&gt;&lt;li&gt;แต่ละเซสชันต้องมีกระเป๋าสตางค์อื่นที่ผสมหน่วยเงินเดียวกันในเวลาเดียวกัน หน่วยเงินขนาดใหญ่จึงอาจต้องรอเข้ารอบผสมนานขึ้น&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;ควรผสมเท่าใด&lt;/b&gt;&lt;p&gt;หน่วยเงินมาตรฐานมีค่าสูงสุดประมาณ 10 DFCN หากใช้เฉพาะหน่วยเงินเหล่านี้จึงเหมาะกับเงินก้อนเล็ก การชำระเงินหนึ่งครั้งรองรับเหรียญได้จำกัด จึงชำระด้วยเหรียญหน่วยเงินมาตรฐานได้สูงสุดประมาณ 6,700 DFCN ต่อครั้ง&lt;/p&gt;&lt;p&gt;กระเป๋าสตางค์ของคุณจะเลือกยอดคงเหลือเป้าหมายเองจาก 1,000, 10,000 หรือ 100,000 DFCN โดยเลือกค่าสูงสุดที่ไม่เกินหนึ่งในสิบของยอดคงเหลือของคุณ หากยอดคงเหลือน้อยจนไม่มีค่าใดเข้าเกณฑ์ จะเลือก 1,000 DFCN ไม่นับเหรียญที่คุณล็อกไว้หรือที่ถูกล็อกไว้เป็นหลักประกันของ masternode คุณกำหนดเป้าหมายอื่นได้ในตัวเลือก โดยกำหนดได้สูงสุด 1,000,000 DFCN หากยอดคงเหลือเป้าหมายอยู่ที่ 2,000 DFCN ขึ้นไป เมื่อเริ่มผสมเหรียญหน่วยเงินขนาดใหญ่ได้แล้ว กระเป๋าสตางค์จะสร้างเหรียญหน่วยเงินเหล่านี้เพื่อให้ถึงเป้าหมายด้วย เหรียญที่เตรียมไว้ผสมจะไม่ถูกนำไปสเตก หากส่วนที่เหลือของเหรียญที่แบ่งมาสร้างเหรียญเหล่านี้มีมูลค่าต่ำกว่าขั้นต่ำที่สเตกได้ ซึ่งบนเครือข่ายหลักคือ 10,000 DFCN ก็จะไม่นำส่วนนั้นไปสเตกเช่นกัน&lt;/p&gt;&lt;p&gt;โดยปกติการชำระเงินจากยอดคงเหลือ %1 จะไม่มีเงินทอน ต้องรวมเหรียญที่ผสมแล้วให้ได้จำนวนเงินที่คุณส่ง ส่วนที่เหลือจะเป็นค่าธรรมเนียม ซึ่งตามค่าเริ่มต้นต้องไม่เกิน 1.1 DFCN เมื่อใช้เหรียญหน่วยเงินขนาดใหญ่ ให้ปิด "หักค่าธรรมเนียมจากจำนวนเงิน" สำหรับผู้รับทุกราย แล้วส่งเงินให้น้อยกว่ามูลค่ารวมของเหรียญเล็กน้อย ส่วนต่างคือค่าธรรมเนียม จึงต้องเพียงพอสำหรับค่าธรรมเนียมเครือข่ายตามปกติและไม่เกินเพดานค่าธรรมเนียมของกระเป๋าสตางค์ หรือเก็บเหรียญหน่วยเงินมาตรฐานไว้เติมส่วนที่ขาด หากรวมเหรียญแล้วได้ยอดไม่พอดี โดยปกติกระเป๋าสตางค์จะชำระเงินแบบมีเงินทอนได้ โดยเงินทอนจะกลับมาเป็นเงินที่ยังไม่ได้ผสม กระเป๋าสตางค์จะถามคุณก่อนชำระเงิน&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;ควรผสมเท่าใด&lt;/b&gt;&lt;p&gt;หน่วยเงินมาตรฐานมีค่าสูงสุดประมาณ 10 DFCN หากใช้เฉพาะหน่วยเงินเหล่านี้จึงเหมาะกับเงินก้อนเล็ก การชำระเงินหนึ่งครั้งรองรับเหรียญได้จำกัด จึงชำระด้วยเหรียญหน่วยเงินมาตรฐานได้สูงสุดประมาณ 6,700 DFCN ต่อครั้ง&lt;/p&gt;&lt;p&gt;กระเป๋าสตางค์ของคุณจะเลือกยอดคงเหลือเป้าหมายเองจาก 1,000, 10,000 หรือ 100,000 DFCN โดยเลือกค่าสูงสุดที่ไม่เกินหนึ่งในสิบของยอดคงเหลือของคุณ หากยอดคงเหลือน้อยจนไม่มีค่าใดเข้าเกณฑ์ จะเลือก 1,000 DFCN ไม่นับเหรียญที่คุณล็อกไว้หรือที่ถูกล็อกไว้เป็นหลักประกันของ masternode คุณกำหนดเป้าหมายอื่นได้ในตัวเลือก โดยกำหนดได้สูงสุด 1,000,000 DFCN หากยอดคงเหลือเป้าหมายอยู่ที่ 2,000 DFCN ขึ้นไป เมื่อเริ่มผสมเหรียญหน่วยเงินขนาดใหญ่ได้แล้ว กระเป๋าสตางค์จะสร้างเหรียญหน่วยเงินเหล่านี้เพื่อให้ถึงเป้าหมายด้วย เหรียญที่เตรียมไว้ผสมจะไม่ถูกนำไปสเตก หากส่วนที่เหลือของเหรียญที่แบ่งมาสร้างเหรียญเหล่านี้มีมูลค่าต่ำกว่าขั้นต่ำที่สเตกได้ ซึ่งบนเครือข่ายหลักคือ 10,000 DFCN ก็จะไม่นำส่วนนั้นไปสเตกเช่นกัน&lt;/p&gt;&lt;p&gt;โดยปกติการชำระเงินจากยอดคงเหลือ %1 จะไม่มีเงินทอน ต้องรวมเหรียญที่ผสมแล้วให้ได้จำนวนเงินที่คุณส่ง ส่วนที่เหลือจะเป็นค่าธรรมเนียม ซึ่งตามค่าเริ่มต้นต้องไม่เกิน 0.1 DFCN บวกหนึ่งเปอร์เซ็นต์ของยอดที่ชำระ และไม่เกิน 1.1 DFCN ไม่ว่ากรณีใด เมื่อใช้เหรียญหน่วยเงินขนาดใหญ่ ให้ปิด "หักค่าธรรมเนียมจากจำนวนเงิน" สำหรับผู้รับทุกราย แล้วส่งเงินให้น้อยกว่ามูลค่ารวมของเหรียญเล็กน้อย ส่วนต่างคือค่าธรรมเนียม จึงต้องเพียงพอสำหรับค่าธรรมเนียมเครือข่ายตามปกติและไม่เกินเพดานค่าธรรมเนียมของกระเป๋าสตางค์ หรือเก็บเหรียญหน่วยเงินมาตรฐานไว้เติมส่วนที่ขาด หากรวมเหรียญแล้วได้ยอดไม่พอดี โดยปกติกระเป๋าสตางค์จะชำระเงินแบบมีเงินทอนได้ โดยเงินทอนจะกลับมาเป็นเงินที่ยังไม่ได้ผสม กระเป๋าสตางค์จะถามคุณก่อนชำระเงิน&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>เปิดใช้งานเซิร์ฟเวอร์ R&amp;PC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>กำหนดว่าจะหักค่าธรรมเนียมจากจำนวนเงินเป็นค่าเริ่มต้นหรือไม่</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>หักค่า&amp;ธรรมเนียมจากจำนวนเงินเป็นค่าเริ่มต้น</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>ว่าจะเก็บที่อยู่เงินทอนที่กำหนดเองที่ระบุไว้หรือไม่</translation>
     </message>
@@ -3037,10 +3027,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
     <message>
         <source>Target</source>
         <translation>เป้าหมาย</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>สร้างอินพุตไม่เกินจำนวนนี้สำหรับหน่วยเงินแต่ละขนาด&lt;br/&gt;ลดค่านี้หากต้องการลดจำนวนหน่วยเงินขนาดเล็ก</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>พยายามสร้างอินพุตอย่างน้อยตามจำนวนนี้สำหรับหน่วยเงินมาตรฐานแต่ละขนาด&lt;br/&gt;ลดค่านี้หากต้องการลดจำนวนหน่วยเงินขนาดเล็ก</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>สร้างอินพุตไม่เกินจำนวนนี้สำหรับหน่วยเงินมาตรฐานแต่ละขนาด ยกเว้นขนาดใหญ่ที่สุดคือ 10.0001 DFCN&lt;br/&gt;ลดค่านี้หากต้องการลดจำนวนหน่วยเงินขนาดเล็ก</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>ใน mempool</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>จะไม่นำเหรียญมาสเตกหากยังไม่ครบกำหนดใช้งาน อายุยังน้อยเกินไป มีมูลค่าต่ำกว่าขั้นต่ำหรือสูงกว่าขั้นสูงสุดที่สเตกได้ หรือมีมูลค่าเท่ากับหลักประกันของ masternode หรือหน่วยเงินของ CoinJoin พอดี เช่น 10000.1 นอกจากนี้ เหรียญในที่อยู่ที่คุณกันไว้ไม่ให้สเตกก็จะไม่ถูกนำไปสเตกเช่นกัน</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>เหรียญมูลค่า %2 จำนวน %1 เหรียญ รวม %3 ยังไม่เคยผสมเลย มีผู้ใช้อื่นไม่มากที่ผสมเหรียญมูลค่านี้ การผสมทั้งหมดจึงอาจใช้เวลานานมาก&lt;br&gt;&lt;br&gt;ต้องการเปลี่ยนเหรียญเหล่านี้กลับเป็นเงินปกติก่อนหรือไม่? จากนั้นจะนำเงินนี้ไปสร้างเหรียญที่ใหญ่ขึ้นสำหรับยอดคงเหลือเป้าหมายของคุณได้ ค่าธรรมเนียมคือ %4</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>กำลังค้นหาเหรียญที่จะสเตก</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>จะไม่นำเหรียญมาสเตกหากยังไม่ครบกำหนดใช้งาน อายุยังน้อยเกินไป มีมูลค่าต่ำกว่าขั้นต่ำหรือสูงกว่าขั้นสูงสุดที่สเตกได้ หรือมีมูลค่าเท่ากับหลักประกันของ masternode หรือหน่วยเงินของ CoinJoin พอดี เช่น 10000.1</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ For more information on using this console, type %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>การชำระเงินครั้งนี้ใช้เหรียญ %n เหรียญที่กระเป๋าสตางค์นี้นับว่าผสมครบแล้ว</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>ค่าธรรมเนียมคิดเป็น %1% ของจำนวนเงินที่ส่ง</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

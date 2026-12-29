@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Daha büyük tutarlar&lt;/b&gt;&lt;p&gt;Daha yüksek meblağlar için üç tutar daha vardır: 100.001, 1000.01 ve 10000.1 DFCN. %1 O andan itibaren hedef bakiye en az 2 000 DFCN ise cüzdanınız hedefe ulaşmak için bu tutarlarda da koin oluşturur. Standart tutarlarda ise elinde zaten daha fazlası yoksa en fazla yaklaşık 600 DFCN değerinde koin oluşturur. Her koin tek bir adresteki parayla oluşturulur. Hiçbir adresin tek başına karşılayamadığı kısım ile daha büyük tutarların her birinde 1 000 koini aşan kısım da standart tutarlarda oluşturulur. Staking için kullanılmayan paraya öncelik verilir. Cüzdanınız staking için kullanılan bir koini böldüğünde, geriye kalan kısım hâlâ yeterince büyükse yaklaşık bir saat sonra yeniden staking için kullanılabilir.&lt;/p&gt;&lt;p&gt;Karıştırma açık olduğu sürece cüzdanınız, hedef bakiye ne olursa olsun, kendisine ait bir P2PKH adresinde tuttuğu bu tutarlardaki her koini karıştırır. Bir koini karıştırma dışında tutmak için karıştırmayı başlatmadan önce o koini kilitleyin. Bunun için Seçenekler… bölümünde “Koin kontrolü özelliklerini etkinleştir” seçeneğini açın, ardından Gönder sayfasındaki Girdiler… düğmesini kullanın.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Cüzdanınız bu tutarlardaki koinlerin karıştırma teminatlarını normal, karıştırılmamış paradan oluşturur. Bu teminatlar için böyle bir para kalmazsa bu tutarlardaki koinlerin karıştırılması gecikebilir.&lt;/li&gt;&lt;li&gt;Karıştırılmış olsun ya da olmasın, bu koinler de diğer koinler gibi normal bir ödemede harcanabilir. Saklamak istediklerinizi karıştırmayı başlatmadan önce kilitleyin veya ödemede harcanacak koinleri kendiniz seçin. Karıştırma sürerken değeri standart tutarlardan veya daha büyük tutarlardan herhangi birine eşit olmayan koinleri seçin. Bu tutarlarda olup karıştırılmayı bekleyen bir koini oturumu sona erene kadar ne kilitleyin ne de harcayın. Koinini kaybeden bir oturum size bir teminata mal olabilir.&lt;/li&gt;&lt;li&gt;Bir oturum için aynı tutarı aynı anda karıştıran başka cüzdanlar gerekir. Bu nedenle daha büyük tutardaki bir koin, karıştırma turları için daha uzun süre bekleyebilir.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Ne kadar karıştırmalı?&lt;/b&gt;&lt;p&gt;Standart tutarlar en fazla yaklaşık 10 DFCN olduğundan tek başlarına daha küçük meblağlara uygundur. Tek bir ödemede kullanılabilecek koin sayısı sınırlı olduğundan standart tutarlardaki koinlerle tek seferde en fazla yaklaşık 6 700 DFCN ödenebilir.&lt;/p&gt;&lt;p&gt;Cüzdanınız hedef bakiyeyi kendisi belirler. 1 000, 10 000 ve 100 000 DFCN arasından bakiyenizin onda birini aşmayan en yüksek tutarı seçer. Bakiyenizin onda biri bu tutarların hepsinden düşükse hedef 1 000 DFCN olur. Sizin kilitlediğiniz veya ana düğüm teminatı olarak kilitlenen koinler hesaba katılmaz. Seçenekler… bölümünde en fazla 1 000 000 DFCN olmak üzere başka bir hedef belirleyebilirsiniz. Daha büyük tutarlardaki koinlerin karıştırılmasına başlandığında cüzdanınız 2 000 DFCN ve üzerindeki hedefler için bu koinlerden de oluşturur. Karıştırılacak koinler staking için kullanılmaz. Bu koinleri oluşturmak için bölünen bir koinin kalan kısmı da en küçük staking tutarının (ana ağda 10 000 DFCN) altındaysa staking için kullanılmaz.&lt;/p&gt;&lt;p&gt;%1 bakiyenizden yaptığınız ödemelerde normalde para üstü çıkmaz. Karıştırılmış koinlerin toplamı göndereceğiniz miktarı karşılamalıdır. Geriye kalan kısım ücrete gider ve ücret varsayılan olarak en fazla 1.1 DFCN olabilir. Daha büyük tutarlardaki koinlerle ödeme yaparken her alıcı için “Ücreti tutardan düş” seçeneğini kapatın ve koinlerin toplamından biraz daha az gönderin. Aradaki fark ücrettir. Bu fark normal ağ ücretini karşılamalı ve cüzdanın ücret sınırını aşmamalıdır. Ya da kalan kısmı tamamlamak için elinizde standart tutarlarda koin bulundurun. Koinlerin toplamı gönderilecek tutara denk gelmezse cüzdanınız genellikle para üstü alarak ödeme yapabilir. Para üstü karıştırılmamış para olarak geri döner. Cüzdanınız önce size sorar.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Ne kadar karıştırmalı?&lt;/b&gt;&lt;p&gt;Standart tutarlar en fazla yaklaşık 10 DFCN olduğundan tek başlarına daha küçük meblağlara uygundur. Tek bir ödemede kullanılabilecek koin sayısı sınırlı olduğundan standart tutarlardaki koinlerle tek seferde en fazla yaklaşık 6 700 DFCN ödenebilir.&lt;/p&gt;&lt;p&gt;Cüzdanınız hedef bakiyeyi kendisi belirler. 1 000, 10 000 ve 100 000 DFCN arasından bakiyenizin onda birini aşmayan en yüksek tutarı seçer. Bakiyenizin onda biri bu tutarların hepsinden düşükse hedef 1 000 DFCN olur. Sizin kilitlediğiniz veya ana düğüm teminatı olarak kilitlenen koinler hesaba katılmaz. Seçenekler… bölümünde en fazla 1 000 000 DFCN olmak üzere başka bir hedef belirleyebilirsiniz. Daha büyük tutarlardaki koinlerin karıştırılmasına başlandığında cüzdanınız 2 000 DFCN ve üzerindeki hedefler için bu koinlerden de oluşturur. Karıştırılacak koinler staking için kullanılmaz. Bu koinleri oluşturmak için bölünen bir koinin kalan kısmı da en küçük staking tutarının (ana ağda 10 000 DFCN) altındaysa staking için kullanılmaz.&lt;/p&gt;&lt;p&gt;%1 bakiyenizden yaptığınız ödemelerde normalde para üstü çıkmaz. Karıştırılmış koinlerin toplamı göndereceğiniz miktarı karşılamalıdır. Geriye kalan kısım ücrete gider ve ücret varsayılan olarak en fazla 0.1 DFCN artı ödeme tutarının yüzde biri kadar olabilir, ancak hiçbir zaman 1.1 DFCN tutarını aşamaz. Daha büyük tutarlardaki koinlerle ödeme yaparken her alıcı için “Ücreti tutardan düş” seçeneğini kapatın ve koinlerin toplamından biraz daha az gönderin. Aradaki fark ücrettir. Bu fark normal ağ ücretini karşılamalı ve cüzdanın ücret sınırını aşmamalıdır. Ya da kalan kısmı tamamlamak için elinizde standart tutarlarda koin bulundurun. Koinlerin toplamı gönderilecek tutara denk gelmezse cüzdanınız genellikle para üstü alarak ödeme yapabilir. Para üstü karıştırılmamış para olarak geri döner. Cüzdanınız önce size sorar.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Yalnızca liste kaydı kaldırılır. Adres cüzdana aktarılmışsa cüzdan adr
         <translation>R&amp;PC sunucusunu etkinleştir</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Ücretin varsayılan olarak tutardan düşülüp düşülmeyeceğini belirler.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Varsayılan olarak &amp;ücreti tutardan düş</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Belirtilen özel para üstü adresinin korunup korunmayacağını belirler.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Yalnızca liste kaydı kaldırılır. Adres cüzdana aktarılmışsa cüzdan adr
     <message>
         <source>Target</source>
         <translation>Hedef</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Her standart tutar için en fazla bu sayıda girdi oluştur.&lt;br/&gt;Küçük tutarlı girdilerin sayısını azaltmak istiyorsanız bu sayıyı düşürün.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Her standart tutar için en az bu sayıda girdi oluşturulmaya çalışılır.&lt;br/&gt;Küçük tutarlı girdilerin sayısını azaltmak istiyorsanız bu sayıyı düşürün.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>En büyüğü olan 10.0001 DFCN dışındaki her standart tutar için en fazla bu sayıda girdi oluştur.&lt;br/&gt;Küçük tutarlı girdilerin sayısını azaltmak istiyorsanız bu sayıyı düşürün.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>bellek havuzunda</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Henüz olgunlaşmamış veya yeterince eski olmayan koinler ile değeri en küçük staking tutarının altında veya en büyüğünün üzerinde olan koinler staking dışında kalır. Değeri ana düğüm teminatına veya 10000.1 gibi bir CoinJoin tutarına tam olarak eşit olan koinler de staking dışında kalır. Aynısı, staking dışında tuttuğunuz bir adresteki koinler için de geçerlidir.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>Her biri %2 olan %1 koin (toplam %3) hiç karıştırılmadı. Bu tutardaki koinleri karıştıran az kişi olduğundan hepsini karıştırmak çok uzun sürebilir.&lt;br&gt;&lt;br&gt;Önce bunlar yeniden normal paraya dönüştürülsün mü? Böylece bu paradan hedef bakiyeniz için daha büyük koinler oluşturulabilir. Ücret: %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Staking için kullanılabilecek koinler aranıyor.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Henüz olgunlaşmamış veya yeterince eski olmayan koinler ile değeri en küçük staking tutarının altında veya en büyüğünün üzerinde olan koinler staking dışında kalır. Değeri ana düğüm teminatına veya 10000.1 gibi bir CoinJoin tutarına tam olarak eşit olan koinler de staking dışında kalır.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Bu konsolun kullanımı hakkında daha fazla bilgi için %6 yazın.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Bu ödemede cüzdanın tamamen karıştırılmış saydığı %n koin harcanır.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>Ücretin gönderilen tutara oranı: yüzde %1.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

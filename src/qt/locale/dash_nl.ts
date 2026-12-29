@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;Grotere coupures&lt;/b&gt;&lt;p&gt;Voor grotere bedragen zijn er nog drie coupures: 100.001, 1000.01 en 10000.1 DFCN. %1 Vanaf dat moment maakt uw portemonnee bij een doelsaldo van 2 000 DFCN of meer ook munten van deze coupures aan om dat saldo te bereiken. Ze maakt daarbij standaardcoupures aan voor in totaal hooguit ongeveer 600 DFCN, tenzij ze al meer dan dat bedrag in die coupures heeft. Voor elke munt wordt het geld van één adres gebruikt. Als geen enkel adres genoeg saldo heeft voor een grotere coupure, maakt de portemonnee dat deel ook in standaardcoupures aan. Hetzelfde geldt voor het deel boven de grens van 1 000 munten per grotere coupure. De portemonnee geeft de voorkeur aan geld dat niet voor staking wordt gebruikt. Als ze een munt splitst die wel voor staking wordt gebruikt, kan het resterende deel na ongeveer een uur weer meedoen aan staking, mits het nog groot genoeg is.&lt;/p&gt;&lt;p&gt;Zolang mixen is ingeschakeld, mixt uw portemonnee elke munt van deze coupures die ze op een eigen P2PKH-adres heeft, ongeacht het doelsaldo. Wilt u een munt uitsluiten, vergrendel deze dan voordat u begint met mixen. Schakel hiervoor in Opties de functie Coin Control in en gebruik vervolgens Inputs… op de pagina Verzenden.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Uw portemonnee maakt het onderpand voor het mixen van deze coupures aan met gewoon, ongemixt geld. Als ze daarvoor geen gewoon, ongemixt geld meer heeft, kan het mixen van deze coupures vertraging oplopen.&lt;/li&gt;&lt;li&gt;Bij een gewone betaling kunnen deze munten net als alle andere worden uitgegeven, gemixt of niet. Vergrendel de munten die u wilt behouden voordat u begint met mixen, of kies zelf de munten voor de betaling. Kies tijdens het mixen munten die niet tot de standaardcoupures of de grotere coupures behoren. Als een munt van een van deze coupures op een mixronde wacht, mag u die munt pas na afloop van de sessie vergrendelen of uitgeven. Als een sessie een munt kwijtraakt, kan dat u het onderpand kosten.&lt;/li&gt;&lt;li&gt;Voor een sessie zijn andere portemonnees nodig die op hetzelfde moment dezelfde coupure mixen. Bij een grotere coupure kan de wachttijd voor de mixrondes dus langer zijn.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Hoeveel kunt u mixen?&lt;/b&gt;&lt;p&gt;De standaardcoupures zijn hooguit ongeveer 10 DFCN waard en zijn op zichzelf dus geschikt voor kleinere bedragen. In één betaling past maar een beperkt aantal munten. Met alleen standaardcoupures kunt u in één betaling maximaal ongeveer 6 700 DFCN versturen.&lt;/p&gt;&lt;p&gt;Uw portemonnee kiest zelf een doelsaldo van 1 000, 10 000 of 100 000 DFCN. Ze kiest het hoogste van deze bedragen dat niet meer is dan een tiende van uw saldo. Is geen van die bedragen klein genoeg, dan kiest ze 1 000 DFCN. Munten die u zelf hebt vergrendeld of die als onderpand voor een masternode zijn vergrendeld, tellen niet mee. In Opties kunt u een ander doelsaldo instellen, tot maximaal 1 000 000 DFCN. Bij een doelsaldo vanaf 2 000 DFCN maakt uw portemonnee hiervoor ook grotere munten aan zodra het mixen van die munten is begonnen. Munten die voor het mixen bestemd zijn, doen niet mee aan staking. Als er na het splitsen van een munt voor dit doel minder overblijft dan de minimale inzet, doet ook dat restant niet mee aan staking. Op het hoofdnetwerk is de minimale inzet 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Bij een betaling uit uw %1-saldo is er normaal gesproken geen wisselgeld. De gemixte munten moeten samen het bedrag vormen dat u verstuurt. Wat overblijft gaat naar de vergoeding, die standaard maximaal 1.1 DFCN mag bedragen. Schakel bij munten van de grotere coupures voor elke ontvanger "Trek de transactievergoeding af van het bedrag" uit en verstuur iets minder dan de munten samen waard zijn. Het verschil is de vergoeding en moet dus de normale netwerkvergoeding dekken en binnen de vergoedingslimiet van de portemonnee blijven. U kunt ook munten van de standaardcoupures achter de hand houden om het resterende bedrag aan te vullen. Als de munten samen niet op het juiste bedrag uitkomen, kan uw portemonnee meestal met wisselgeld betalen. U krijgt het wisselgeld als ongemixt geld terug. De portemonnee vraagt u eerst om toestemming.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Hoeveel kunt u mixen?&lt;/b&gt;&lt;p&gt;De standaardcoupures zijn hooguit ongeveer 10 DFCN waard en zijn op zichzelf dus geschikt voor kleinere bedragen. In één betaling past maar een beperkt aantal munten. Met alleen standaardcoupures kunt u in één betaling maximaal ongeveer 6 700 DFCN versturen.&lt;/p&gt;&lt;p&gt;Uw portemonnee kiest zelf een doelsaldo van 1 000, 10 000 of 100 000 DFCN. Ze kiest het hoogste van deze bedragen dat niet meer is dan een tiende van uw saldo. Is geen van die bedragen klein genoeg, dan kiest ze 1 000 DFCN. Munten die u zelf hebt vergrendeld of die als onderpand voor een masternode zijn vergrendeld, tellen niet mee. In Opties kunt u een ander doelsaldo instellen, tot maximaal 1 000 000 DFCN. Bij een doelsaldo vanaf 2 000 DFCN maakt uw portemonnee hiervoor ook grotere munten aan zodra het mixen van die munten is begonnen. Munten die voor het mixen bestemd zijn, doen niet mee aan staking. Als er na het splitsen van een munt voor dit doel minder overblijft dan de minimale inzet, doet ook dat restant niet mee aan staking. Op het hoofdnetwerk is de minimale inzet 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Bij een betaling uit uw %1-saldo is er normaal gesproken geen wisselgeld. De gemixte munten moeten samen het bedrag vormen dat u verstuurt. Wat overblijft gaat naar de vergoeding, die standaard maximaal 0.1 DFCN plus één procent van het betaalde bedrag mag bedragen, en nooit meer dan 1.1 DFCN. Schakel bij munten van de grotere coupures voor elke ontvanger "Trek de transactievergoeding af van het bedrag" uit en verstuur iets minder dan de munten samen waard zijn. Het verschil is de vergoeding en moet dus de normale netwerkvergoeding dekken en binnen de vergoedingslimiet van de portemonnee blijven. U kunt ook munten van de standaardcoupures achter de hand houden om het resterende bedrag aan te vullen. Als de munten samen niet op het juiste bedrag uitkomen, kan uw portemonnee meestal met wisselgeld betalen. U krijgt het wisselgeld als ongemixt geld terug. De portemonnee vraagt u eerst om toestemming.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Alleen de vermelding in de lijst wordt verwijderd. Als het adres in de portemonn
         <translation>R&amp;PC-server inschakelen</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Bepaalt of de vergoeding standaard van het bedrag wordt afgetrokken.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>Trek de transactievergoeding standaard a&amp;f van het bedrag</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>Bepaalt of het opgegeven aangepaste wisselgeldadres behouden blijft.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Alleen de vermelding in de lijst wordt verwijderd. Als het adres in de portemonn
     <message>
         <source>Target</source>
         <translation>Streefaantal</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Maak per coupure maximaal dit aantal inputs aan.&lt;br/&gt;Verlaag dit aantal als u minder kleine coupures wilt.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>Probeer voor elke standaardcoupure minstens dit aantal inputs aan te maken.&lt;br/&gt;Verlaag dit aantal als u minder kleine coupures wilt.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Maak per standaardcoupure maximaal dit aantal inputs aan, behalve voor de grootste, 10.0001 DFCN.&lt;br/&gt;Verlaag dit aantal als u minder kleine coupures wilt.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>in de mempool</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>Munten komen niet in aanmerking zolang ze immatuur of te jong zijn, minder waard zijn dan de minimale inzet of meer dan de maximale inzet, of precies de waarde hebben van het onderpand voor een masternode of van een CoinJoin-coupure zoals 10000.1. Ook munten op een adres dat u van staking uitsluit, komen niet in aanmerking.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>%1 munten van %2, samen %3, zijn nog nooit gemixt. Weinig anderen mixen munten van dat bedrag, dus het kan heel lang duren om ze allemaal te mixen.&lt;br&gt;&lt;br&gt;Wilt u ze eerst weer in gewoon geld omzetten? Daarvan kunnen dan grotere munten voor uw doelsaldo worden gemaakt. De vergoeding is %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>Munten zoeken voor staking.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>Munten komen niet in aanmerking zolang ze immatuur of te jong zijn, minder waard zijn dan de minimale inzet of meer dan de maximale inzet, of precies de waarde hebben van het onderpand voor een masternode of van een CoinJoin-coupure zoals 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ Typ %6 voor meer informatie over het gebruik van deze console.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>Bij deze betaling wordt %n munt uitgegeven die deze portemonnee als volledig gemixt beschouwt.</numerusform><numerusform>Bij deze betaling worden %n munten uitgegeven die deze portemonnee als volledig gemixt beschouwt.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>De vergoeding bedraagt %1% van het te versturen bedrag.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>

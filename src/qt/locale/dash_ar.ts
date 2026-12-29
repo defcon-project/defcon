@@ -1571,8 +1571,8 @@
         <translation>&lt;hr&gt;&lt;b&gt;الفئات الأكبر&lt;/b&gt;&lt;p&gt;للمبالغ الكبيرة ثلاث فئات إضافية هي 100.001 و1000.01 و10000.1 DFCN. %1 من تلك اللحظة، إذا كان الرصيد المستهدف 2,000 DFCN أو أكثر، تُنشئ محفظتك أيضًا عملات من هذه الفئات لبلوغ ذلك الرصيد، وتُنشئ بالفئات القياسية ما لا يتجاوز نحو 600 DFCN، ما لم يكن لديها بالفعل أكثر من ذلك بالفئات القياسية. تُنشأ كل عملة من أموال عنوان واحد. وإذا لم يكفِ رصيد أي عنوان بمفرده لإنشاء عملة، تُنشئ المحفظة ما يعادل قيمتها بالفئات القياسية أيضًا. كما تُنشئ بالفئات القياسية ما يزيد على 1,000 عملة من كل فئة من الفئات الأكبر. تُعطى الأولوية للأموال التي لا تشارك في التحصيص. وإذا قسّمت المحفظة عملة تشارك في التحصيص، فيمكن لما تبقّى منها أن يشارك في التحصيص مجددًا بعد نحو ساعة إذا كانت قيمته لا تزال كافية.&lt;/p&gt;&lt;p&gt;ما دام الخلط مفعّلًا، تخلط محفظتك كل عملة من هذه الفئات تحتفظ بها على عنوان P2PKH يخصّها، أيًا كان الرصيد المستهدف. لاستبعاد عملة، اقفلها قبل بدء الخلط. فعّل ميزات التحكم في العملات في «خيارات»، ثم استخدم «مدخلات…» في صفحة «إرسال».&lt;/p&gt;&lt;ul&gt;&lt;li&gt;تُنشئ محفظتك ضمانات خلط هذه الفئات من أموال عادية غير مختلطة. وإذا لم يتبقَّ لديها شيء من هذه الأموال لتغطية الضمانات، فقد يتأخر خلط هذه الفئات.&lt;/li&gt;&lt;li&gt;يمكن إنفاق هذه العملات في دفعة عادية مثل أي عملة أخرى، سواء أكانت مختلطة أم لا. اقفل العملات التي تريد الاحتفاظ بها قبل بدء الخلط، أو اختر عملات الدفعة بنفسك. أثناء تشغيل الخلط، اختر عملات لا تنتمي إلى الفئات القياسية ولا إلى الفئات الأكبر، ولا تقفل أو تنفق أي عملة من هذه الفئات تنتظر الخلط حتى تنتهي جلستها، فقد يكلّفك فقدان الجلسة لعملتها مبلغ الضمان.&lt;/li&gt;&lt;li&gt;تحتاج الجلسة إلى محافظ أخرى تخلط الفئة نفسها في الوقت نفسه، لذا قد يطول انتظار الفئة الأكبر لجولاتها.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;المبلغ المراد خلطه&lt;/b&gt;&lt;p&gt;تبلغ قيمة أكبر فئة قياسية نحو 10 DFCN، لذا تناسب الفئات القياسية وحدها المبالغ الصغيرة. لعدد العملات في الدفعة الواحدة حدّ أقصى، فلا يمكن أن تتجاوز قيمة الدفعة الواحدة من عملات الفئات القياسية نحو 6,700 DFCN.&lt;/p&gt;&lt;p&gt;تحدّد محفظتك الرصيد المستهدف بنفسها من بين 1,000 و10,000 و100,000 DFCN، فتختار أكبر مبلغ منها لا يتجاوز عُشر رصيدك، أو 1,000 DFCN إذا كان عُشر رصيدك أقلّ من ذلك. لا تُحتسب العملات المقفلة، سواء أقفلتها بنفسك أم قُفلت كضمان لماسترنود. يمكنك تحديد رصيد مستهدف آخر في «خيارات» بحدّ أقصى قدره 1,000,000 DFCN. إذا بلغ الرصيد المستهدف 2,000 DFCN أو أكثر، تُنشئ محفظتك أيضًا عملات من الفئات الأكبر لبلوغه بمجرد بدء خلط هذه الفئات. لا تشارك العملات المخصّصة للخلط في التحصيص، ولا يشارك فيه أيضًا ما تبقّى من عملة قُسّمت لإنشائها إذا كانت قيمة المتبقّي أقل من الحد الأدنى للحصة، وهو 10,000 DFCN على الشبكة الرئيسية.&lt;/p&gt;&lt;p&gt;لا توجد فكة عادةً عند الدفع من رصيد %1. يجب أن يغطّي مجموع قيم العملات المختلطة المبلغ الذي ترسله، ويذهب ما يتبقّى إلى الرسوم التي لا يمكن أن تتجاوز 1.1 DFCN افتراضيًا. عند استخدام عملات الفئات الأكبر، عطّل «طرح الرسوم من المبلغ» لكل مستلم وأرسل مبلغًا يقلّ قليلًا عن مجموع قيم العملات. الفرق هو الرسوم، لذا يجب أن يغطّي رسوم الشبكة العادية وألّا يتجاوز حدّ الرسوم في المحفظة. أو احتفظ بعملات من الفئات القياسية لتكملة المبلغ المتبقّي. وإذا تعذّر تكوين المبلغ المطلوب من هذه العملات، فيمكن لمحفظتك عادةً الدفع مع إعادة الفكة إليك على هيئة أموال غير مختلطة. وتطلب موافقتك أولًا.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;المبلغ المراد خلطه&lt;/b&gt;&lt;p&gt;تبلغ قيمة أكبر فئة قياسية نحو 10 DFCN، لذا تناسب الفئات القياسية وحدها المبالغ الصغيرة. لعدد العملات في الدفعة الواحدة حدّ أقصى، فلا يمكن أن تتجاوز قيمة الدفعة الواحدة من عملات الفئات القياسية نحو 6,700 DFCN.&lt;/p&gt;&lt;p&gt;تحدّد محفظتك الرصيد المستهدف بنفسها من بين 1,000 و10,000 و100,000 DFCN، فتختار أكبر مبلغ منها لا يتجاوز عُشر رصيدك، أو 1,000 DFCN إذا كان عُشر رصيدك أقلّ من ذلك. لا تُحتسب العملات المقفلة، سواء أقفلتها بنفسك أم قُفلت كضمان لماسترنود. يمكنك تحديد رصيد مستهدف آخر في «خيارات» بحدّ أقصى قدره 1,000,000 DFCN. إذا بلغ الرصيد المستهدف 2,000 DFCN أو أكثر، تُنشئ محفظتك أيضًا عملات من الفئات الأكبر لبلوغه بمجرد بدء خلط هذه الفئات. لا تشارك العملات المخصّصة للخلط في التحصيص، ولا يشارك فيه أيضًا ما تبقّى من عملة قُسّمت لإنشائها إذا كانت قيمة المتبقّي أقل من الحد الأدنى للحصة، وهو 10,000 DFCN على الشبكة الرئيسية.&lt;/p&gt;&lt;p&gt;لا توجد فكة عادةً عند الدفع من رصيد %1. يجب أن يغطّي مجموع قيم العملات المختلطة المبلغ الذي ترسله، ويذهب ما يتبقّى إلى الرسوم التي لا يمكن افتراضيًا أن تتجاوز 0.1 DFCN زائد واحد بالمئة من مبلغ الدفعة، ولا تتجاوز 1.1 DFCN أبدًا. عند استخدام عملات الفئات الأكبر، عطّل «طرح الرسوم من المبلغ» لكل مستلم وأرسل مبلغًا يقلّ قليلًا عن مجموع قيم العملات. الفرق هو الرسوم، لذا يجب أن يغطّي رسوم الشبكة العادية وألّا يتجاوز حدّ الرسوم في المحفظة. أو احتفظ بعملات من الفئات القياسية لتكملة المبلغ المتبقّي. وإذا تعذّر تكوين المبلغ المطلوب من هذه العملات، فيمكن لمحفظتك عادةً الدفع مع إعادة الفكة إليك على هيئة أموال غير مختلطة. وتطلب موافقتك أولًا.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -2929,16 +2929,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>تفعيل خادم R&amp;PC</translation>
     </message>
     <message>
-        <source>Whether to set subtract fee from amount as default or not.</source>
-        <extracomment>Tooltip text for Options window setting that sets subtracting the fee from a sending amount as default.</extracomment>
-        <translation>تحديد ما إذا كان خيار «طرح الرسوم من المبلغ» مفعّلًا افتراضيًا.</translation>
-    </message>
-    <message>
-        <source>Subtract &amp;fee from amount by default</source>
-        <extracomment>An Options window setting to set subtracting the fee from a sending amount as default.</extracomment>
-        <translation>طرح ال&amp;رسوم من المبلغ افتراضيًا</translation>
-    </message>
-    <message>
         <source>Whether to keep the specified custom change address or not.</source>
         <translation>تحديد ما إذا كان ينبغي الاحتفاظ بعنوان الفكة المخصّص المحدد.</translation>
     </message>
@@ -3037,10 +3027,6 @@ Only the list entry is removed. If the address was imported into the wallet it r
     <message>
         <source>Target</source>
         <translation>العدد المستهدف</translation>
-    </message>
-    <message>
-        <source>Create up to this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>إنشاء ما لا يتجاوز هذا العدد من المدخلات لكل فئة.&lt;br/&gt;خفّض هذا العدد إذا أردت مدخلات أقل من الفئات الصغيرة.</translation>
     </message>
     <message>
         <source>Maximum</source>
@@ -3203,6 +3189,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
         <translation>محاولة إنشاء هذا العدد على الأقل من المدخلات لكل فئة قياسية.&lt;br/&gt;خفّض هذا العدد إذا أردت مدخلات أقل من الفئات الصغيرة.</translation>
+    </message>
+    <message>
+        <source>Create up to this many inputs for each standard amount except the largest, 10.0001 DFCN.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>إنشاء ما لا يتجاوز هذا العدد من المدخلات لكل فئة قياسية باستثناء أكبرها، وهي 10.0001 DFCN.&lt;br/&gt;خفّض هذا العدد إذا أردت مدخلات أقل من الفئات الصغيرة.</translation>
     </message>
     <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
@@ -3608,6 +3598,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>في تجمّع الذاكرة</translation>
     </message>
     <message>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.</source>
+        <translation>تُستبعد العملات ما دامت غير ناضجة أو حديثة جدًا، أو كانت قيمتها أقل من الحد الأدنى للحصة أو أعلى من حدّها الأقصى، أو تساوي بالضبط قيمة ضمان ماسترنود أو قيمة إحدى فئات CoinJoin، مثل 10000.1. وكذلك تُستبعد العملات الموجودة في عنوان تستثنيه من التحصيص.</translation>
+    </message>
+    <message>
         <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
         <translation>هناك %1 من العملات بقيمة %2 لكل منها، ومجموعها %3، لم تُخلط قط. قليلون غيرك يخلطون عملات بهذه القيمة، لذا قد يستغرق خلطها كلها وقتًا طويلًا جدًا.&lt;br&gt;&lt;br&gt;هل تريد تحويلها أولًا إلى أموال عادية؟ يمكن بعد ذلك استخدام هذه الأموال لإنشاء عملات أكبر لرصيدك المستهدف. الرسوم: %4.</translation>
     </message>
@@ -3670,10 +3664,6 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>Looking for coins to stake.</source>
         <translation>جارٍ البحث عن عملات للتحصيص.</translation>
-    </message>
-    <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
-        <translation>تُستبعد العملات ما دامت غير ناضجة أو حديثة جدًا، أو كانت قيمتها أقل من الحد الأدنى للحصة أو أعلى من حدّها الأقصى، أو تساوي بالضبط قيمة ضمان ماسترنود أو قيمة إحدى فئات CoinJoin، مثل 10000.1.</translation>
     </message>
     <message>
         <source>This wallet is staking. A reward comes with each block it stakes.</source>
@@ -5798,6 +5788,10 @@ For more information on using this console, type %6.
     <message numerus="yes">
         <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
         <translation><numerusform>لن تنفق في هذه الدفعة أي عملة (%n) تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة عملة واحدة (%n) تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة عملتين (%n) تعدّهما هذه المحفظة مختلطتين بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة %n عملات تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة %n عملةً تعدّها هذه المحفظة مختلطة بالكامل.</numerusform><numerusform>ستنفق في هذه الدفعة %n عملة تعدّها هذه المحفظة مختلطة بالكامل.</numerusform></translation>
+    </message>
+    <message>
+        <source>The fee is %1% of the amount being sent.</source>
+        <translation>تبلغ الرسوم %1% من المبلغ المُرسل.</translation>
     </message>
     <message>
         <source>To review recipient list click "Show Details…"</source>
