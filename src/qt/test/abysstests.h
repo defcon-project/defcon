@@ -75,6 +75,8 @@ private Q_SLOTS:
     void sendRecommendedFee();
     void paymentPages();
     void paymentSummaryLifecycle();
+    void keptChangeAddress();
+    void optionsOpenOnTheirPage();
     void networkModelLifecycle();
     void emptyStates();
     void emptyStateSyncVsLoading();

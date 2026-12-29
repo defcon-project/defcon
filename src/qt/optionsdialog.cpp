@@ -24,6 +24,8 @@
 #include <txdb.h> // for -dbcache defaults
 #include <util/underlying.h>
 
+#include <array>
+
 #include <QButtonGroup>
 #include <chrono>
 
@@ -377,7 +379,9 @@ void OptionsDialog::setModel(OptionsModel *_model)
 
 void OptionsDialog::setCurrentTab(OptionsDialog::Tab tab)
 {
-    showPage(ToUnderlying(tab));
+    // The buttons and the pages are counted as they are there: without the wallet its two pages are not.
+    const std::array<QWidget*, 6> pages{ui->pageMain, ui->pageWallet, ui->pageCoinJoin, ui->pageNetwork, ui->pageDisplay, ui->pageAppearance}; // as in Tab
+    if (const int index{ui->stackedWidgetOptions->indexOf(pages.at(ToUnderlying(tab)))}; index >= 0) showPage(index);
 }
 
 void OptionsDialog::setMapper()

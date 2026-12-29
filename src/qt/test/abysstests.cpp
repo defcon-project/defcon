@@ -3951,6 +3951,68 @@ void AbyssTests::paymentSummaryLifecycle()
     QCOMPARE(settings.value("sCustomChangeAddress"), previous_change);
 }
 
+// The change address of ordinary payments that the user keeps is the last one that was set, whatever the page for mixed coins was opened with.
+void AbyssTests::keptChangeAddress()
+{
+    RestoreAppearance restore;
+    Theme("Abyss");
+    WalletFixture fixture(m_node, /*dummy_database=*/true);
+    QSettings settings;
+    const auto put_back = interfaces::MakeHandler([change = settings.value("sCustomChangeAddress"), keep = settings.value("fKeepChangeAddress")] {
+        for (const auto& [key, value] : {std::make_pair("sCustomChangeAddress", change), std::make_pair("fKeepChangeAddress", keep)}) {
+            if (value.isValid()) QSettings().setValue(key, value); else QSettings().remove(key);
+        }
+    });
+    const auto address = [&] { // of the wallet: the page asks about another one
+        CKey key;
+        key.MakeNewKey(true);
+        LegacyScriptPubKeyMan* spk_man = fixture.wallet->GetLegacyScriptPubKeyMan();
+        LOCK2(fixture.wallet->cs_wallet, spk_man->cs_KeyStore);
+        assert(spk_man->AddKeyPubKey(key, key.GetPubKey()));
+        return QString::fromStdString(EncodeDestination(PKHash(key.GetPubKey())));
+    };
+    const QString before{address()}, after{address()};
+    settings.setValue("sCustomChangeAddress", before);
+    QVERIFY(fixture.options->setData(fixture.options->index(OptionsModel::KeepChangeAddress, 0), true));
+    // Made and gone in the order of the wallet's own pages
+    auto ordinary = std::make_unique<SendCoinsDialog>();
+    auto mixed = std::make_unique<SendCoinsDialog>(/*fCoinJoin=*/true);
+    for (auto* page : {ordinary.get(), mixed.get()}) {
+        page->setModel(fixture.model.get());
+        QCOMPARE(page->findChild<QLineEdit*>("lineEditCoinControlChange")->text(), before);
+    }
+    ordinary->findChild<QLineEdit*>("lineEditCoinControlChange")->setText(after);
+    ordinary.reset();
+    QCOMPARE(settings.value("sCustomChangeAddress").toString(), after);
+    mixed.reset();
+    QCOMPARE(settings.value("sCustomChangeAddress").toString(), after);
+    // Set back while its settings are still here
+    QVERIFY(fixture.options->setData(fixture.options->index(OptionsModel::KeepChangeAddress, 0), false));
+}
+
+// The options open on the page that was asked for, as by a click on the proxy's icon, also where the wallet is off and its two pages are not there.
+void AbyssTests::optionsOpenOnTheirPage()
+{
+    if (!GUIUtil::fontsLoaded()) QSKIP("The options dialog needs the application fonts; run minimal:enable_fonts");
+    RestoreAppearance restore;
+    Theme("Abyss");
+    const std::vector<std::pair<OptionsDialog::Tab, const char*>> tabs{{OptionsDialog::TAB_MAIN, "pageMain"}, {OptionsDialog::TAB_WALLET, "pageWallet"},
+                                                                       {OptionsDialog::TAB_COINJOIN, "pageCoinJoin"}, {OptionsDialog::TAB_NETWORK, "pageNetwork"},
+                                                                       {OptionsDialog::TAB_DISPLAY, "pageDisplay"}, {OptionsDialog::TAB_APPEARANCE, "pageAppearance"}};
+    for (const bool wallet : {true, false}) {
+        QWidget owner; // the dialog gives it two validators to keep
+        OptionsDialog dialog(&owner, /*enableWallet=*/wallet);
+        auto* pages = dialog.findChild<QStackedWidget*>("stackedWidgetOptions");
+        QVERIFY(pages != nullptr);
+        QString shown{"pageMain"};
+        for (const auto& [tab, page] : tabs) {
+            dialog.setCurrentTab(tab);
+            if (wallet || (tab != OptionsDialog::TAB_WALLET && tab != OptionsDialog::TAB_COINJOIN)) shown = page;
+            QCOMPARE(pages->currentWidget()->objectName(), shown);
+        }
+    }
+}
+
 void AbyssTests::networkModelLifecycle()
 {
     RestoreAppearance restore;
