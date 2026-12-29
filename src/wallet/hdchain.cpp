@@ -49,11 +49,19 @@ std::optional<std::string> CHDChain::MnemonicPassphraseLengthError(size_t passph
                      allow_long ? "" : " Use -allow-deprecated-long-mnemonics only to recover an existing wallet.");
 }
 
+static bool IsMnemonicAllowed(const SecureString& mnemonic)
+{
+    return CMnemonic::Check(mnemonic) ||
+           (gArgs.GetBoolArg("-allow-deprecated-mnemonic-checksums", false) && CMnemonic::Check(mnemonic, /*deprecated_checksum=*/true));
+}
+
 std::optional<std::string> CHDChain::NewMnemonicError(const SecureString& mnemonic, size_t passphrase_bytes)
 {
     if (auto length_error{MnemonicPassphraseLengthError(passphrase_bytes)}) return length_error;
-    if (!mnemonic.empty() && !CMnemonic::Check(mnemonic)) return "Invalid mnemonic";
-    return std::nullopt;
+    if (mnemonic.empty() || IsMnemonicAllowed(mnemonic)) return std::nullopt;
+    if (!CMnemonic::Check(mnemonic, /*deprecated_checksum=*/true)) return "Invalid mnemonic";
+    return "Invalid mnemonic: its checksum is wrong, though versions before v23.1.2 accepted it."
+           " Use -allow-deprecated-mnemonic-checksums only to recover an existing wallet.";
 }
 
 bool CHDChain::SetMnemonic(const SecureVector& vchMnemonic, const SecureVector& vchMnemonicPassphrase, bool fUpdateID)
@@ -82,7 +90,7 @@ bool CHDChain::SetMnemonic(const SecureString& ssMnemonic, const SecureString& s
         // NOTE: default mnemonic passphrase is an empty string
 
         // printf("mnemonic: %s\n", ssMnemonicTmp.c_str());
-        if (!CMnemonic::Check(ssMnemonicTmp)) {
+        if (!IsMnemonicAllowed(ssMnemonicTmp)) {
             throw std::runtime_error(std::string(__func__) + ": invalid mnemonic");
         }
 

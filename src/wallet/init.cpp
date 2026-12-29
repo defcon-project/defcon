@@ -93,6 +93,11 @@ void WalletInit::AddWalletOptions(ArgsManager& argsman) const
 
     argsman.AddArg("-hdseed=<hex>", "User defined seed for HD wallet (should be in hex). Only has effect during wallet creation/first start (default: randomly generated)", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::WALLET_HD);
     argsman.AddArg("-mnemonic=<text>", "User defined mnemonic for HD wallet (bip39). Only has effect during wallet creation/first start (default: randomly generated)", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::WALLET_HD);
+    argsman.AddArg("-allow-deprecated-mnemonic-checksums",
+                   "Allow creating an HD wallet from a mnemonic whose checksum is wrong but that versions before "
+                   "v23.1.2 accepted. A wrong checksum mostly means a mistyped word, so use this only to recover a "
+                   "wallet created from exactly these words (default: 0)",
+                   ArgsManager::ALLOW_ANY, OptionsCategory::WALLET_HD);
     argsman.AddArg("-allow-deprecated-long-mnemonics",
                    strprintf("Allow creating an HD wallet with a mnemonic passphrase of %d to %d bytes. Seed "
                              "derivation ignores the bytes past the %dth, so use this only to recover a wallet "

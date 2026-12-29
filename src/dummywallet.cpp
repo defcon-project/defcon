@@ -56,6 +56,7 @@ void DummyWalletInit::AddWalletOptions(ArgsManager& argsman) const
         "-paytxfee=<amt>",
         "-txconfirmtarget=<n>",
         "-allow-deprecated-long-mnemonics",
+        "-allow-deprecated-mnemonic-checksums",
         "-hdseed=<hex>",
         "-mnemonic=<text>",
         "-mnemonicbits=<n>",
