@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>夜空：</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Abyssの背景で淡い星のいくつかがゆっくり明滅します。オフにすると、夜空はそのままで星の動きが止まります。</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>星を明滅させる</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>HDウォレット鍵生成は&lt;b&gt;有効&lt;/b&gt;です。</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>%n個のウォレットでステーキング中</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>ステーキングが停滞しています</translation>
@@ -1563,17 +1559,20 @@
         <translation>このバージョンでは、これらの額面のミキシングを開始するブロックはまだ設定されていません。</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;%1の基本&lt;/h3&gt;&lt;p&gt;%1を利用すると、DFCNの出所を追跡するのが大幅に難しくなります。他のDeFCoNユーザーと共同でトランザクションを作成し、お互いのコインをミキシングします。コインがウォレットの管理を離れることはなく、使用できるのは所有者だけです。&lt;/p&gt;&lt;hr&gt;&lt;b&gt;仕組み&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;ウォレットは残高の一部を、0.001、0.01、0.1、1、10 DFCNをそれぞれわずかに上回る規定の額面（例：10.0001 DFCN）に分けます。全員が同じ額面を使うため、個々のコインを区別しにくくなります。&lt;/li&gt;&lt;li&gt;ウォレットはそのうちの1種類の額面について、マスターノードで参加者を待っているミキシングセッションに参加するか、無作為に選んだマスターノードに新しいセッションの開始を依頼します。&lt;/li&gt;&lt;li&gt;参加者が%2人以上集まると、マスターノードは各参加者のコインを1件のトランザクションにまとめます。各ウォレットは自分の部分だけを確認して署名し、元と同じ額面のコインを自分の新しいアドレスで受け取ります。&lt;/li&gt;&lt;li&gt;セッションが1回完了するたびに1ラウンドとして数えます。ウォレットはこれを数回繰り返します。「オプション…」で「ミキシングラウンド」の回数と「対象残高」を設定できます。&lt;/li&gt;&lt;li&gt;ウォレットを開いている間、ミキシングはバックグラウンドで進みます。%1の残高から送金する際には、コインはすでにミキシング済みです。&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;知っておきたいこと&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;ステーキング：&lt;/b&gt;金額が規定の額面または後述の大きな額面のいずれかにぴったり一致するコインは、ミキシング済みかどうかにかかわらず、ステーキング報酬を獲得できません。ステーキング時にこれらのコインやミキシング用の担保が他のコインと統合されることもありません。「オプション…」の「対象残高」で、規定の額面でミキシングする金額の目安を設定できます。&lt;/li&gt;&lt;li&gt;&lt;b&gt;手数料：&lt;/b&gt;ミキシングのトランザクションは無料です。規定の額面に分ける際には、通常の少額のネットワーク手数料がかかります。また、不正利用を防ぐため、約0.0001 DFCNの少額の担保がネットワークに支払われることがあります。&lt;/li&gt;&lt;li&gt;&lt;b&gt;プライバシー：&lt;/b&gt;セッションを運営するマスターノードは、どのコインが参加しているかを把握できます。また、他の参加者がそれぞれ別人とは限りません。ラウンドを重ねるほどコインを追跡しにくくなりますが、ミキシング済みのコインを一度にまとめて送ると、再び関連付けられる可能性があります。&lt;/li&gt;&lt;li&gt;&lt;b&gt;暗号化されたウォレット：&lt;/b&gt;ウォレットがロックされた状態でミキシングを開始すると、パスフレーズの入力が求められ、ミキシングに限りロックが解除されます。送金には引き続きパスフレーズが必要です。&lt;/li&gt;&lt;li&gt;&lt;b&gt;バックアップ：&lt;/b&gt;1ラウンドにつき最大9個の新しいアドレスを使用します。%1にはウォレットの自動バックアップが必要です。自動バックアップはデフォルトで有効です。&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;%1の基本&lt;/h3&gt;&lt;p&gt;%1を利用すると、DFCNの出所を追跡するのが大幅に難しくなります。他のDeFCoNユーザーと共同でトランザクションを作成し、お互いのコインをミキシングします。コインがウォレットの管理を離れることはなく、使用できるのは所有者だけです。&lt;/p&gt;&lt;hr&gt;&lt;b&gt;仕組み&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;ウォレットは残高の一部を、0.001、0.01、0.1、1、10 DFCNをそれぞれわずかに上回る規定の額面（例：10.0001 DFCN）に分けます。全員が同じ額面を使うため、個々のコインを区別しにくくなります。&lt;/li&gt;&lt;li&gt;ウォレットはそのうちの1種類の額面について、マスターノードで参加者を待っているミキシングセッションに参加するか、無作為に選んだマスターノードに新しいセッションの開始を依頼します。&lt;/li&gt;&lt;li&gt;参加者が%2人以上集まると、マスターノードは各参加者のコインを1件のトランザクションにまとめます。各ウォレットは自分の部分だけを確認して署名し、元と同じ額面のコインを自分の新しいアドレスで受け取ります。&lt;/li&gt;&lt;li&gt;セッションが1回完了するたびに1ラウンドとして数えます。ウォレットはこれを数回繰り返します。「オプション…」で「ミキシングラウンド」の回数と「対象残高」を設定できます。&lt;/li&gt;&lt;li&gt;ウォレットを開いている間、ミキシングはバックグラウンドで進みます。%1の残高から送金する際には、コインはすでにミキシング済みです。&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;知っておきたいこと&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;ステーキング：&lt;/b&gt;金額が規定の額面または後述の大きな額面のいずれかにぴったり一致するコインは、ミキシング済みかどうかにかかわらず、ステーキング報酬を獲得できません。ステーキング時にこれらのコインやミキシング用の担保が他のコインと統合されることもありません。「オプション…」の「対象残高」で、ミキシングする金額の目安を設定できます。&lt;/li&gt;&lt;li&gt;&lt;b&gt;手数料：&lt;/b&gt;ミキシングのトランザクションは無料です。規定の額面に分ける際には、通常の少額のネットワーク手数料がかかります。また、不正利用を防ぐため、約0.0001 DFCNの少額の担保がネットワークに支払われることがあります。&lt;/li&gt;&lt;li&gt;&lt;b&gt;プライバシー：&lt;/b&gt;セッションを運営するマスターノードは、どのコインが参加しているかを把握できます。また、他の参加者がそれぞれ別人とは限りません。ラウンドを重ねるほどコインを追跡しにくくなりますが、ミキシング済みのコインを一度にまとめて送ると、再び関連付けられる可能性があります。&lt;/li&gt;&lt;li&gt;&lt;b&gt;暗号化されたウォレット：&lt;/b&gt;ウォレットがロックされた状態でミキシングを開始すると、パスフレーズの入力が求められ、ミキシングに限りロックが解除されます。送金には引き続きパスフレーズが必要です。&lt;/li&gt;&lt;li&gt;&lt;b&gt;バックアップ：&lt;/b&gt;1ラウンドにつき最大9個の新しいアドレスを使用します。%1にはウォレットの自動バックアップが必要です。自動バックアップはデフォルトで有効です。&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;大きな額面&lt;/b&gt;&lt;p&gt;高額の送金には、100.001、1000.01、10000.1 DFCNの3種類の額面もあります。ウォレットはこれらの額面のコインをミキシングしますが、自動では作成しません。自分宛てに通常の送金を1回行って作成します。この手順を使うには、受取アドレスとチェンジアドレスが、どちらもそのウォレットが所有し、支払いに使えるP2PKHアドレスである必要があります。デフォルトではこの条件を満たしています。別のアクティブなディスクリプターが設定されたウォレットでは、自分宛てに送ったコインを認識できない場合があります。&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;作成したいコイン1枚につき新しい受取アドレスを1つ作成し、さらにもう1つ作成します。&lt;/li&gt;&lt;li&gt;「送金」ページで、これらのアドレスごとに受取人を追加します。すべての受取人について「金額から手数料を差し引く」をオフにし、各コイン用のアドレスには100.001、1000.01、10000.1 DFCNのいずれかの金額を正確に、最後のアドレスには0.01 DFCNを送ります。&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1それ以降、ミキシングが有効な間、ウォレットは「対象残高」の設定にかかわらず、このようなアドレスで保有するこれらの額面のコインをすべてミキシングします。対象から外したいコインは、ミキシングを開始する前にロックしてください。「オプション…」で「コインコントロール機能を有効化」をオンにし、「送金」ページの「インプット…」を使います。&lt;/p&gt;&lt;ul&gt;&lt;li&gt;0.01 DFCNは、これらの額面のミキシング用の担保に充てる通常の資金です。担保に使える通常の未ミキシング残高がウォレットに残っていない場合、これらの額面のミキシングが待機状態になることがあります。&lt;/li&gt;&lt;li&gt;通常の送金では、ミキシング済みかどうかにかかわらず、これらのコインも他のコインと同じように使えます。残しておきたいコインはミキシングを開始する前にロックするか、送金に使うコインを自分で選んでください。ミキシングの実行中は、規定の額面にも大きな額面にも該当しないコインを選んでください。これらの額面のコインがミキシングを待っている場合は、そのセッションが終了するまでロックも使用もしないでください。セッションに必要なコインが使えなくなると、担保を失うことがあります。&lt;/li&gt;&lt;li&gt;セッションには、同じ額面を同時にミキシングする他のウォレットが必要です。そのため、大きな額面では各ラウンドの待ち時間が長くなることがあります。&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;他の人のミキシングを支援：&lt;/b&gt;ある額面でミキシングするコインがなくなると、ウォレットはその額面のミキシング済みのコイン1枚で、参加者を待っている他の人のミキシングに参加を申し込むことがあります。ウォレットを開いたままにしている間、こうした申し込みは1日あたり最大20回まで行われます。ただし、ミキシングが有効で、他のウォレットが開いていない場合に限ります。支援を行うのは、このウォレットが自分のコインのミキシングを最後に開始してから2日後までです。ウォレットは、そのミキシング用にコインを確保している間、そのコインを送金には選びません。この間は手動でそのコインのロックを解除したり、使用したりしないでください。ミキシングが失敗し、少額の手数料がかかることがあります。ミキシングが完了すると、コインは自分の新しいアドレスに戻り、通常は引き続きミキシング済みとして扱われます。&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;ミキシングする金額&lt;/b&gt;&lt;p&gt;規定の額面は最大でも約10 DFCNなので、それだけを使う方法は少額の送金に適しています。「オプション…」の「対象残高」の上限は10,000 DFCNで、この金額だけでもミキシング済みのコインが1,000枚以上になります。1回の送金に使えるコインの枚数には限りがあるため、規定の額面のコインだけで一度に送れるのは最大でも約6,700 DFCNです。それより多く送るには、大きな額面を使ってください。&lt;/p&gt;&lt;p&gt;%1の残高からの送金ではチェンジは発生しません。ミキシング済みのコインを組み合わせて送金額をまかなう必要があります。余りは手数料となり、手数料の上限はデフォルトで0.1 DFCNです。大きな額面のコインを使う場合は、すべての受取人について「金額から手数料を差し引く」をオフにし、コインの合計額を少し下回る金額を送ってください。差額が手数料になるため、通常のネットワーク手数料をまかなえ、かつウォレットの手数料上限を超えない金額にする必要があります。あるいは、残りを補えるように規定の額面のコインを残しておいてください。&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;大きな額面&lt;/b&gt;&lt;p&gt;高額の送金には、100.001、1000.01、10000.1 DFCNの3種類の額面もあります。%1それ以降、「対象残高」が2,000 DFCN以上の場合、ウォレットは「対象残高」に合わせてこれらの大きな額面のコインも作成します。規定の額面のコインは合計で最大約600 DFCNまで作成しますが、すでにそれを超える額を保有している場合は例外です。各コインは1つのアドレスの資金だけで作成します。どのアドレスにも十分な資金がなくて大きな額面にできない分や、大きな額面ごとに1,000枚を超える分も、規定の額面で作成します。ステーキングに使われていない資金が優先されます。ステーキング中のコインを分割した場合、残った分がステーキングの下限額以上であれば、約1時間後に再びステーキングに使えます。&lt;/p&gt;&lt;p&gt;ミキシングが有効な間、ウォレットは「対象残高」の設定にかかわらず、自身のP2PKHアドレスで保有するこれらの額面のコインをすべてミキシングします。対象から外したいコインは、ミキシングを開始する前にロックしてください。「オプション…」で「コインコントロール機能を有効化」をオンにし、「送金」ページの「インプット…」を使います。&lt;/p&gt;&lt;ul&gt;&lt;li&gt;ウォレットは、これらの額面のミキシング用の担保を、未ミキシングの通常の資金から作成します。担保に使えるこうした資金が残っていない場合、これらの額面のミキシングが待機状態になることがあります。&lt;/li&gt;&lt;li&gt;通常の送金では、ミキシング済みかどうかにかかわらず、これらのコインも他のコインと同じように使えます。残しておきたいコインはミキシングを開始する前にロックするか、送金に使うコインを自分で選んでください。ミキシングの実行中は、規定の額面にも大きな額面にも該当しないコインを選んでください。これらの額面のコインがミキシングを待っている場合は、そのセッションが終了するまでロックも使用もしないでください。セッションに必要なコインが使えなくなると、担保を失うことがあります。&lt;/li&gt;&lt;li&gt;セッションには、同じ額面を同時にミキシングする他のウォレットが必要です。そのため、大きな額面では各ラウンドの待ち時間が長くなることがあります。&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;ミキシングする金額&lt;/b&gt;&lt;p&gt;規定の額面は最大でも約10 DFCNなので、それだけを使う方法は少額の送金に適しています。1回の送金に使えるコインの枚数には限りがあるため、規定の額面のコインだけで一度に送れるのは最大でも約6,700 DFCNです。&lt;/p&gt;&lt;p&gt;ウォレットは「対象残高」を自動で選びます。1,000、10,000、100,000 DFCNのうち、残高の10分の1を超えない最大の金額が選ばれます。残高が少なく該当する金額がない場合は、1,000 DFCNになります。自分でロックしたコインや、マスターノードの担保としてロックされているコインは残高に含めません。「オプション…」で「対象残高」を1,000,000 DFCNまでの別の金額に設定することもできます。大きな額面のミキシングが始まると、「対象残高」が2,000 DFCN以上であれば、ウォレットは「対象残高」に合わせて大きな額面のコインも作成します。ミキシング用のコインはステーキングに使われません。こうしたコインを作成するためにコインを分割したときの残りも、ステーキングの下限額（メインネットワークでは10,000 DFCN）未満であれば、ステーキングに使われません。&lt;/p&gt;&lt;p&gt;%1の残高からの送金では、通常チェンジは発生しません。ミキシング済みのコインを組み合わせて送金額をまかなう必要があります。余りは手数料となり、手数料の上限はデフォルトで1.1 DFCNです。大きな額面のコインを使う場合は、すべての受取人について「金額から手数料を差し引く」をオフにし、コインの合計額を少し下回る金額を送ってください。差額が手数料になるため、通常のネットワーク手数料をまかなえ、かつウォレットの手数料上限を超えない金額にする必要があります。あるいは、残りを補えるように規定の額面のコインを残しておいてください。コインを組み合わせても金額が合わない場合、通常はチェンジが発生する形で送金できます。チェンジは未ミキシングの資金として戻ります。この場合、ウォレットは送金前に確認を求めます。&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>ミキシングラウンド</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>ウォレットは、この金額をおおよその上限としてミキシング用のコインを作成します。すでに保有している大きな額面のコインもミキシングします。</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>対象残高</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>対象残高の上限は10,000 DFCNです。それ以上に設定すると、規定の額面は最大でも約10 DFCNなので、残高が数千枚のコインに分割されます。100.001、1000.01、10000.1 DFCNの大きな額面のコインは、この対象残高とは別にミキシングされます。</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>額面ごとに作成するインプットの数です。&lt;br/&gt;小額面のインプットを減らすには、これらの値を小さくしてください。</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>額面あたりのインプット数</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>各額面について、少なくともこの数のインプットの作成を試みます。&lt;br/&gt;小額面のインプットを減らすには、この値を小さくしてください。</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>プルーニングを有効にすると、トランザクションを保存するのに必要なディスク容量が大幅に削減されます。すべてのブロックは完全に検証されたままです。この設定を元に戻すには、ブロックチェーン全体を再ダウンロードする必要があります。</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>規定の額面でミキシング済みの金額がこの値に達すると、規定の額面のミキシングを停止します。</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>UPnPを使ってポートを割り当て (&amp;U)</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>表示 (&amp;D)</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>「自動」では、1,000、10,000、100,000 DFCNのうち、残高の10分の1を超えない最大の金額が選ばれます。残高が少なく該当する金額がない場合は、1,000 DFCNになります。自分でロックしたコインや、マスターノードの担保としてロックされているコインは残高に含めません。&lt;br/&gt;「対象残高」は1,000,000 DFCNを上限に、別の金額に設定することもできます。「対象残高」が2,000 DFCN以上の場合、ネットワークで100.001、1000.01、10000.1 DFCNのミキシングが始まり次第、ウォレットは「対象残高」に合わせてこれらの額面のコインも作成します。1枚あたりの金額は「対象残高」の約10分の1が上限です。各コインは1つのアドレスの資金だけで作成します。残りの分や、どのアドレスにも十分な資金がなくて大きな額面にできない分は、最大でも約10 DFCNの規定の額面で作成します。</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>規定の額面ごとに作成するインプットの数です。&lt;br/&gt;小額面のインプットを減らすには、これらの値を小さくしてください。</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>規定の額面ごとに、少なくともこの数のインプットの作成を試みます。&lt;br/&gt;小額面のインプットを減らすには、この値を小さくしてください。</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>Torのオニオンサービス経由でピアに接続する際は別のSOCKS5プロキシを使用(&amp;5)：</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>デフォルト設定</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>ラウンド数を増やすと、完了したラウンド数が新しい設定値に満たないコインは、不足分のラウンドを終えるまでミキシング済みとして扱われません。</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>オプションのリセットの確認</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>プロキシアドレスが無効です。</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>上記の保存済みの値に代わり、現在は次の値が使われています（コマンド、コマンドライン、または設定ファイルで指定できます）：</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>ミキシングを開始できる%1カードを表示します</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>ミキシング済みコインを送金</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>前回のミキシング：</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>最近のトランザクションはありません</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>メモリプール内</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>夜空のレベル：%1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>%2のコイン%1枚（合計%3）は、まだ一度もミキシングされていません。この額のコインをミキシングする人は少ないため、すべてをミキシングするには非常に時間がかかることがあります。&lt;br&gt;&lt;br&gt;先にこれらを通常の資金に戻しますか？その資金から「対象残高」用のより大きなコインを作成できるようになります。手数料は%4です。</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>最高レベルです。</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>一部のコインを元に戻せませんでした：</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>次のレベル：%1（残高%2から）</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>最高レベル</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>%1で次のレベルに到達</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>ウォレットの背景の夜空は残高に応じて変化します。現在は%1です。</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>ミキシング用のコインではステーキング報酬を獲得できません。これらのコインを作成すると、現在ステーキングに使われている資金の約%1%がステーキングの対象外になります。&lt;br&gt;&lt;br&gt;「オプション…」で「対象残高」を小さくすると、対象外になる金額を減らせる場合があります。&lt;br&gt;&lt;br&gt;ミキシングを開始しますか？</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>ステーキングできるコインを探しています。</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>このウォレットはステーキング中です。ブロックを生成するたびに報酬を獲得します。</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>未成熟のコイン、必要な時間が経過していないコイン、ステーキングの下限額未満または上限額超のコイン、マスターノードの担保額またはCoinJoinの額面（例：10000.1）と同額のコインは対象外です。</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>未成熟のコイン、必要な時間が経過していないコイン、ステーキングの下限額未満または上限額超のコイン、マスターノードの担保と同額のコインは対象外です。</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>このウォレットはステーキング中です。ブロックを生成するたびに報酬を獲得します。</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>規定の額面に分けたインプットは、全%nラウンドのうち平均%5ラウンドのミキシングを完了しています</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>ウォレットの自動バックアップは無効です</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>バックアップの作成時にロックされていたウォレットがあります。</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>別のウォレットがミキシング中です。「対象残高」はすべてのウォレットで共通のため、そのミキシングが停止するまでここでは変更できません。</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>ミキシングには複数の参加者が同時に集まる必要があるため、時間がかかることがあります。</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>他の人のミキシングを支援中</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>ウォレットは、ミキシング済みのコイン1枚で他の人のミキシングに参加を申し込みました。その間、そのコインは送金には選ばれません。</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>現在ミキシング対象なし</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>過去%1はミキシングなし</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>他の参加者を待っています</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>ミキシングはひとまず完了しました。現在、ミキシングするコインはありません。</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>残されたキー: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>%1を開始する</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>内部の%1の手数料やトランザクションを表示しない場合は、「トランザクション」タブでタイプとして「通常」を選択します。</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>%1を使用するには、最低%2が必要です。</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>ウォレットは「対象残高」として %1 を選びました。これは残高の10分の1以下です。ミキシング用のコインではステーキング報酬を獲得できません。&lt;br&gt;&lt;br&gt;「オプション…」で別の「対象残高」を設定できます。&lt;br&gt;&lt;br&gt;ミキシングを開始しますか？</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ For more information on using this console, type %6.
         <translation>オフラインの%1ウォレットやPSBT対応のハードウェアウォレットなどで使用できる、部分署名済みブロックチェーントランザクション（PSBT）を作成します。</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1（金額から手数料を差し引き済み）</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>ウォレットはこの送金をチェンジなしで準備できませんでした：%1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>入力した金額を今送金すると、ミキシング済みのコインが%n枚使われ、チェンジが発生します。%1が未ミキシングの資金としてこのウォレットのチェンジアドレスに戻り、どの受取人もこのチェンジを確認できます。</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>未ミキシングのコイン</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>この送金では、このウォレットが完全にミキシングされたとみなすコインを%n枚使用します。</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>受取人の一覧を確認するには「詳細を表示…」をクリックしてください</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>他のコインを使う</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ For more information on using this console, type %6.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>最終的なトランザクション手数料は確認画面に表示されます。</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>ミキシング済みのコインでは、チェンジなしでこの金額を支払うことはできません。これらのコインを組み合わせると、%1を支払えます。</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ For more information on using this console, type %6.
     <message>
         <source>Message verified.</source>
         <translation>メッセージは検証されました。</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>星の海</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>夜空</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>星座</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>天の川</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>土星</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>木星</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>巨大氷惑星</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>星雲</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>銀河</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>深宇宙</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>DeFCoNユニバース</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>バックアップ作成失敗、ファイルは既に存在します！これはウォレットを60秒以内にリスタートしたときに発生することがあります。これで問題なければ先に進むことができます。</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>ミキシング済みのコインは、チェンジを出さずに額面の全額を使います。ウォレットは、手数料が%s %s以下でこの金額を支払えるコインの組み合わせを見つけられませんでした。別の金額をお試しください。</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>オニオンのバインドアドレスが複数指定されています。自動作成するTorオニオンサービスには%sを使用します。</translation>
     </message>
@@ -7435,8 +7472,24 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>ブロックのデータベースに未来の時刻のブロックが含まれています。これはおそらくお使いのコンピュータに設定されている日時が間違っていることを示しています。お使いのコンピュータの日時が本当に正しい場合にのみ、ブロックのデータベースの再構築を行ってください。</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>新しいパスフレーズが保存されていない可能性があります。このウォレットのパスフレーズはどれも捨てないでください。いずれかのパスフレーズでロックを解除できます。</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>ノードが送金を受け付けませんでした：%s。この送金はトランザクションの一覧に残り、送金に使うコインは引き続き確保されます。今後、この送金が確認される可能性もあります。一覧で「トランザクションを破棄」を選ぶと、コインは再び使えるようになりますが、送金自体は取り消されません。今すぐでも後からでも、もう一度支払うと二重に支払ってしまうおそれがあります。</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>送金は行われませんでした。送金に使うコインの入手元となるトランザクションが、処理中にウォレットから削除されました。もう一度お試しください。</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>手数料差引後のトランザクションの金額が小さすぎるため、送金できません。</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>これと同じ送金がすでにウォレットに記録されています。もう一度支払う前に、トランザクションの一覧でこの送金を確認してください。</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>ウォレットがロックされているのでキープールを補充できません!自動バックアップとミキシングが無効なので、ウォレットをアンロックしてキープールを補充してください。</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>警告：バージョン%sはブロック%dから必須となっていますが、このノードはバージョン%sで動作しています。すでにネットワークに追従できなくなっている可能性があります。ノードを更新してください。</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>警告：バージョン%sはブロック%dから必須になります（あと%dブロック）。このノードはバージョン%sで動作しています。そのブロックに達する前にノードを更新してください。</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>警告：このノードで動作中のバージョン%sは撤回されました。別のバージョンをインストールしてください。</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>指定された-walletdirの「%s」はディレクトリではありません</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>ミキシング済みのコインを組み合わせると、%s %sを支払えます。</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>ミキシング済みのコインを組み合わせると、%sまたは%s %sを支払えます。</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>送金内容をウォレットファイルに保存できなかったため、送金は行われませんでした。</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>ウォレットのロックが完全には解除されていません。送金するにはロックを完全に解除してください。</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

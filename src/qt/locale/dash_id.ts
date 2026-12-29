@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>Langit malam:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Buat beberapa bintang paling redup di latar Abyss berpendar perlahan. Jika dinonaktifkan, langit tetap terlihat dan bintang berhenti bergerak.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>Animasikan</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>Pembuatan kunci HD &lt;b&gt;aktif&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>Staking aktif di %n dompet</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>Staking terhenti</translation>
@@ -1563,17 +1559,20 @@
         <translation>Dalam versi ini, blok awal untuk pencampuran pecahan ini belum ditetapkan.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;Dasar-dasar %1&lt;/h3&gt;&lt;p&gt;%1 membuat asal DFCN Anda jauh lebih sulit dilacak. Koin Anda dicampur dengan koin pengguna DeFCoN lain dalam transaksi bersama. Koin Anda tidak pernah keluar dari dompet Anda dan hanya Anda yang dapat membelanjakannya.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Cara kerja&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Dompet memecah sebagian saldo Anda menjadi pecahan standar yang nilainya sedikit lebih besar dari 0.001, 0.01, 0.1, 1, dan 10 DFCN, misalnya 10.0001 DFCN. Semua orang menggunakan pecahan yang sama sehingga koin-koin itu tampak serupa.&lt;/li&gt;&lt;li&gt;Untuk salah satu pecahan ini, dompet bergabung dengan sesi pencampuran yang sedang menunggu peserta pada suatu masternode atau meminta masternode yang dipilih secara acak untuk memulai sesi baru.&lt;/li&gt;&lt;li&gt;Setelah setidaknya %2 peserta bergabung, masternode menggabungkan koin mereka dalam satu transaksi. Setiap dompet memeriksa dan menandatangani bagiannya sendiri saja, lalu menerima kembali pecahan yang sama di alamat barunya sendiri.&lt;/li&gt;&lt;li&gt;Setiap sesi yang selesai dihitung sebagai satu putaran. Dompet mengulanginya beberapa kali. Di Opsi…, Anda dapat mengatur Putaran pencampuran dan Target saldo.&lt;/li&gt;&lt;li&gt;Pencampuran berjalan di latar belakang selama dompet terbuka. Saat Anda mengirim dari saldo %1, koin Anda sudah tercampur.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Hal yang perlu diketahui&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; koin yang nilainya tepat sama dengan salah satu pecahan standar atau salah satu pecahan yang lebih besar di bawah ini tidak menghasilkan imbalan staking, baik sudah dicampur maupun belum. Staking tidak pernah menggabungkan koin tersebut maupun jaminan pencampuran dengan koin Anda yang lain. Pengaturan Target saldo di Opsi… menentukan perkiraan jumlah yang dicampur dalam pecahan standar.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Biaya:&lt;/b&gt; transaksi pencampuran gratis. Pembuatan pecahan standar dikenai biaya jaringan kecil seperti biasa. Sesekali sejumlah kecil jaminan, sekitar 0.0001 DFCN, dibayarkan ke jaringan untuk mencegah penyalahgunaan.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privasi:&lt;/b&gt; masternode yang menjalankan sesi dapat melihat koin yang ikut serta, dan peserta lain belum tentu orang yang berbeda. Semakin banyak putaran, semakin sulit koin Anda dilacak. Mengirim banyak koin hasil pencampuran sekaligus dalam satu pembayaran dapat mengaitkan koin-koin itu kembali.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Dompet terenkripsi:&lt;/b&gt; jika dompet terkunci saat Anda memulai pencampuran, dompet akan meminta frasa sandi dan membuka kuncinya hanya untuk pencampuran. Pengiriman tetap memerlukan frasa sandi.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Cadangan:&lt;/b&gt; setiap putaran menggunakan hingga 9 alamat baru. %1 memerlukan pencadangan dompet otomatis. Fitur ini aktif secara bawaan.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;Dasar-dasar %1&lt;/h3&gt;&lt;p&gt;%1 membuat asal DFCN Anda jauh lebih sulit dilacak. Koin Anda dicampur dengan koin pengguna DeFCoN lain dalam transaksi bersama. Koin Anda tidak pernah keluar dari dompet Anda dan hanya Anda yang dapat membelanjakannya.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Cara kerja&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Dompet memecah sebagian saldo Anda menjadi pecahan standar yang nilainya sedikit lebih besar dari 0.001, 0.01, 0.1, 1, dan 10 DFCN, misalnya 10.0001 DFCN. Semua orang menggunakan pecahan yang sama sehingga koin-koin itu tampak serupa.&lt;/li&gt;&lt;li&gt;Untuk salah satu pecahan ini, dompet bergabung dengan sesi pencampuran yang sedang menunggu peserta pada suatu masternode atau meminta masternode yang dipilih secara acak untuk memulai sesi baru.&lt;/li&gt;&lt;li&gt;Setelah setidaknya %2 peserta bergabung, masternode menggabungkan koin mereka dalam satu transaksi. Setiap dompet memeriksa dan menandatangani bagiannya sendiri saja, lalu menerima kembali pecahan yang sama di alamat barunya sendiri.&lt;/li&gt;&lt;li&gt;Setiap sesi yang selesai dihitung sebagai satu putaran. Dompet mengulanginya beberapa kali. Di Opsi…, Anda dapat mengatur Putaran pencampuran dan Target saldo.&lt;/li&gt;&lt;li&gt;Pencampuran berjalan di latar belakang selama dompet terbuka. Saat Anda mengirim dari saldo %1, koin Anda sudah tercampur.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Hal yang perlu diketahui&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; koin yang nilainya tepat sama dengan salah satu pecahan standar atau salah satu pecahan yang lebih besar di bawah ini tidak menghasilkan imbalan staking, baik sudah dicampur maupun belum. Staking tidak pernah menggabungkan koin tersebut maupun jaminan pencampuran dengan koin Anda yang lain. Pengaturan Target saldo di Opsi… menentukan perkiraan jumlah yang dicampur.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Biaya:&lt;/b&gt; transaksi pencampuran gratis. Pembuatan pecahan standar dikenai biaya jaringan kecil seperti biasa. Sesekali sejumlah kecil jaminan, sekitar 0.0001 DFCN, dibayarkan ke jaringan untuk mencegah penyalahgunaan.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privasi:&lt;/b&gt; masternode yang menjalankan sesi dapat melihat koin yang ikut serta, dan peserta lain belum tentu orang yang berbeda. Semakin banyak putaran, semakin sulit koin Anda dilacak. Mengirim banyak koin hasil pencampuran sekaligus dalam satu pembayaran dapat mengaitkan koin-koin itu kembali.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Dompet terenkripsi:&lt;/b&gt; jika dompet terkunci saat Anda memulai pencampuran, dompet akan meminta frasa sandi dan membuka kuncinya hanya untuk pencampuran. Pengiriman tetap memerlukan frasa sandi.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Cadangan:&lt;/b&gt; setiap putaran menggunakan hingga 9 alamat baru. %1 memerlukan pencadangan dompet otomatis. Fitur ini aktif secara bawaan.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;Pecahan yang lebih besar&lt;/b&gt;&lt;p&gt;Untuk jumlah yang lebih besar, tersedia tiga pecahan tambahan, yaitu 100.001, 1000.01, dan 10000.1 DFCN. Dompet Anda mencampur koin dengan pecahan tersebut, tetapi tidak membuatnya. Untuk membuatnya, lakukan satu pembayaran biasa kepada diri sendiri. Ikuti langkah-langkah ini hanya jika alamat penerimaan dan alamat kembalian dompet Anda adalah alamat P2PKH milik dompet itu sendiri dan dompet dapat membelanjakan koin dari alamat tersebut, seperti pada pengaturan bawaan. Dompet yang diberi deskriptor aktif lain mungkin tidak mengenali koin yang dikirimnya ke alamatnya sendiri.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Buat satu alamat penerimaan baru untuk setiap koin yang Anda inginkan, lalu buat satu alamat penerimaan tambahan.&lt;/li&gt;&lt;li&gt;Di halaman Kirim, tambahkan satu penerima untuk setiap alamat tersebut. Nonaktifkan "Potong biaya dari jumlah pembayaran" untuk setiap penerima. Kirim tepat 100.001, 1000.01, atau 10000.1 DFCN ke alamat masing-masing koin dan 0.01 DFCN ke alamat terakhir.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 Sejak saat itu, selama pencampuran aktif, dompet Anda mencampur setiap koin dengan salah satu pecahan tersebut yang disimpannya di alamat seperti itu, berapa pun target saldonya. Agar suatu koin tidak ikut dicampur, kunci koin itu sebelum Anda memulai pencampuran. Untuk menguncinya, pilih Aktifkan fitur kontrol koin di Opsi…, lalu gunakan Masukan… di halaman Kirim.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Dana sebesar 0.01 DFCN itu adalah dana biasa untuk jaminan pencampuran pecahan tersebut. Jika dompet Anda tidak lagi memiliki saldo biasa yang belum dicampur untuk jaminan itu, pencampuran pecahan tersebut mungkin harus menunggu.&lt;/li&gt;&lt;li&gt;Dalam pembayaran biasa, koin tersebut dapat dibelanjakan seperti koin lainnya, baik sudah dicampur maupun belum. Kunci koin yang ingin Anda simpan sebelum memulai pencampuran, atau pilih sendiri koin yang akan digunakan untuk pembayaran. Selama pencampuran berlangsung, pilih koin yang nilainya tidak sama dengan pecahan standar maupun pecahan yang lebih besar. Jika koin dengan salah satu pecahan tersebut sedang menunggu untuk dicampur, jangan mengunci atau membelanjakannya sampai sesinya berakhir. Jika koin itu tidak lagi tersedia untuk sesi tersebut, Anda bisa kehilangan jaminan.&lt;/li&gt;&lt;li&gt;Sebuah sesi memerlukan dompet lain yang mencampur pecahan yang sama pada saat yang sama. Karena itu, koin dengan pecahan yang lebih besar mungkin harus menunggu lebih lama untuk menjalani putaran pencampuran.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Membantu pengguna lain:&lt;/b&gt; jika tidak ada lagi koin dengan pecahan tertentu yang perlu dicampur, dompet Anda dapat menawarkan satu koin hasil pencampuran dengan pecahan yang sama untuk ikut dalam sesi pencampuran pengguna lain yang masih terbuka. Selama tetap terbuka, dompet dapat mulai membantu paling banyak 20 kali sehari. Dompet hanya melakukannya saat pencampuran aktif dan tidak ada dompet lain yang terbuka, hingga dua hari setelah terakhir kali memulai sesi pencampuran untuk koinnya sendiri. Selama koin itu disisihkan untuk sesi tersebut, dompet tidak memilihnya untuk pembayaran. Jangan membuka kunci koin itu atau membelanjakannya secara manual selama waktu tersebut. Sesi pencampuran bisa gagal dan Anda bisa dikenai sedikit biaya. Jika koin itu ikut dicampur, koin tersebut akan kembali ke alamat baru milik Anda dan biasanya tetap dianggap sudah tercampur.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Berapa banyak yang perlu dicampur?&lt;/b&gt;&lt;p&gt;Nilai pecahan standar paling tinggi sekitar 10 DFCN. Jika digunakan tanpa pecahan lain, pecahan standar cocok untuk jumlah yang lebih kecil. Di Opsi…, Target saldo dapat diatur hingga 10 000 DFCN. Jumlah itu saja sudah setara dengan seribu koin hasil pencampuran atau lebih. Jumlah koin dalam satu pembayaran terbatas, sehingga nilai satu pembayaran dengan koin pecahan standar paling tinggi sekitar 6 700 DFCN. Untuk membayar lebih dari itu, gunakan pecahan yang lebih besar.&lt;/p&gt;&lt;p&gt;Pembayaran dari saldo %1 Anda tidak menghasilkan kembalian. Total nilai koin yang sudah dicampur harus mencukupi jumlah yang Anda kirim. Sisanya menjadi biaya, yang secara bawaan tidak boleh melebihi 0.1 DFCN. Jika menggunakan koin dengan pecahan yang lebih besar, nonaktifkan "Potong biaya dari jumlah pembayaran" untuk setiap penerima dan kirim sedikit kurang dari total nilai koin. Selisihnya menjadi biaya, jadi selisih tersebut harus cukup untuk membayar biaya jaringan biasa dan tidak boleh melebihi batas biaya dompet. Anda juga dapat menyimpan koin pecahan standar untuk melengkapi jumlah yang diperlukan.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Pecahan yang lebih besar&lt;/b&gt;&lt;p&gt;Untuk jumlah yang lebih besar, tersedia tiga pecahan tambahan, yaitu 100.001, 1000.01, dan 10000.1 DFCN. %1 Mulai saat itu, jika Target saldo setidaknya 2 000 DFCN, dompet Anda juga membuat koin dengan pecahan tersebut untuk memenuhi target itu. Dompet membuat koin pecahan standar dengan nilai total paling tinggi sekitar 600 DFCN, kecuali jika nilai total koin pecahan standar yang sudah dimilikinya melebihi jumlah itu. Setiap koin dibuat dari dana di satu alamat. Jika tidak ada satu pun alamat dengan dana yang cukup untuk membuat suatu koin, dompet juga menggunakan pecahan standar untuk jumlah itu. Hal yang sama berlaku untuk bagian yang melebihi 1 000 koin untuk setiap pecahan yang lebih besar. Dompet mengutamakan dana yang tidak digunakan untuk staking. Jika dompet memecah koin yang digunakan untuk staking, sisa koin itu dapat digunakan lagi untuk staking setelah sekitar satu jam asalkan nilainya masih cukup besar.&lt;/p&gt;&lt;p&gt;Selama pencampuran aktif, dompet Anda mencampur setiap koin dengan salah satu pecahan tersebut yang disimpannya di alamat P2PKH miliknya sendiri, berapa pun target saldonya. Agar suatu koin tidak ikut dicampur, kunci koin itu sebelum Anda memulai pencampuran. Untuk menguncinya, pilih Aktifkan fitur kontrol koin di Opsi…, lalu gunakan Masukan… di halaman Kirim.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Dompet Anda membuat jaminan pencampuran untuk pecahan tersebut dari dana biasa yang belum dicampur. Jika tidak ada lagi dana seperti itu untuk jaminan, pencampuran pecahan tersebut mungkin harus menunggu.&lt;/li&gt;&lt;li&gt;Dalam pembayaran biasa, koin tersebut dapat dibelanjakan seperti koin lainnya, baik sudah dicampur maupun belum. Kunci koin yang ingin Anda simpan sebelum memulai pencampuran, atau pilih sendiri koin yang akan digunakan untuk pembayaran. Selama pencampuran berlangsung, pilih koin yang nilainya tidak sama dengan pecahan standar maupun pecahan yang lebih besar. Jika koin dengan salah satu pecahan tersebut sedang menunggu untuk dicampur, jangan mengunci atau membelanjakannya sampai sesinya berakhir. Jika koin itu tidak lagi tersedia untuk sesi tersebut, Anda bisa kehilangan jaminan.&lt;/li&gt;&lt;li&gt;Sebuah sesi memerlukan dompet lain yang mencampur pecahan yang sama pada saat yang sama. Karena itu, koin dengan pecahan yang lebih besar mungkin harus menunggu lebih lama untuk menjalani putaran pencampuran.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Berapa banyak yang perlu dicampur?&lt;/b&gt;&lt;p&gt;Nilai pecahan standar paling tinggi sekitar 10 DFCN. Jika digunakan tanpa pecahan lain, pecahan standar cocok untuk jumlah yang lebih kecil. Jumlah koin dalam satu pembayaran terbatas, sehingga nilai satu pembayaran dengan koin pecahan standar paling tinggi sekitar 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Dompet Anda memilih sendiri Target saldo dari tiga nilai, yaitu 1 000, 10 000, atau 100 000 DFCN. Dompet memilih nilai terbesar yang tidak melebihi sepersepuluh saldo Anda. Jika ketiganya melebihi sepersepuluh saldo Anda, dompet memilih 1 000 DFCN. Koin yang Anda kunci atau yang dikunci sebagai jaminan masternode tidak ikut dihitung. Di Opsi…, Anda dapat menetapkan target lain hingga 1 000 000 DFCN. Untuk target mulai dari 2 000 DFCN, dompet Anda juga membuat koin dengan pecahan yang lebih besar untuk memenuhi target itu setelah pencampuran pecahan tersebut dimulai. Koin yang akan dicampur tidak digunakan untuk staking. Jika nilai sisa koin yang dipecah untuk membuatnya di bawah batas minimum staking, sisa itu juga tidak digunakan untuk staking. Di jaringan utama, batas tersebut adalah 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Pembayaran dari saldo %1 Anda biasanya tidak menghasilkan kembalian. Total nilai koin yang sudah dicampur harus mencukupi jumlah yang Anda kirim. Sisanya menjadi biaya, yang secara bawaan tidak boleh melebihi 1.1 DFCN. Jika menggunakan koin dengan pecahan yang lebih besar, nonaktifkan "Potong biaya dari jumlah pembayaran" untuk setiap penerima dan kirim sedikit kurang dari total nilai koin. Selisihnya menjadi biaya, jadi selisih tersebut harus cukup untuk membayar biaya jaringan biasa dan tidak boleh melebihi batas biaya dompet. Anda juga dapat menyimpan koin pecahan standar untuk melengkapi jumlah yang diperlukan. Jika total nilai koin tidak sesuai dengan jumlah yang harus dibayar, dompet Anda biasanya dapat melakukan pembayaran dengan kembalian. Kembalian itu berupa dana yang belum dicampur. Dompet akan meminta persetujuan Anda terlebih dahulu.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Hanya entri daftar yang dihapus. Jika alamat telah diimpor ke dompet, alamat ter
         <translation>Putaran pencampuran</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>Dompet Anda membuat koin untuk dicampur hingga totalnya kira-kira sebesar ini. Jika dompet sudah memiliki koin dengan pecahan yang lebih besar, koin itu juga dicampur.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>Target saldo</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>Maksimum 10 000 DFCN. Nilai pecahan standar paling tinggi sekitar 10 DFCN sehingga target yang lebih tinggi akan memecah saldo Anda menjadi ribuan koin. Koin dengan pecahan yang lebih besar (100.001, 1000.01, dan 10000.1 DFCN) dicampur terlepas dari target ini.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>Jumlah masukan yang dibuat untuk setiap pecahan.&lt;br/&gt;Kurangi nilai-nilai ini jika Anda ingin lebih sedikit pecahan kecil.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>Masukan per pecahan</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Usahakan membuat sedikitnya sejumlah ini masukan untuk setiap pecahan.&lt;br/&gt;Kurangi nilai ini jika Anda ingin lebih sedikit pecahan kecil.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Pemangkasan secara signifikan mengurangi ruang disk yang diperlukan untuk menyimpan transaksi. Semua blok tetap divalidasi sepenuhnya. Mengembalikan pengaturan ini memerlukan pengunduhan ulang seluruh blockchain.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>Pencampuran pecahan standar berhenti ketika jumlah yang sudah dicampur dalam pecahan tersebut mencapai jumlah ini.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>Petakan port dengan &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Tampilan</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>Jika Anda memilih Otomatis, dompet menentukan target dari tiga nilai, yaitu 1 000, 10 000, atau 100 000 DFCN. Dompet memilih nilai terbesar yang tidak melebihi sepersepuluh saldo Anda. Jika ketiganya melebihi sepersepuluh saldo Anda, dompet memilih 1 000 DFCN. Koin yang Anda kunci atau yang dikunci sebagai jaminan masternode tidak ikut dihitung.&lt;br/&gt;Anda dapat menetapkan target lain hingga 1 000 000 DFCN. Untuk target mulai dari 2 000 DFCN, dompet Anda juga membuat koin dengan pecahan 100.001, 1000.01, dan 10000.1 DFCN untuk memenuhi target itu begitu jaringan mulai mencampur pecahan tersebut. Nilai setiap koin paling tinggi sekitar sepersepuluh target. Setiap koin dibuat dari dana di satu alamat. Dompet menggunakan pecahan standar untuk sisanya dan untuk bagian yang tidak dapat dibuat karena tidak ada satu pun alamat dengan dana yang cukup. Nilai pecahan standar paling tinggi sekitar 10 DFCN.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Otomatis</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>Jumlah masukan yang dibuat untuk setiap pecahan standar.&lt;br/&gt;Kurangi nilai-nilai ini jika Anda ingin lebih sedikit pecahan kecil.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Untuk setiap pecahan standar, usahakan agar jumlah masukan yang dibuat tidak kurang dari angka ini.&lt;br/&gt;Kurangi nilai ini jika Anda ingin lebih sedikit pecahan kecil.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>&amp;Gunakan proksi SOCKS5 terpisah untuk menjangkau peer melalui layanan onion Tor:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>bawaan</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>Jika Anda menambah jumlah putaran, koin yang sebelumnya melalui lebih sedikit putaran baru dianggap sudah tercampur setelah menjalani putaran tambahan.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>Konfirmasi pemulihan opsi bawaan</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>Alamat proksi yang dimasukkan tidak valid.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>Nilai yang saat ini digunakan sebagai pengganti nilai tersimpan di atas (dapat ditetapkan melalui perintah, baris perintah, atau berkas konfigurasi):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Tampilkan kartu %1 untuk memulai pencampuran</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>Kirim koin tercampur</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>Pencampuran terakhir:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Otomatis</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>Belum ada transaksi terbaru</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>di mempool</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>Tingkat langit malam: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>%1 koin yang masing-masing bernilai %2, seluruhnya %3, belum pernah dicampur. Hanya sedikit orang lain yang mencampur koin senilai itu, sehingga pencampuran semuanya bisa sangat lama.&lt;br&gt;&lt;br&gt;Ubah dahulu koin-koin ini kembali menjadi dana biasa? Setelah itu, koin yang lebih besar dapat dibuat darinya untuk Target saldo Anda. Biayanya %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>Tingkat tertinggi.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>Tidak semua koin ini dapat diubah kembali:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>Berikutnya: %1 mulai dari %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>Tingkat teratas</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>Tingkat berikutnya pada %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>Langit malam di latar dompet berkembang seiring bertambahnya saldo. Tingkat saat ini: %1.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Koin yang akan dicampur tidak menghasilkan imbalan staking. Saat koin tersebut dibuat, jumlah dana yang Anda gunakan untuk staking berkurang sekitar %1%.&lt;br&gt;&lt;br&gt;Jika Anda menurunkan Target saldo di Opsi…, pengurangannya bisa lebih kecil.&lt;br&gt;&lt;br&gt;Anda ingin memulai pencampuran?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Mencari koin untuk staking.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>Dompet ini sedang melakukan staking. Setiap blok yang dihasilkan melalui staking memberikan imbalan.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>Koin tidak diikutsertakan jika belum matang atau terlalu muda, nilainya di bawah batas minimum atau di atas batas maksimum staking, atau nilainya sama persis dengan jaminan masternode atau pecahan CoinJoin, misalnya 10000.1.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>Koin tidak diikutsertakan jika belum matang atau terlalu muda, nilainya di bawah batas minimum atau di atas batas maksimum staking, atau nilainya sama persis dengan jaminan masternode.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>Dompet ini sedang melakukan staking. Setiap blok yang dihasilkan melalui staking memberikan imbalan.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>Masukan berpecahan standar rata-rata telah melalui %5 dari %n putaran</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>Pencadangan dompet otomatis nonaktif</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>Ada dompet yang terkunci saat cadangannya dibuat.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>Dompet lain sedang melakukan pencampuran. Target saldo berlaku untuk semua dompet, sehingga hanya dapat diubah di sini setelah pencampuran itu berhenti.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>Sesi pencampuran bisa memakan waktu karena beberapa peserta harus ikut pada saat yang sama.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>Membantu sesi pengguna lain</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>Dompet telah menawarkan salah satu koin hasil pencampuran Anda untuk ikut dalam sesi pencampuran pengguna lain. Selama itu, dompet tidak memilih koin tersebut untuk pembayaran.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>Tak ada yang perlu dicampur</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>Tanpa pencampuran: %1</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>Menunggu peserta lain</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>Untuk saat ini, pencampuran sudah selesai. Tidak ada yang perlu dicampur.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>sisa kunci: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Mulai %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>Jika Anda ingin menyembunyikan biaya dan transaksi internal %1, pilih "Paling umum" sebagai jenis pada tab "Transaksi".</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>Untuk menggunakan %1, Anda memerlukan setidaknya %2.</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Dompet telah memilih Target saldo sebesar %1, paling banyak sepersepuluh dari saldo Anda. Koin yang akan dicampur tidak menghasilkan imbalan staking.&lt;br&gt;&lt;br&gt;Anda dapat menetapkan Target saldo lain di Opsi.&lt;br&gt;&lt;br&gt;Anda ingin memulai pencampuran?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ Untuk informasi lebih lanjut tentang penggunaan konsol ini, ketik %6.
         <translation>Membuat transaksi blockchain yang ditandatangani sebagian (PSBT) untuk digunakan, misalnya dengan dompet %1 luring atau dompet perangkat keras yang mendukung PSBT.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (biaya dipotong dari jumlah pembayaran)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>Dompet tidak dapat menyiapkan pembayaran ini tanpa kembalian: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>Jika sekarang Anda mengirim jumlah yang telah Anda masukkan, %n koin hasil pencampuran akan dibelanjakan dengan kembalian. Kembalian sebesar %1 akan masuk ke alamat kembalian dompet ini dalam bentuk dana yang belum dicampur. Siapa pun yang Anda bayar dapat melihat kembalian itu.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>koin yang belum dicampur</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>Pembayaran ini menggunakan %n koin yang menurut dompet ini sudah selesai dicampur.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>Untuk memeriksa daftar penerima, klik "Tampilkan perincian…"</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>Gunakan koin lain</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ Untuk informasi lebih lanjut tentang penggunaan konsol ini, ketik %6.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>Biaya transaksi akhir ditampilkan di dialog konfirmasi.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>Koin hasil pencampuran Anda tidak dapat digunakan untuk membayar jumlah ini tanpa kembalian. Total yang dapat dicapai dengan koin tersebut adalah %1.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ Untuk informasi lebih lanjut tentang penggunaan konsol ini, ketik %6.
     <message>
         <source>Message verified.</source>
         <translation>Pesan terverifikasi.</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>Hamparan bintang</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>Langit malam</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>Rasi bintang</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>Bima Sakti</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>Saturnus</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>Jupiter</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>Raksasa es</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>Nebula</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>Galaksi</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>Angkasa jauh</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>Alam semesta DeFCoN</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Pilih Berkas &gt; Buka dompet untuk memuat dompet.
         <translation>Gagal membuat cadangan karena berkas sudah ada! Ini dapat terjadi jika Anda memulai ulang dompet dalam waktu kurang dari 60 detik. Anda dapat melanjutkan jika dapat menerima kondisi ini.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>Koin hasil pencampuran dibelanjakan secara utuh tanpa kembalian. Dompet tidak menemukan koin yang dapat digunakan untuk membayar jumlah ini dengan biaya paling tinggi %s %s. Coba jumlah lain.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>Ada lebih dari satu alamat lokal untuk mendengarkan koneksi onion. Menggunakan %s untuk layanan onion Tor yang dibuat secara otomatis.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Pilih Berkas &gt; Buka dompet untuk memuat dompet.
         <translation>Basis data blok berisi blok yang tampaknya berasal dari masa depan. Tanggal dan waktu komputer Anda mungkin salah. Bangun ulang basis data blok hanya jika Anda yakin tanggal dan waktu komputer sudah benar</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>Frasa sandi baru mungkin belum tersimpan. Jangan buang satu pun frasa sandi dompet ini. Salah satunya dapat membuka kunci dompet.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>Simpul tidak menerima pembayaran ini: %s. Pembayaran ini tetap ada dalam daftar Transaksi dan masih dapat dikonfirmasi. Koinnya tetap terikat pada pembayaran ini. Jika Anda memilih "Tinggalkan transaksi" di daftar itu, koinnya kembali tersedia, tetapi pembayaran tidak ditarik kembali. Jika Anda membayar lagi, sekarang atau nanti, Anda bisa membayar dua kali untuk hal yang sama.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>Pembayaran tidak terkirim. Saat pembayaran diproses, transaksi yang menjadi sumber koinnya dihapus dari dompet. Coba lagi.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>Jumlah transaksi terlalu kecil untuk dikirim setelah dipotong biaya</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>Pembayaran yang persis sama sudah ada di dompet ini. Periksa pembayaran tersebut dalam daftar Transaksi sebelum Anda membayar lagi.</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Pilih Berkas &gt; Buka dompet untuk memuat dompet.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>Dompet terkunci, kumpulan kunci tidak dapat diisi kembali! Pencadangan otomatis dan pencampuran dinonaktifkan. Buka kunci dompet untuk mengisi kembali kumpulan kunci.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>Peringatan: Versi %s sudah wajib digunakan sejak blok %d, sedangkan simpul ini menjalankan versi %s. Simpul ini mungkin tidak lagi mengikuti jaringan. Perbarui simpul ini.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>Peringatan: Versi %s wajib digunakan mulai blok %d (sisa blok: %d), sedangkan simpul ini menjalankan versi %s. Perbarui simpul ini sebelum blok tersebut tercapai.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>Peringatan: Versi %s yang dijalankan simpul ini telah ditarik. Pasang versi lain.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Pilih Berkas &gt; Buka dompet untuk memuat dompet.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>Jalur -walletdir "%s" yang ditentukan bukan direktori</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>Total yang dapat dicapai dengan koin hasil pencampuran adalah %s %s.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>Total yang dapat dicapai dengan koin hasil pencampuran adalah %s atau %s %s.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>Pembayaran tidak terkirim karena tidak dapat disimpan dalam berkas dompet.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>Kunci dompet belum terbuka sepenuhnya. Buka kunci dompet sepenuhnya untuk mengirim.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

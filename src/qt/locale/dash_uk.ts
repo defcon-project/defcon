@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>Нічне небо:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Кілька найтьмяніших зірок на тлі Abyss плавно мерехтітимуть. Якщо вимкнути цей параметр, небо залишиться нерухомим.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>Анімувати</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>Генерування HD-ключів &lt;b&gt;увімкнено&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>У стейкінгу бере участь %n гаманець</numerusform><numerusform>У стейкінгу беруть участь %n гаманці</numerusform><numerusform>У стейкінгу беруть участь %n гаманців</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>Стейкінг зупинився</translation>
@@ -1563,17 +1559,20 @@
         <translation>У цій версії ще не задано блок, з якого починається змішування цих сум.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;Основи %1&lt;/h3&gt;&lt;p&gt;%1 значно ускладнює відстеження походження ваших DFCN. Ваші монети змішуються з монетами інших користувачів DeFCoN у спільних транзакціях. Вони ніколи не залишають вашого гаманця, і лише ви можете їх витратити.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Як це працює&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Гаманець ділить частину балансу на стандартні суми, трохи більші за 0.001, 0.01, 0.1, 1 і 10 DFCN, наприклад 10.0001 DFCN. Усі використовують однакові суми, тому монети виглядають однаково.&lt;/li&gt;&lt;li&gt;Для однієї з цих сум гаманець приєднується до сеансу змішування, що очікує на учасників на мастерноді, або просить випадково вибрану мастерноду розпочати новий сеанс.&lt;/li&gt;&lt;li&gt;Коли кількість учасників досягає щонайменше %2, мастернода об’єднує їхні монети в одну транзакцію. Кожен гаманець перевіряє та підписує лише свою частину й отримує ті самі суми на власні нові адреси.&lt;/li&gt;&lt;li&gt;Кожен завершений сеанс — один раунд. Гаманець повторює цю процедуру кілька разів. У вікні «Параметри…» можна налаштувати «Раунди змішування» та «Цільовий баланс».&lt;/li&gt;&lt;li&gt;Змішування відбувається у фоновому режимі, поки гаманець відкрито. На момент надсилання з балансу %1 ваші монети вже змішані.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Варто знати&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Стейкінг:&lt;/b&gt; монети, номінал яких точно дорівнює одній зі стандартних сум або одній із наведених нижче більших сум, не приносять винагород за стейкінг незалежно від того, чи їх уже змішано. Стейкінг ніколи не об’єднує ні ці монети, ні застави для змішування з іншими вашими монетами. Параметр «Цільовий баланс» у вікні «Параметри…» визначає, скільки приблизно коштів буде змішано стандартними сумами.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Комісії:&lt;/b&gt; транзакції змішування безкоштовні. За створення стандартних сум стягується звичайна невелика мережева комісія. Час від часу для запобігання зловживанням мережі передається невелика застава — близько 0.0001 DFCN.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Приватність:&lt;/b&gt; мастернода, що проводить сеанс, бачить, які монети беруть у ньому участь. Немає гарантії, що інші учасники — різні люди. Що більше раундів, то важче відстежити ваші монети. Надсилання багатьох змішаних монет одним платежем може знову встановити зв’язок між ними.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Зашифрований гаманець:&lt;/b&gt; якщо на початку змішування гаманець заблоковано, він запитає парольну фразу й розблокується лише для змішування. Для надсилання парольна фраза все одно знадобиться.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Резервні копії:&lt;/b&gt; кожен раунд використовує до 9 нових адрес. Для %1 потрібне автоматичне резервне копіювання гаманця. Типово його ввімкнено.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;Основи %1&lt;/h3&gt;&lt;p&gt;%1 значно ускладнює відстеження походження ваших DFCN. Ваші монети змішуються з монетами інших користувачів DeFCoN у спільних транзакціях. Вони ніколи не залишають вашого гаманця, і лише ви можете їх витратити.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Як це працює&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Гаманець ділить частину балансу на стандартні суми, трохи більші за 0.001, 0.01, 0.1, 1 і 10 DFCN, наприклад 10.0001 DFCN. Усі використовують однакові суми, тому монети виглядають однаково.&lt;/li&gt;&lt;li&gt;Для однієї з цих сум гаманець приєднується до сеансу змішування, що очікує на учасників на мастерноді, або просить випадково вибрану мастерноду розпочати новий сеанс.&lt;/li&gt;&lt;li&gt;Коли кількість учасників досягає щонайменше %2, мастернода об’єднує їхні монети в одну транзакцію. Кожен гаманець перевіряє та підписує лише свою частину й отримує ті самі суми на власні нові адреси.&lt;/li&gt;&lt;li&gt;Кожен завершений сеанс — один раунд. Гаманець повторює цю процедуру кілька разів. У вікні «Параметри…» можна налаштувати «Раунди змішування» та «Цільовий баланс».&lt;/li&gt;&lt;li&gt;Змішування відбувається у фоновому режимі, поки гаманець відкрито. На момент надсилання з балансу %1 ваші монети вже змішані.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Варто знати&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Стейкінг:&lt;/b&gt; монети, номінал яких точно дорівнює одній зі стандартних сум або одній із наведених нижче більших сум, не приносять винагород за стейкінг незалежно від того, чи їх уже змішано. Стейкінг ніколи не об’єднує ні ці монети, ні застави для змішування з іншими вашими монетами. Параметр «Цільовий баланс» у вікні «Параметри…» визначає, скільки приблизно коштів буде змішано.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Комісії:&lt;/b&gt; транзакції змішування безкоштовні. За створення стандартних сум стягується звичайна невелика мережева комісія. Час від часу для запобігання зловживанням мережі передається невелика застава — близько 0.0001 DFCN.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Приватність:&lt;/b&gt; мастернода, що проводить сеанс, бачить, які монети беруть у ньому участь. Немає гарантії, що інші учасники — різні люди. Що більше раундів, то важче відстежити ваші монети. Надсилання багатьох змішаних монет одним платежем може знову встановити зв’язок між ними.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Зашифрований гаманець:&lt;/b&gt; якщо на початку змішування гаманець заблоковано, він запитає парольну фразу й розблокується лише для змішування. Для надсилання парольна фраза все одно знадобиться.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Резервні копії:&lt;/b&gt; кожен раунд використовує до 9 нових адрес. Для %1 потрібне автоматичне резервне копіювання гаманця. Типово його ввімкнено.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;Більші суми&lt;/b&gt;&lt;p&gt;Для змішування більшої кількості коштів передбачено ще три суми: 100.001, 1000.01 і 10000.1 DFCN. Гаманець змішує монети цих сум, але не створює їх. Щоб їх створити, надішліть собі один звичайний платіж. Цей спосіб підходить лише для гаманця, у якому адреси отримання та адреси для решти — це власні адреси P2PKH, з яких гаманець може витрачати кошти. Типово гаманець використовує саме такі адреси. Якщо для гаманця задано інші активні дескриптори, він може не розпізнати монети, які надсилає сам собі.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Створіть нову адресу отримання для кожної потрібної монети та ще одну додаткову адресу.&lt;/li&gt;&lt;li&gt;На сторінці «Надіслати» додайте по одному одержувачу для кожної з цих адрес. На адресу кожної монети надішліть рівно 100.001, 1000.01 або 10000.1 DFCN, а на останню адресу — 0.01 DFCN. Для кожного одержувача параметр «Відняти комісію від суми» має бути вимкнено.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 Відтоді, поки змішування ввімкнено, гаманець змішує кожну монету однієї з цих сум, яку зберігає на такій адресі, незалежно від значення параметра «Цільовий баланс». Щоб не змішувати певну монету, заблокуйте її до початку змішування. Для цього у вікні «Параметри…» позначте пункт «Увімкнути керування монетами», а потім на сторінці «Надіслати» виберіть «Входи…».&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Ці 0.01 DFCN — звичайні кошти для застав під час змішування більших сум. Якщо в гаманці не залишилося звичайних незмішаних коштів для цих застав, змішування більших сум може затриматися.&lt;/li&gt;&lt;li&gt;Ці монети, змішані чи ні, можна витратити у звичайному платежі, як і будь-які інші. До початку змішування заблокуйте монети, які хочете зберегти, або самостійно виберіть монети для платежу. Поки триває змішування, для платежу вибирайте монети, номінал яких не дорівнює жодній зі стандартних або більших сум. Якщо монета однієї з цих сум очікує на змішування, не блокуйте й не витрачайте її, доки не завершиться сеанс, у якому вона бере участь. Якщо монета вибуде із сеансу, ви можете втратити заставу.&lt;/li&gt;&lt;li&gt;Для сеансу потрібні інші гаманці, які одночасно змішують монети тієї самої суми. Тому для більших сум очікування раундів може тривати довше.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Допомога іншим:&lt;/b&gt; коли в гаманці не залишається монет певної суми, які ще потрібно змішати, він може запропонувати вже змішану монету тієї самої суми для участі у відкритому сеансі змішування, який розпочали інші користувачі. Поки гаманець відкрито, він пропонує таку допомогу щонайбільше 20 разів на день і лише тоді, коли змішування ввімкнено й жодного іншого гаманця не відкрито. Допомога припиняється через два дні після того, як гаманець востаннє розпочав сеанс змішування власних монет. Поки монету зарезервовано для сеансу інших учасників, гаманець не вибирає її для платежів. У цей час не розблоковуйте й не витрачайте її вручну: сеанс може завершитися невдало, і з вас можуть стягнути невелику комісію. Якщо монету буде змішано, вона повернеться на вашу нову адресу й зазвичай надалі вважатиметься змішаною.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Скільки коштів змішувати&lt;/b&gt;&lt;p&gt;Найбільша зі стандартних сум становить близько 10 DFCN, тож самі по собі стандартні суми підходять для змішування невеликої кількості коштів. У вікні «Параметри…» для параметра «Цільовий баланс» можна задати до 10 000 DFCN. Такий баланс — це вже щонайменше тисяча змішаних монет. Кількість монет в одному платежі обмежена, тому одним платежем із монет стандартних сум можна надіслати щонайбільше близько 6 700 DFCN. Щоб надіслати більше, використовуйте монети більших сум.&lt;/p&gt;&lt;p&gt;Платіж із балансу %1 не має решти. Зі змішаних монет потрібно набрати стільки, скільки ви хочете надіслати. Увесь надлишок іде на комісію, яка типово не може перевищувати 0.1 DFCN. Якщо використовуєте монети більших сум, вимкніть «Відняти комісію від суми» для кожного одержувача й надішліть трохи менше за загальну вартість монет. Різниця піде на комісію, тож вона має покривати звичайну мережеву комісію й не перевищувати ліміт комісії гаманця. Або залиште монети стандартних сум, щоб доповнити ними платіж до потрібної величини.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Більші суми&lt;/b&gt;&lt;p&gt;Для змішування більшої кількості коштів передбачено ще три суми: 100.001, 1000.01 і 10000.1 DFCN. %1 Відтоді, якщо цільовий баланс становить щонайменше 2 000 DFCN, гаманець створює для його досягнення й монети цих сум. За цих умов на монети стандартних сум припадає щонайбільше близько 600 DFCN, якщо тільки в гаманці вже немає таких монет на більшу суму. Кожну монету гаманець створює з коштів однієї адреси. Якщо на жодній адресі не вистачає коштів для створення монети більшої суми, гаманець натомість створює монети стандартних сум. Для кожної з більших сум усе, що перевищує 1 000 монет, він теж розбиває на стандартні суми. Гаманець віддає перевагу коштам, які не беруть участі в стейкінгу. Якщо гаманець ділить монету, що бере участь у стейкінгу, її залишок може знову брати в ньому участь приблизно через годину, якщо сума залишку все ще достатня.&lt;/p&gt;&lt;p&gt;Поки змішування ввімкнено, гаманець змішує кожну монету однієї з цих сум, яку зберігає на власній адресі P2PKH, незалежно від значення параметра «Цільовий баланс». Щоб не змішувати певну монету, заблокуйте її до початку змішування. Для цього у вікні «Параметри…» позначте пункт «Увімкнути керування монетами», а потім на сторінці «Надіслати» виберіть «Входи…».&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Застави для змішування більших сум гаманець створює зі звичайних незмішаних коштів. Якщо таких коштів для застав не залишилося, змішування більших сум може затриматися.&lt;/li&gt;&lt;li&gt;Ці монети, змішані чи ні, можна витратити у звичайному платежі, як і будь-які інші. До початку змішування заблокуйте монети, які хочете зберегти, або самостійно виберіть монети для платежу. Поки триває змішування, для платежу вибирайте монети, номінал яких не дорівнює жодній зі стандартних або більших сум. Якщо монета однієї з цих сум очікує на змішування, не блокуйте й не витрачайте її, доки не завершиться сеанс, у якому вона бере участь. Якщо монета вибуде із сеансу, ви можете втратити заставу.&lt;/li&gt;&lt;li&gt;Для сеансу потрібні інші гаманці, які одночасно змішують монети тієї самої суми. Тому для більших сум очікування раундів може тривати довше.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Скільки коштів змішувати&lt;/b&gt;&lt;p&gt;Найбільша зі стандартних сум становить близько 10 DFCN, тож самі по собі стандартні суми підходять для змішування невеликої кількості коштів. Кількість монет в одному платежі обмежена, тому одним платежем із монет стандартних сум можна надіслати щонайбільше близько 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Гаманець сам визначає цільовий баланс. Із трьох значень — 1 000, 10 000 і 100 000 DFCN — він вибирає найбільше, що не перевищує десятої частини вашого балансу. Якщо навіть найменше значення перевищує цю межу, гаманець вибирає 1 000 DFCN. Монети, які ви заблокували або які заблоковано як заставу мастерноди, не враховуються. У вікні «Параметри…» можна задати інший цільовий баланс — до 1 000 000 DFCN. Якщо цільовий баланс становить щонайменше 2 000 DFCN, то з початком змішування більших сум гаманець створює для досягнення цього балансу й монети таких сум. Монети для змішування не беруть участі в стейкінгу. Це стосується й залишку монети, яку розділили для їх створення, якщо він менший за мінімальну суму для стейкінгу (10 000 DFCN в основній мережі).&lt;/p&gt;&lt;p&gt;Платіж із балансу %1 зазвичай не має решти. Зі змішаних монет потрібно набрати стільки, скільки ви хочете надіслати. Увесь надлишок іде на комісію, яка типово не може перевищувати 1.1 DFCN. Якщо використовуєте монети більших сум, вимкніть «Відняти комісію від суми» для кожного одержувача й надішліть трохи менше за загальну вартість монет. Різниця піде на комісію, тож вона має покривати звичайну мережеву комісію й не перевищувати ліміт комісії гаманця. Або залиште монети стандартних сум, щоб доповнити ними платіж до потрібної величини. Якщо зі змішаних монет не вдається набрати потрібну суму, гаманець зазвичай може здійснити платіж із рештою, яка повернеться у вигляді незмішаних коштів. Спершу гаманець запитає вашої згоди.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>Раунди змішування</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>Гаманець створює монети для змішування приблизно на цю суму або менше. Він також змішує наявні в ньому монети більших сум.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>Цільовий баланс</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>Щонайбільше 10 000 DFCN. Найбільша зі стандартних сум становить близько 10 DFCN, тож за вищого цільового балансу ваші кошти було б розділено на тисячі монет. Монети більших сум — 100.001, 1000.01 і 10000.1 DFCN — змішуються незалежно від цільового балансу.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>Кількість входів, що створюються для кожного номіналу.&lt;br/&gt;Зменште ці значення, якщо хочете мати менше дрібних номіналів.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>Входів на номінал</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Намагатися створити щонайменше стільки входів кожного номіналу.&lt;br/&gt;Зменште це значення, якщо хочете мати менше дрібних номіналів.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Обрізання значно зменшує місце на диску, потрібне для зберігання транзакцій. Усі блоки й далі проходять повну перевірку. Для скасування цього налаштування знадобиться знову завантажити весь блокчейн.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>Змішування стандартних сум припиниться, щойно буде досягнуто цієї суми.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>Налаштувати переадресацію порту через &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>В&amp;ідображення</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>Якщо вибрано «Автоматичний», із трьох значень — 1 000, 10 000 і 100 000 DFCN — гаманець вибирає найбільше, що не перевищує десятої частини вашого балансу. Якщо навіть найменше значення перевищує цю межу, гаманець вибирає 1 000 DFCN. Монети, які ви заблокували або які заблоковано як заставу мастерноди, не враховуються.&lt;br/&gt;Можна задати інший цільовий баланс — до 1 000 000 DFCN. Якщо цільовий баланс становить щонайменше 2 000 DFCN, гаманець створює для його досягнення також монети номіналом 100.001, 1000.01 і 10000.1 DFCN, щойно в мережі починається змішування цих сум. Номінал кожної з них не перевищує приблизно десятої частини цільового балансу. Кожну монету гаманець створює з коштів однієї адреси. Залишок коштів гаманець розбиває на стандартні суми, найбільша з яких становить близько 10 DFCN. Так само він чинить, якщо на жодній адресі не вистачає коштів для створення монети більшої суми.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Автоматичний</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>Кількість входів, що створюються для кожної стандартної суми.&lt;br/&gt;Зменште ці значення, якщо хочете мати менше дрібних номіналів.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Намагатися створити щонайменше стільки входів для кожної стандартної суми.&lt;br/&gt;Зменште це значення, якщо хочете мати менше дрібних номіналів.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>Окре&amp;мий проксі SOCKS5 для зв’язку з вузлами через onion-сервіси Tor:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>типово</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>Якщо ви збільшите кількість раундів, монети, що пройшли менше раундів, вважатимуться змішаними лише після того, як пройдуть решту.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>Підтвердження скидання параметрів</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>Указано недійсну адресу проксі.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>Замість збережених вище значень зараз діють такі (їх можна задати командою, у командному рядку або у файлі конфігурації):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Показати картку %1, з якої запускається змішування</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>Надіслати змішані монети</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>Останнє змішування:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Автоматичний</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>Немає останніх транзакцій</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>у мемпулі</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>Рівень нічного неба: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>Монет по %2, які ще жодного разу не змішувалися: %1, разом на %3. Монети такого номіналу змішує мало хто, тому змішування всіх може тривати дуже довго.&lt;br&gt;&lt;br&gt;Спочатку перетворити їх назад на звичайні кошти? З них можна буде створити більші монети для цільового балансу. Комісія: %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>Найвищий рівень.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>Не всі ці монети вдалося перетворити назад:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>Далі: %1, починаючи з %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>Найвищий рівень</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>Наступний рівень при %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>Зі збільшенням балансу змінюється нічне небо на тлі гаманця. Зараз: %1.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Монети для змішування не приносять винагород за стейкінг. Створення таких монет виведе зі стейкінгу близько %1% ваших коштів, які зараз у ньому беруть участь.&lt;br&gt;&lt;br&gt;Якщо у вікні «Параметри…» зменшити значення параметра «Цільовий баланс», зі стейкінгу може бути виведено менше коштів.&lt;br&gt;&lt;br&gt;Почати змішування?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Пошук монет для стейкінгу.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>Цей гаманець бере участь у стейкінгу. Він отримує винагороду за кожен створений ним блок.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>Монети не беруть участі, якщо вони незрілі або надто молоді, їхня сума менша за мінімальну чи більша за максимальну для стейкінгу або точно дорівнює заставі мастерноди чи одній із сум CoinJoin, як-от 10000.1.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>Монети не беруть участі, якщо вони незрілі або надто молоді, їхня сума менша за мінімальну чи більша за максимальну для стейкінгу або точно дорівнює заставі мастерноди.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>Цей гаманець бере участь у стейкінгу. Він отримує винагороду за кожен створений ним блок.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>Для входів стандартних номіналів потрібно %n раунд, у середньому пройдено: %5</numerusform><numerusform>Для входів стандартних номіналів потрібно %n раунди, у середньому пройдено: %5</numerusform><numerusform>Для входів стандартних номіналів потрібно %n раундів, у середньому пройдено: %5</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>Автоматичні копії гаманця вимкнено</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>Під час створення резервної копії гаманець був заблокований.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>Інший гаманець зараз виконує змішування. Цільовий баланс спільний для всіх гаманців, тому змінити його тут можна лише після зупинки цього змішування.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>Для сеансу змішування потрібні кілька учасників одночасно, тож іноді доводиться зачекати.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>Допомога іншим у змішуванні</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>Гаманець запропонував одну з ваших змішаних монет для участі в сеансі змішування, який розпочали інші користувачі. Тим часом він не вибирає цю монету для платежів.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>Зараз нічого змішувати</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>Без змішування: %1</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>Очікування інших учасників</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>Змішування поки що завершено. Нічого змішувати.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>залишилося ключів: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Запустити %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>Щоб приховати внутрішні комісії та транзакції %1, виберіть тип «Найпоширеніші» на вкладці «Транзакції».</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>Для використання %1 потрібно щонайменше %2.</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Гаманець вибрав цільовий баланс %1, це не більше однієї десятої вашого балансу. Монети для змішування не приносять винагород за стейкінг.&lt;br&gt;&lt;br&gt;Інший цільовий баланс можна задати параметром «Цільовий баланс» у вікні «Параметри…».&lt;br&gt;&lt;br&gt;Почати змішування?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ For more information on using this console, type %6.
         <translation>Створює частково підписану транзакцію блокчейну (PSBT) для використання, наприклад, з автономним гаманцем %1 або апаратним гаманцем із підтримкою PSBT.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (комісію віднято від суми)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>Гаманцю не вдалося підготувати цей платіж без решти: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>Якщо ви зараз надішлете введену суму, гаманець витратить %n змішану монету. Решта в розмірі %1 повернеться на адресу для решти цього гаманця у вигляді незмішаних коштів. Одержувач платежу зможе її побачити.</numerusform><numerusform>Якщо ви зараз надішлете введену суму, гаманець витратить %n змішані монети. Решта в розмірі %1 повернеться на адресу для решти цього гаманця у вигляді незмішаних коштів. Одержувач платежу зможе її побачити.</numerusform><numerusform>Якщо ви зараз надішлете введену суму, гаманець витратить %n змішаних монет. Решта в розмірі %1 повернеться на адресу для решти цього гаманця у вигляді незмішаних коштів. Одержувач платежу зможе її побачити.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>незмішані монети</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>Для цього платежу буде витрачено %n монету, яку цей гаманець вважає повністю змішаною.</numerusform><numerusform>Для цього платежу буде витрачено %n монети, які цей гаманець вважає повністю змішаними.</numerusform><numerusform>Для цього платежу буде витрачено %n монет, які цей гаманець вважає повністю змішаними.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>Щоб переглянути список одержувачів, натисніть «Показати подробиці…»</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>Взяти інші монети</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ For more information on using this console, type %6.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>Остаточну комісію за транзакцію буде показано у вікні підтвердження.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>Вашими змішаними монетами неможливо сплатити цю суму без решти. З них можна набрати %1.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ For more information on using this console, type %6.
     <message>
         <source>Message verified.</source>
         <translation>Повідомлення перевірено.</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>Зоряне поле</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>Нічне небо</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>Сузір’я</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>Чумацький Шлях</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>Сатурн</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>Юпітер</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>Крижаний гігант</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>Туманність</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>Галактика</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>Далекий космос</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>Всесвіт DeFCoN</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>Не вдалося створити резервну копію: файл уже існує! Це може трапитися, якщо ви перезапустили гаманець менш ніж за 60 секунд. Якщо вас це влаштовує, можете продовжити.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>Змішані монети витрачаються цілком і без решти. Гаманцю не вдалося підібрати монети, щоб сплатити цю суму з комісією, що не перевищує %s %s. Спробуйте вказати іншу суму.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>Указано кілька адрес для локального прослуховування onion-з’єднань. Для автоматично створеного onion-сервісу Tor використовується %s.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>База даних блоків містить блок, час якого, схоже, ще не настав. Можливо, на комп’ютері неправильно встановлено дату й час. Перебудовуйте базу даних блоків, лише якщо впевнені, що дата й час на комп’ютері правильні</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>Можливо, нову парольну фразу не збережено. Не викидайте жодної з парольних фраз цього гаманця: одна з них відкриває його.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>Вузол не прийняв платіж: %s. Платіж залишається у списку «Транзакції». Монети й далі зарезервовано для цього платежу, і його ще можуть підтвердити. Якщо в цьому списку вибрати «Покинути транзакцію», монети звільняться, але сам платіж не буде відкликано. Якщо ви повторите платіж зараз або пізніше, то можете заплатити двічі.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>Платіж не надіслано: за цей час із гаманця видалено транзакцію, монети з якої використовує цей платіж. Спробуйте ще раз.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>Після віднімання комісії сума транзакції замала для надсилання</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>У гаманці вже є саме цей платіж. Перш ніж платити знову, перегляньте його у списку «Транзакції».</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>Гаманець заблоковано, поповнити запас ключів неможливо! Автоматичне резервне копіювання та змішування вимкнено. Розблокуйте гаманець, щоб поповнити запас ключів.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>Увага! Версія %s є обов’язковою з блока %d, а на цьому вузлі працює версія %s. Можливо, цей вузол уже не синхронізується з мережею. Оновіть його.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>Увага! Версія %s стане обов’язковою з блока %d (залишилося блоків: %d), а на цьому вузлі працює версія %s. Оновіть вузол до появи цього блока.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>Увага! Версію %s, яка працює на цьому вузлі, відкликано. Установіть іншу версію.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>Указаний у -walletdir шлях «%s» не є каталогом</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>Зі змішаних монет можна набрати %s %s.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>Зі змішаних монет можна набрати %s або %s %s.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>Платіж не надіслано: не вдалося зберегти його у файлі гаманця.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>Гаманець розблоковано не повністю. Щоб надіслати кошти, повністю розблокуйте гаманець.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

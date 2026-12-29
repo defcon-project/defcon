@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>夜空：</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>讓 Abyss 背景中幾顆較暗的星星緩緩明滅。關閉後仍會顯示夜空，星星則靜止不動。</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>啟用動畫</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>HD 金鑰產生功能&lt;b&gt;已啟用&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>有 %n 個錢包正在質押</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>質押已停滯</translation>
@@ -1563,17 +1559,20 @@
         <translation>此版本尚未設定從哪個區塊高度開始混合這些較大面額的幣。</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;%1 基本概念&lt;/h3&gt;&lt;p&gt;%1 讓人更難追查您的 DFCN 來源。它透過共同交易，將您的幣與其他 DeFCoN 使用者的幣混合。您的幣始終留在自己的錢包裡，只有您能花用。&lt;/p&gt;&lt;hr&gt;&lt;b&gt;運作方式&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;錢包會將部分餘額拆分為幾種標準面額，分別略高於 0.001、0.01、0.1、1 和 10 DFCN，例如 10.0001 DFCN。所有人使用相同的面額，因此這些幣看起來都一樣。&lt;/li&gt;&lt;li&gt;針對其中一種面額，錢包會加入主節點上等待參與者的混合工作階段，或隨機選擇一個主節點，請它開啟新的工作階段。&lt;/li&gt;&lt;li&gt;至少有 %2 名參與者加入後，主節點便會將各方的幣合併為一筆交易。每個錢包只檢查並簽署自己的部分，再透過自己的新位址收回相同面額的幣。&lt;/li&gt;&lt;li&gt;每完成一個工作階段就算一輪。錢包會重複執行好幾輪。您可以在「選項…」中設定「混合輪數」和「目標餘額」。&lt;/li&gt;&lt;li&gt;開啟錢包時，混合會在背景進行。從 %1 餘額付款時，使用的是已混合的幣。&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;注意事項&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;質押：&lt;/b&gt;金額恰好等於某一種標準面額或下列任一較大面額的幣，無論是否混合過，都無法獲得質押獎勵。質押時也絕不會將這些幣或混合用的擔保金與其他幣合併。「選項…」中的「目標餘額」決定大約有多少資金會以標準面額進行混合。&lt;/li&gt;&lt;li&gt;&lt;b&gt;手續費：&lt;/b&gt;混合交易本身免費。建立標準面額時會收取一般的小額網路手續費。為防止濫用，偶爾會將約 0.0001 DFCN 的小額擔保金付給網路。&lt;/li&gt;&lt;li&gt;&lt;b&gt;隱私：&lt;/b&gt;主持工作階段的主節點看得到哪些幣參與混合，其他參與者也可能是同一人。混合輪數越多，您的幣就越難追蹤。在一筆付款中同時花用多筆已混合的幣，可能讓這些幣再次產生關聯。&lt;/li&gt;&lt;li&gt;&lt;b&gt;加密錢包：&lt;/b&gt;開始混合時若錢包已鎖定，系統會要求輸入密碼，僅為混合而解鎖。發送款項時仍需輸入密碼。&lt;/li&gt;&lt;li&gt;&lt;b&gt;備份：&lt;/b&gt;每輪最多使用 9 個新位址。%1 需要啟用錢包自動備份，此功能預設為啟用。&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;%1 基本概念&lt;/h3&gt;&lt;p&gt;%1 讓人更難追查您的 DFCN 來源。它透過共同交易，將您的幣與其他 DeFCoN 使用者的幣混合。您的幣始終留在自己的錢包裡，只有您能花用。&lt;/p&gt;&lt;hr&gt;&lt;b&gt;運作方式&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;錢包會將部分餘額拆分為幾種標準面額，分別略高於 0.001、0.01、0.1、1 和 10 DFCN，例如 10.0001 DFCN。所有人使用相同的面額，因此這些幣看起來都一樣。&lt;/li&gt;&lt;li&gt;針對其中一種面額，錢包會加入主節點上等待參與者的混合工作階段，或隨機選擇一個主節點，請它開啟新的工作階段。&lt;/li&gt;&lt;li&gt;至少有 %2 名參與者加入後，主節點便會將各方的幣合併為一筆交易。每個錢包只檢查並簽署自己的部分，再透過自己的新位址收回相同面額的幣。&lt;/li&gt;&lt;li&gt;每完成一個工作階段就算一輪。錢包會重複執行好幾輪。您可以在「選項…」中設定「混合輪數」和「目標餘額」。&lt;/li&gt;&lt;li&gt;開啟錢包時，混合會在背景進行。從 %1 餘額付款時，使用的是已混合的幣。&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;注意事項&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;質押：&lt;/b&gt;金額恰好等於某一種標準面額或下列任一較大面額的幣，無論是否混合過，都無法獲得質押獎勵。質押時也絕不會將這些幣或混合用的擔保金與其他幣合併。「選項…」中的「目標餘額」決定大約會混合多少資金。&lt;/li&gt;&lt;li&gt;&lt;b&gt;手續費：&lt;/b&gt;混合交易本身免費。建立標準面額時會收取一般的小額網路手續費。為防止濫用，偶爾會將約 0.0001 DFCN 的小額擔保金付給網路。&lt;/li&gt;&lt;li&gt;&lt;b&gt;隱私：&lt;/b&gt;主持工作階段的主節點看得到哪些幣參與混合，其他參與者也可能是同一人。混合輪數越多，您的幣就越難追蹤。在一筆付款中同時花用多筆已混合的幣，可能讓這些幣再次產生關聯。&lt;/li&gt;&lt;li&gt;&lt;b&gt;加密錢包：&lt;/b&gt;開始混合時若錢包已鎖定，系統會要求輸入密碼，僅為混合而解鎖。發送款項時仍需輸入密碼。&lt;/li&gt;&lt;li&gt;&lt;b&gt;備份：&lt;/b&gt;每輪最多使用 9 個新位址。%1 需要啟用錢包自動備份，此功能預設為啟用。&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;較大面額&lt;/b&gt;&lt;p&gt;如需混合較大筆資金，另有三種面額可用：100.001、1000.01 和 10000.1 DFCN。錢包會混合這些面額的幣，但不會建立這些幣。您只要按一般方式付一筆款項給自己，就能建立這些幣。只有在收款位址和找零位址都是錢包自己可花用的 P2PKH 位址時，才可使用以下方法。這是錢包的預設設定。如果錢包使用其他已啟用的描述子，就可能無法辨識付給自己的幣。&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;請為每一枚想要的幣各建立一個新的收款位址，最後再多建一個。&lt;/li&gt;&lt;li&gt;在「發送」頁面，為每個位址各新增一位收款人。付給每枚幣所對應位址的金額必須剛好是 100.001、1000.01 或 10000.1 DFCN，最後一個位址則付 0.01 DFCN。每位收款人的「從金額中扣除手續費」都必須取消勾選。&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1從那時起，只要混合功能保持開啟，錢包就會混合存放在這類位址上的每一枚較大面額的幣，不受目標餘額限制。若要讓某枚幣不參與混合，請在開始混合前將它鎖定。先在「選項…」中勾選「開啟錢幣控制功能」，再使用「發送」頁面上的「輸入…」。&lt;/p&gt;&lt;ul&gt;&lt;li&gt;這 0.01 DFCN 是一般資金，用來作為混合這些較大面額時的擔保金。如果錢包沒有剩餘的一般未混合資金可用作擔保金，這些面額的幣可能需要等待才能混合。&lt;/li&gt;&lt;li&gt;無論這些幣是否混合過，都可以像其他幣一樣用於一般付款。請在開始混合前鎖定想保留的幣，或自行選擇用來付款的幣。混合進行期間，請選用既非標準面額也非較大面額的幣。如果某枚標準面額或較大面額的幣正在等待混合，在其工作階段結束前，請勿鎖定或花用它。工作階段若失去參與混合的幣，您可能會損失一筆擔保金。&lt;/li&gt;&lt;li&gt;一個工作階段需要有其他錢包同時混合相同面額的幣，因此較大面額的幣每一輪都可能要等得更久。&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;協助他人混合：&lt;/b&gt;若錢包裡某種面額的幣都不再需要混合，錢包就可以提供一枚同面額且已混合的幣，參與他人發起且仍開放加入的混合。錢包持續開啟期間，每天最多會這樣做 20 次。只有在混合功能已開啟、未開啟其他錢包，且距離錢包上次開始混合自己的幣不超過兩天時，錢包才會協助他人混合。錢包為這次混合保留這枚幣時，不會選用它來付款。此時請勿手動解鎖或花用這枚幣，否則混合可能會失敗，您也可能需要支付一筆小額手續費。這枚幣若完成混合，就會回到您自己的新位址，通常仍算是已混合的幣。&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;要混合多少資金&lt;/b&gt;&lt;p&gt;標準面額最高約為 10 DFCN，因此單用標準面額較適合小額資金。「選項…」中的「目標餘額」最高可設為 10,000 DFCN，這個金額就需要至少一千枚已混合的幣。一筆付款可使用的幣數有限，若全部使用標準面額，一筆最多只能支付約 6,700 DFCN。若要支付更多，請使用較大面額。&lt;/p&gt;&lt;p&gt;從 %1 餘額付款時不會有找零。已混合的幣必須湊足要發送的金額，多出的部分會成為手續費，預設的手續費上限為 0.1 DFCN。使用較大面額的幣時，請對每位收款人取消勾選「從金額中扣除手續費」，並發送略低於這些幣總額的金額。兩者的差額就是手續費，因此必須足以支付一般網路手續費，且不能超過錢包的手續費上限。您也可以保留標準面額的幣來湊足剩餘的金額。&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;較大面額&lt;/b&gt;&lt;p&gt;如需混合較大筆資金，另有三種面額可用：100.001、1000.01 和 10000.1 DFCN。%1從那時起，只要目標餘額為 2,000 DFCN 以上，錢包也會建立這些較大面額的幣來達到目標。標準面額的幣則以總額約 600 DFCN 為上限，除非錢包原本就持有更多。建立每一枚幣所用的資金都來自單一位址。若沒有任何單一位址的資金足以建立某枚較大面額的幣，這部分資金也會改用標準面額。每種較大面額超過 1,000 枚的部分也會改用標準面額。錢包會優先使用未參與質押的資金。若拆分的是正在質押的幣，只要剩餘金額仍足以質押，約一小時後就能再次參與質押。&lt;/p&gt;&lt;p&gt;只要混合功能保持開啟，錢包就會混合存放在自有 P2PKH 位址上的每一枚較大面額的幣，不受目標餘額限制。若要讓某枚幣不參與混合，請在開始混合前將它鎖定。先在「選項…」中勾選「開啟錢幣控制功能」，再使用「發送」頁面上的「輸入…」。&lt;/p&gt;&lt;ul&gt;&lt;li&gt;錢包會從一般未混合資金中撥出混合這些較大面額所需的擔保金。若沒有剩餘的這類資金可用作擔保金，這些面額的幣可能需要等待才能混合。&lt;/li&gt;&lt;li&gt;無論這些幣是否混合過，都可以像其他幣一樣用於一般付款。請在開始混合前鎖定想保留的幣，或自行選擇用來付款的幣。混合進行期間，請選用既非標準面額也非較大面額的幣。如果某枚標準面額或較大面額的幣正在等待混合，在其工作階段結束前，請勿鎖定或花用它。工作階段若失去參與混合的幣，您可能會損失一筆擔保金。&lt;/li&gt;&lt;li&gt;一個工作階段需要有其他錢包同時混合相同面額的幣，因此較大面額的幣每一輪都可能要等得更久。&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;要混合多少資金&lt;/b&gt;&lt;p&gt;標準面額最高約為 10 DFCN，因此單用標準面額較適合小額資金。一筆付款可使用的幣數有限，若全部使用標準面額，一筆最多只能支付約 6,700 DFCN。&lt;/p&gt;&lt;p&gt;錢包會自動從 1,000、10,000 和 100,000 DFCN 中選出不超過餘額十分之一的最大值，作為目標餘額。若三者都超過餘額的十分之一，則選擇 1,000 DFCN。您自行鎖定或因用作主節點擔保金而鎖定的幣，都不列入計算。您也可以在「選項…」中另行設定「目標餘額」，最高為 1,000,000 DFCN。若目標餘額為 2,000 DFCN 以上，一旦開始混合較大面額的幣，錢包也會建立這些幣來達到目標。待混合的幣不會參與質押。為了建立這些幣而拆分一枚幣時，若剩餘金額低於最低質押金額（主網為 10,000 DFCN），這部分資金也不會參與質押。&lt;/p&gt;&lt;p&gt;從 %1 餘額付款時通常不會有找零。已混合的幣必須湊足要發送的金額，多出的部分會成為手續費，預設的手續費上限為 1.1 DFCN。使用較大面額的幣時，請對每位收款人取消勾選「從金額中扣除手續費」，並發送略低於這些幣總額的金額。兩者的差額就是手續費，因此必須足以支付一般網路手續費，且不能超過錢包的手續費上限。您也可以保留標準面額的幣來湊足剩餘的金額。若用這些幣湊不出所需金額，錢包通常可以改用有找零的方式付款，找零會以未混合資金的形式回到錢包。錢包會先詢問您是否同意。&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Only the list entry is removed. If the address was imported into the wallet it r
         <translation>混合輪數</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>錢包會建立待混合的幣，總額大致以此金額為上限。錢包原本持有的較大面額的幣也會一併混合。</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>目標餘額</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>最高為 10,000 DFCN。標準面額最高約為 10 DFCN，再提高目標餘額就會把您的餘額拆成數千枚幣。100.001、1000.01 和 10000.1 DFCN 這三種較大面額的幣會另外進行混合，不受此目標餘額限制。</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>設定每種面額要建立的輸入數量。&lt;br/&gt;如果您想要更少的小面額，請降低這些數字。</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>每個面額的輸入</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>嘗試為每個面額至少建立此數量的輸入。&lt;br/&gt;如果您想要更少的小面額，請降低此數字。</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>啟用修剪會顯著減少儲存交易所需的磁碟空間。 所有區塊仍然經過充分驗證。 恢復此設定需要重新下載整個區塊鏈。</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>以標準面額混合的金額一達到此金額，錢包就會停止混合標準面額的幣。</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>用 &amp;UPnP 設定通訊埠對應</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>顯示(&amp;D)</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>選擇「自動」時，錢包會從 1,000、10,000 和 100,000 DFCN 中選出不超過餘額十分之一的最大值，作為目標餘額。若三者都超過餘額的十分之一，則選擇 1,000 DFCN。您自行鎖定或因用作主節點擔保金而鎖定的幣，都不列入計算。&lt;br/&gt;您也可以另行設定目標餘額，最高為 1,000,000 DFCN。若目標餘額為 2,000 DFCN 以上，一旦網路開始混合 100.001、1000.01 和 10000.1 DFCN 這三種面額的幣，錢包也會建立這些幣來達到目標。每枚幣的面額上限約為目標餘額的十分之一。建立每一枚幣所用的資金都來自單一位址。其餘資金，以及沒有任何單一位址能湊足的部分，都會用來建立標準面額的幣。標準面額最高約為 10 DFCN。</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>設定每種標準面額要建立的輸入數量。&lt;br/&gt;如果您想要更少的小面額，請降低這些數字。</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>嘗試為每種標準面額至少建立此數量的輸入。&lt;br/&gt;如果您想要更少的小面額，請降低此數字。</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>透過 Tor onion 服務連線至對等節點時，使用獨立的 SOCKS&amp;5 代理伺服器：</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>預設值</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>調高混合輪數後，先前未達新設定輪數的幣必須繼續混合，補足輪數後才算已混合。</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>確認重設選項</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>提供的代理伺服器位址無效。</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>目前使用下列設定值，取代上方已儲存的設定值（可透過指令、命令列或設定檔指定）：</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>顯示 %1 資訊卡，可在其中啟動混合</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>發送已混合的幣</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>上次混合：</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>沒有近期交易</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>在記憶體池中</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>夜空等級：%1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>有 %1 枚面額為 %2 的幣（合計 %3）從未混合過。很少有人混合這種面額的幣，因此全部混合完可能需要很長時間。&lt;br&gt;&lt;br&gt;要先將它們轉回一般資金嗎？之後可以用這些資金為您的目標餘額建立面額更大的幣。手續費為 %4。</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>已達最高等級。</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>部分幣未能轉回：</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>下一級：達到 %2 時升至 %1</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>最高等級</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>達到 %1 即可升級</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>錢包背景的夜空會隨餘額成長，目前為 %1。</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>待混合的幣無法獲得質押獎勵。建立這些幣後，您用於質押的資金中約有 %1% 將不再參與質押。&lt;br&gt;&lt;br&gt;若在「選項…」中調低「目標餘額」，停止參與質押的資金可能會較少。&lt;br&gt;&lt;br&gt;您要開始混合嗎？</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>正在尋找可供質押的幣。</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>此錢包正在質押，每成功質押產生一個區塊，即可獲得一次獎勵。</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>尚未成熟、幣齡不足、低於最低或高於最高質押金額，以及金額恰好等於主節點擔保金或某種 CoinJoin 面額（例如 10000.1）的幣，都不會用於質押。</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>尚未成熟、幣齡不足、低於最低或高於最高質押金額，以及金額恰好等於主節點擔保金的幣，都不會用於質押。</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>此錢包正在質押，每成功質押產生一個區塊，即可獲得一次獎勵。</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>已拆分面額的輸入平均完成 %5 輪，共需 %n 輪</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>錢包自動備份已停用</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>有一個錢包在備份時處於鎖定狀態。</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>另一個錢包正在混合。目標餘額由所有錢包共用，因此只有在該錢包停止混合後才能在此處變更。</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>每次混合都需要多人同時參與，因此可能要等一段時間。</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>正在協助他人混合</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>錢包已提供一枚您混合過的幣，準備參與他人發起的混合。在此期間，錢包不會選用這枚幣來付款。</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>目前沒有需要混合的幣</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>已有 %1未進行混合</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>等待其他參與者</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>混合暫告一段落。目前沒有需要混合的幣。</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>剩餘金鑰：%1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>啟動 %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>若不想看到 %1 內部的手續費或交易，請在「交易」分頁的類型欄位中選擇「最常見」。</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>%1 要求至少有 %2 才能使用。</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>錢包選擇的目標餘額為 %1，最多為您餘額的十分之一。待混合的幣無法獲得質押獎勵。&lt;br&gt;&lt;br&gt;您可以在「選項…」中設定其他「目標餘額」。&lt;br&gt;&lt;br&gt;您要開始混合嗎？</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ For more information on using this console, type %6.
         <translation>建立部分簽署的區塊鏈交易 (PSBT)，可搭配離線的 %1 錢包或相容於 PSBT 的硬體錢包等使用。</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1（已從金額中扣除手續費）</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>錢包無法在不找零的情況下準備這筆付款：%1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>若現在發送您輸入的金額，將花用 %n 枚已混合的幣，並有 %1 的找零。這筆找零會以未混合資金的形式回到此錢包的找零位址，每位收款人都能看到這筆找零。</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>未混合的幣</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>這筆付款會花用 %n 枚此錢包認定已完成混合的幣。</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>如要檢查收款人清單，請點選「顯示詳細資料…」。</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>改用其他幣</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ For more information on using this console, type %6.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>最終交易手續費會顯示在確認對話框中。</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>若不找零，您已混合的幣無法支付這筆金額。這些幣可以湊出 %1。</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ For more information on using this console, type %6.
     <message>
         <source>Message verified.</source>
         <translation>訊息驗證成功。</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>星野</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>夜空</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>星座</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>銀河</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>土星</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>木星</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>冰巨行星</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>星雲</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>星系</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>深空</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>DeFCoN 宇宙</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>無法建立備份，檔案已經存在! 如果您在60秒內重新啟動錢包，則可能發生這種情況。 如果您覺得這樣沒問題的話，您可以繼續。</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>已混合的幣必須整枚花用，不會有找零。錢包找不到能在手續費不超過 %s %s 的情況下支付這筆金額的組合。請試試其他金額。</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>提供了多個 onion 繫結位址。自動建立的 Tor onion 服務將使用 %s。</translation>
     </message>
@@ -7435,8 +7472,24 @@ Go to File &gt; Open Wallet to load a wallet.
         <translation>區塊資料庫包含似乎來自未來的區塊資料。這可能是由於電腦的日期和時間設定不正確。只有在確定電腦的日期和時間正確的情況下，才能重建區塊資料庫</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>新密碼可能未能成功儲存。請勿丟棄這個錢包的任何密碼，其中一個可以解鎖錢包。</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>節點未接受這筆付款：%s。這筆付款會留在「交易」清單中，仍有可能獲得確認。用來付款的幣會繼續被占用。在清單中選擇「放棄交易」可釋出這些幣，但無法撤回這筆付款。如果您現在或日後再次付款，就可能把同一筆款項付兩次。</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>這筆付款未發送：有一筆交易在此期間已從錢包中移除，而這筆付款需要花用該交易產生的幣。請再試一次。</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>在扣除手續費後，交易金額太小，無法發送</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>錢包中已有完全相同的付款。再次付款前，請先到「交易」清單查看這筆付款。</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>錢包已鎖定，無法補充金鑰池！自動備份和混合已停用，請解鎖錢包以補充金鑰池。</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>警告：版本 %s 自區塊高度 %d 起就已強制使用，而此節點目前執行的是版本 %s。此節點可能已無法與網路保持同步，請更新此節點。</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>警告：版本 %s 將從區塊高度 %d 起強制使用（還剩 %d 個區塊），而此節點目前執行的是版本 %s。請在到達該區塊高度前更新此節點。</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>警告：此節點目前執行的版本 %s 已撤回。請安裝其他版本。</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Go to File &gt; Open Wallet to load a wallet.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>指定的 -walletdir "%s" 不是一個目錄</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>已混合的幣可以湊出 %s %s。</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>已混合的幣可以湊出 %s 或 %s %s。</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>這筆付款未發送：無法將它儲存到錢包檔案中。</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>錢包尚未完全解鎖。完全解鎖錢包後才能發送款項。</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>Nachthimmel:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Lässt einige der schwächsten Sterne im Abyss-Hintergrund sanft pulsieren. Beim Ausschalten bleibt der Himmel erhalten, die Bewegung wird angehalten.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>Animieren</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>HD-Schlüssel Erzeugung ist &lt;b&gt;aktiviert&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>%n Wallet betreibt Staking</numerusform><numerusform>%n Wallets betreiben Staking</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>Staking ist ins Stocken geraten</translation>
@@ -1563,17 +1559,20 @@
         <translation>In dieser Version ist noch nicht festgelegt, ab welchem Block diese Beträge gemischt werden.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;%1-Grundlagen&lt;/h3&gt;&lt;p&gt;%1 erschwert es erheblich, die Herkunft Ihrer DFCN nachzuverfolgen. Ihre Coins werden in gemeinsamen Transaktionen mit Coins anderer DeFCoN-Nutzer gemischt. Ihre Coins verlassen dabei niemals Ihre Wallet, und nur Sie können sie ausgeben.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;So funktioniert es&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Ihre Wallet teilt einen Teil Ihres Guthabens in Standardbeträge von etwas mehr als 0.001, 0.01, 0.1, 1 und 10 DFCN auf, zum Beispiel 10.0001 DFCN. Alle verwenden dieselben Beträge, sodass die Coins gleich aussehen.&lt;/li&gt;&lt;li&gt;Für einen dieser Beträge tritt Ihre Wallet einer an einer Masternode wartenden Mischsitzung bei oder bittet eine zufällig ausgewählte Masternode, eine neue Sitzung zu starten.&lt;/li&gt;&lt;li&gt;Sobald mindestens %2 Teilnehmer beigetreten sind, fasst die Masternode deren Coins in einer Transaktion zusammen. Jede Wallet prüft und signiert nur ihren eigenen Teil und erhält dieselben Beträge an neue eigene Adressen zurück.&lt;/li&gt;&lt;li&gt;Jede abgeschlossene Sitzung zählt als eine Runde. Ihre Wallet wiederholt dies mehrmals. Unter »Konfiguration…« legen Sie mit »Mischrunden« die Anzahl der Runden und mit »Guthaben auswählen« das Zielguthaben fest.&lt;/li&gt;&lt;li&gt;Das Mischen läuft im Hintergrund, solange die Wallet geöffnet ist. Wenn Sie aus Ihrem %1-Guthaben senden, sind Ihre Coins bereits gemischt.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Gut zu wissen&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; Coins, deren Wert genau einem Standardbetrag oder einem der unten aufgeführten größeren Beträge entspricht, erhalten keine Staking-Belohnungen, unabhängig davon, ob sie gemischt sind. Staking führt weder diese Coins noch die Sicherheitsleistungen für das Mischen mit Ihren anderen Coins zusammen. Der unter »Konfiguration…« bei »Guthaben auswählen« eingestellte Wert legt ungefähr fest, wie viel in Standardbeträgen gemischt wird.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Gebühren:&lt;/b&gt; Mischtransaktionen sind kostenlos. Das Erstellen der Standardbeträge kostet eine normale geringe Netzwerkgebühr. Gelegentlich geht eine winzige Sicherheitsleistung von etwa 0.0001 DFCN an das Netzwerk, um Missbrauch zu verhindern.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privatsphäre:&lt;/b&gt; Die Masternode einer Sitzung sieht, welche Coins daran teilnehmen. Es ist nicht garantiert, dass die anderen Teilnehmer unterschiedliche Personen sind. Mehr Runden erschweren die Nachverfolgung Ihrer Coins. Wenn Sie viele gemischte Coins gemeinsam in einer Zahlung senden, können sie wieder miteinander verknüpft werden.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Verschlüsselte Wallet:&lt;/b&gt; Ist die Wallet beim Start des Mischens gesperrt, fragt sie nach Ihrer Passphrase und wird nur zum Mischen entsperrt. Zum Senden ist die Passphrase weiterhin erforderlich.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Sicherungen:&lt;/b&gt; Jede Runde verwendet bis zu 9 neue Adressen. Für %1 müssen automatische Wallet-Sicherungen aktiviert sein; dies ist standardmäßig der Fall.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;%1-Grundlagen&lt;/h3&gt;&lt;p&gt;%1 erschwert es erheblich, die Herkunft Ihrer DFCN nachzuverfolgen. Ihre Coins werden in gemeinsamen Transaktionen mit Coins anderer DeFCoN-Nutzer gemischt. Ihre Coins verlassen dabei niemals Ihre Wallet, und nur Sie können sie ausgeben.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;So funktioniert es&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Ihre Wallet teilt einen Teil Ihres Guthabens in Standardbeträge von etwas mehr als 0.001, 0.01, 0.1, 1 und 10 DFCN auf, zum Beispiel 10.0001 DFCN. Alle verwenden dieselben Beträge, sodass die Coins gleich aussehen.&lt;/li&gt;&lt;li&gt;Für einen dieser Beträge tritt Ihre Wallet einer an einer Masternode wartenden Mischsitzung bei oder bittet eine zufällig ausgewählte Masternode, eine neue Sitzung zu starten.&lt;/li&gt;&lt;li&gt;Sobald mindestens %2 Teilnehmer beigetreten sind, fasst die Masternode deren Coins in einer Transaktion zusammen. Jede Wallet prüft und signiert nur ihren eigenen Teil und erhält dieselben Beträge an neue eigene Adressen zurück.&lt;/li&gt;&lt;li&gt;Jede abgeschlossene Sitzung zählt als eine Runde. Ihre Wallet wiederholt dies mehrmals. Unter »Konfiguration…« legen Sie mit »Mischrunden« die Anzahl der Runden und mit »Guthaben auswählen« das Zielguthaben fest.&lt;/li&gt;&lt;li&gt;Das Mischen läuft im Hintergrund, solange die Wallet geöffnet ist. Wenn Sie aus Ihrem %1-Guthaben senden, sind Ihre Coins bereits gemischt.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Gut zu wissen&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; Coins, deren Wert genau einem Standardbetrag oder einem der unten aufgeführten größeren Beträge entspricht, erhalten keine Staking-Belohnungen, unabhängig davon, ob sie gemischt sind. Staking führt weder diese Coins noch die Sicherheitsleistungen für das Mischen mit Ihren anderen Coins zusammen. Der unter »Konfiguration…« bei »Guthaben auswählen« eingestellte Wert legt ungefähr fest, wie viel gemischt wird.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Gebühren:&lt;/b&gt; Mischtransaktionen sind kostenlos. Das Erstellen der Standardbeträge kostet eine normale geringe Netzwerkgebühr. Gelegentlich geht eine winzige Sicherheitsleistung von etwa 0.0001 DFCN an das Netzwerk, um Missbrauch zu verhindern.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privatsphäre:&lt;/b&gt; Die Masternode einer Sitzung sieht, welche Coins daran teilnehmen. Es ist nicht garantiert, dass die anderen Teilnehmer unterschiedliche Personen sind. Mehr Runden erschweren die Nachverfolgung Ihrer Coins. Wenn Sie viele gemischte Coins gemeinsam in einer Zahlung senden, können sie wieder miteinander verknüpft werden.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Verschlüsselte Wallet:&lt;/b&gt; Ist die Wallet beim Start des Mischens gesperrt, fragt sie nach Ihrer Passphrase und wird nur zum Mischen entsperrt. Zum Senden ist die Passphrase weiterhin erforderlich.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Sicherungen:&lt;/b&gt; Jede Runde verwendet bis zu 9 neue Adressen. Für %1 müssen automatische Wallet-Sicherungen aktiviert sein; dies ist standardmäßig der Fall.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;Größere Beträge&lt;/b&gt;&lt;p&gt;Für größere Summen gibt es drei weitere Beträge: 100.001, 1000.01 und 10000.1 DFCN. Ihre Wallet mischt Coins mit diesen Beträgen, erstellt sie aber nicht selbst. Sie erstellen sie mit einer einzigen normalen Zahlung an sich selbst. Gehen Sie nur dann so vor, wenn die Wallet wie in der Standardeinstellung für Empfang und Wechselgeld eigene P2PKH-Adressen verwendet, über deren Guthaben sie verfügen kann. Wurden der Wallet andere aktive Deskriptoren zugewiesen, erkennt sie die Coins, die sie an sich selbst sendet, möglicherweise nicht.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Erstellen Sie für jeden gewünschten Coin eine neue Empfangsadresse. Erstellen Sie zum Schluss eine zusätzliche Empfangsadresse.&lt;/li&gt;&lt;li&gt;Fügen Sie auf der Seite »Überweisen« für jede dieser Adressen einen Empfänger hinzu. Zahlen Sie genau 100.001, 1000.01 oder 10000.1 DFCN an die Adresse des jeweiligen Coins und 0.01 DFCN an die letzte Adresse. Dabei muss »Gebühren vom Betrag abziehen« für jeden Empfänger ausgeschaltet sein.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 Von da an mischt Ihre Wallet bei eingeschaltetem Mischen jeden Coin mit einem dieser Beträge, den sie auf einer solchen Adresse hält, unabhängig vom Zielguthaben unter »Guthaben auswählen«. Wenn Sie einen Coin vom Mischen ausschließen möchten, sperren Sie ihn, bevor Sie mit dem Mischen beginnen. Setzen Sie dazu unter »Konfiguration…« das Häkchen bei »"Coin Control"-Funktionen aktivieren«. Verwenden Sie dann »Inputs…« auf der Seite »Überweisen«.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Die 0.01 DFCN sind gewöhnliches Guthaben für die Sicherheitsleistungen beim Mischen dieser Beträge. Hat Ihre Wallet dafür kein gewöhnliches, ungemischtes Guthaben mehr, kann sich das Mischen dieser Beträge verzögern.&lt;/li&gt;&lt;li&gt;Bei einer normalen Zahlung können diese Coins wie jeder andere Coin ausgegeben werden, ob gemischt oder ungemischt. Sperren Sie die Coins, die Sie behalten möchten, bevor Sie mit dem Mischen beginnen, oder wählen Sie die Coins für die Zahlung selbst aus. Wählen Sie bei laufendem Mischen Coins, deren Wert weder einem Standardbetrag noch einem der größeren Beträge entspricht. Wartet ein Coin mit einem dieser Beträge auf das Mischen, dürfen Sie ihn bis zum Ende seiner Sitzung weder sperren noch ausgeben. Verliert eine Sitzung ihren Coin, kann das eine Sicherheitsleistung kosten.&lt;/li&gt;&lt;li&gt;Für eine Sitzung werden andere Wallets benötigt, die gleichzeitig denselben Betrag mischen. Bei einem größeren Betrag kann die Wartezeit auf die Runden daher länger sein.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Anderen beim Mischen helfen:&lt;/b&gt; Sobald Ihre Wallet für einen bestimmten Betrag keinen Coin mehr zu mischen hat, kann sie einen bereits gemischten Coin desselben Betrags für einen offenen Mix anderer Nutzer anbieten. Solange die Wallet geöffnet bleibt, tut sie dies höchstens 20-mal am Tag und nur, wenn das Mischen eingeschaltet und keine andere Wallet geöffnet ist. Außerdem darf es höchstens zwei Tage her sein, dass sie zuletzt einen Mix mit eigenen Coins gestartet hat. Solange der Coin für diesen Mix reserviert ist, wählt die Wallet ihn nicht für Zahlungen aus. Entsperren Sie ihn in dieser Zeit nicht von Hand und geben Sie ihn auch nicht von Hand aus. Sonst kann der Mix scheitern und eine geringe Gebühr anfallen. Wird der Coin gemischt, kommt er an eine neue eigene Adresse zurück und gilt normalerweise weiterhin als gemischt.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Wie viel soll gemischt werden?&lt;/b&gt;&lt;p&gt;Die Standardbeträge liegen bei höchstens etwa 10 DFCN. Für sich genommen eignen sie sich daher für kleinere Summen. Unter »Konfiguration…« lässt sich bei »Guthaben auswählen« ein Zielguthaben von bis zu 10 000 DFCN einstellen. Das entspricht bereits tausend oder mehr gemischten Coins. Da sich in einer Zahlung nur eine begrenzte Anzahl von Coins verwenden lässt, sind mit Coins in Standardbeträgen pro Zahlung höchstens etwa 6 700 DFCN möglich. Für höhere Summen verwenden Sie die größeren Beträge.&lt;/p&gt;&lt;p&gt;Bei einer Zahlung aus Ihrem %1-Guthaben gibt es kein Wechselgeld. Die gemischten Coins müssen zusammen die Summe decken, die Sie senden. Was übrig bleibt, wird zur Gebühr, die standardmäßig höchstens 0.1 DFCN betragen darf. Wenn Sie Coins mit den größeren Beträgen verwenden, schalten Sie für jeden Empfänger »Gebühren vom Betrag abziehen« aus und senden Sie etwas weniger als den Gesamtwert der Coins. Die Differenz ist die Gebühr. Sie muss die übliche Netzwerkgebühr decken und darf die Gebührengrenze der Wallet nicht überschreiten. Alternativ können Sie Coins mit Standardbeträgen behalten, um die Restsumme zu decken.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Größere Beträge&lt;/b&gt;&lt;p&gt;Für größere Summen gibt es drei weitere Beträge: 100.001, 1000.01 und 10000.1 DFCN. %1 Von da an erstellt Ihre Wallet für ein Zielguthaben ab 2 000 DFCN auch Coins mit diesen Beträgen. In Standardbeträgen erstellt sie höchstens etwa 600 DFCN, sofern sie nicht bereits mehr in Standardbeträgen hält. Für jeden Coin verwendet die Wallet Guthaben von einer einzigen Adresse. Reicht das Guthaben keiner einzelnen Adresse für einen solchen Coin aus, wird der entsprechende Betrag ebenfalls in Standardbeträgen erstellt. Das gilt auch für alles, was über 1 000 Coins je größerem Betrag hinausgeht. Die Wallet verwendet bevorzugt Guthaben, das nicht für Staking eingesetzt wird. Teilt sie einen für Staking eingesetzten Coin auf, kann der Rest nach etwa einer Stunde wieder am Staking teilnehmen, sofern er noch groß genug ist.&lt;/p&gt;&lt;p&gt;Solange das Mischen eingeschaltet ist, mischt Ihre Wallet jeden Coin mit einem dieser Beträge, den sie auf einer eigenen P2PKH-Adresse hält, unabhängig vom Zielguthaben unter »Guthaben auswählen«. Wenn Sie einen Coin vom Mischen ausschließen möchten, sperren Sie ihn, bevor Sie mit dem Mischen beginnen. Setzen Sie dazu unter »Konfiguration…« das Häkchen bei »"Coin Control"-Funktionen aktivieren«. Verwenden Sie dann »Inputs…« auf der Seite »Überweisen«.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Ihre Wallet erstellt die Sicherheitsleistungen für das Mischen dieser Beträge aus gewöhnlichem, ungemischtem Guthaben. Hat sie dafür kein solches Guthaben mehr, kann sich das Mischen dieser Beträge verzögern.&lt;/li&gt;&lt;li&gt;Bei einer normalen Zahlung können diese Coins wie jeder andere Coin ausgegeben werden, ob gemischt oder ungemischt. Sperren Sie die Coins, die Sie behalten möchten, bevor Sie mit dem Mischen beginnen, oder wählen Sie die Coins für die Zahlung selbst aus. Wählen Sie bei laufendem Mischen Coins, deren Wert weder einem Standardbetrag noch einem der größeren Beträge entspricht. Wartet ein Coin mit einem dieser Beträge auf das Mischen, dürfen Sie ihn bis zum Ende seiner Sitzung weder sperren noch ausgeben. Verliert eine Sitzung ihren Coin, kann das eine Sicherheitsleistung kosten.&lt;/li&gt;&lt;li&gt;Für eine Sitzung werden andere Wallets benötigt, die gleichzeitig denselben Betrag mischen. Bei einem größeren Betrag kann die Wartezeit auf die Runden daher länger sein.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Wie viel soll gemischt werden?&lt;/b&gt;&lt;p&gt;Die Standardbeträge liegen bei höchstens etwa 10 DFCN. Für sich genommen eignen sie sich daher für kleinere Summen. Da sich in einer Zahlung nur eine begrenzte Anzahl von Coins verwenden lässt, sind mit Coins in Standardbeträgen pro Zahlung höchstens etwa 6 700 DFCN möglich.&lt;/p&gt;&lt;p&gt;Ihre Wallet wählt das Zielguthaben selbst. Von den Beträgen 1 000, 10 000 und 100 000 DFCN wählt sie den größten, der höchstens einem Zehntel Ihres Guthabens entspricht. Bei geringerem Guthaben wählt sie 1 000 DFCN. Coins, die Sie gesperrt haben oder die als Sicherheitsleistung für eine Masternode gesperrt sind, zählen dabei nicht mit. Unter »Konfiguration…« können Sie bei »Guthaben auswählen« ein anderes Zielguthaben von bis zu 1 000 000 DFCN einstellen. Für ein Zielguthaben ab 2 000 DFCN erstellt Ihre Wallet auch größere Coins, sobald das Mischen dieser Beträge begonnen hat. Coins zum Mischen nehmen nicht am Staking teil. Wird dafür ein Coin aufgeteilt, nimmt auch der Rest nicht am Staking teil, wenn er unter dem Mindestbetrag für Staking liegt. Im Hauptnetz beträgt dieser Mindestbetrag 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Bei einer Zahlung aus Ihrem %1-Guthaben gibt es normalerweise kein Wechselgeld. Die gemischten Coins müssen zusammen die Summe decken, die Sie senden. Was übrig bleibt, wird zur Gebühr, die standardmäßig höchstens 1.1 DFCN betragen darf. Wenn Sie Coins mit den größeren Beträgen verwenden, schalten Sie für jeden Empfänger »Gebühren vom Betrag abziehen« aus und senden Sie etwas weniger als den Gesamtwert der Coins. Die Differenz ist die Gebühr. Sie muss die übliche Netzwerkgebühr decken und darf die Gebührengrenze der Wallet nicht überschreiten. Alternativ können Sie Coins mit Standardbeträgen behalten, um die Restsumme zu decken. Passt die Summe der Coins nicht, kann Ihre Wallet in der Regel mit Wechselgeld zahlen. Das Wechselgeld kommt als ungemischtes Guthaben zurück. Die Wallet fragt Sie vorher.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Nur der Listeneintrag wird entfernt. Falls die Adresse in die Wallet importiert 
         <translation>Mischrunden</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>Ihre Wallet erstellt Coins zum Mischen, deren Gesamtwert höchstens etwa diesem Betrag entspricht. Größere Coins, die sie bereits hat, mischt sie ebenfalls.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>Guthaben auswählen</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>Höchstens 10 000 DFCN. Die Standardbeträge liegen bei höchstens etwa 10 DFCN. Ein höheres Zielguthaben würde Ihr Guthaben daher auf Tausende von Coins verteilen. Coins mit den größeren Beträgen von 100.001, 1000.01 und 10000.1 DFCN werden unabhängig von diesem Zielguthaben gemischt.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>Wie viele Inputs von jedem Stückelungsbetrag erstellt werden.&lt;br/&gt;Verringen Sie diesen Betrag, wenn kleiner Stückelungen gewünscht sind.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>Inputs pro Stückelung</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Versuchen Sie, für jeden Nennwert mindestens so viele Inputs zu generieren. &lt;br/&gt;Verringern Sie diese Zahl, wenn Sie weniger kleinere Stückelungen wünschen.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Die Aktivierung von Pruning reduziert den für die Speicherung von Transaktionen benötigten Speicherplatz erheblich. Dennoch werden alle Blöcke vollständig validiert. Wird diese Einstellung rückgängig gemacht, muss die gesamte Blockchain erneut heruntergeladen werden.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>Sobald dieser Betrag erreicht ist, wird das Mischen der Standardbeträge ausgeschaltet.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>Portweiterleitung via &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Anzei&amp;ge</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>Bei »Automatisch« wählt Ihre Wallet das Zielguthaben selbst. Von den Beträgen 1 000, 10 000 und 100 000 DFCN wählt sie den größten, der höchstens einem Zehntel Ihres Guthabens entspricht. Bei geringerem Guthaben wählt sie 1 000 DFCN. Coins, die Sie gesperrt haben oder die als Sicherheitsleistung für eine Masternode gesperrt sind, zählen dabei nicht mit.&lt;br/&gt;Sie können ein anderes Zielguthaben von höchstens 1 000 000 DFCN einstellen. Für ein Zielguthaben ab 2 000 DFCN erstellt Ihre Wallet auch Coins mit den Beträgen 100.001, 1000.01 und 10000.1 DFCN, sobald das Netzwerk diese Beträge mischt. Kein solcher Coin ist mehr als etwa ein Zehntel des Zielguthabens wert. Für jeden Coin verwendet die Wallet Guthaben von einer einzigen Adresse. Der Rest und der Anteil, für den das Guthaben keiner einzelnen Adresse ausreicht, werden in Standardbeträgen erstellt. Die Standardbeträge liegen bei höchstens etwa 10 DFCN.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatisch</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>Wie viele Inputs pro Standardbetrag erstellt werden.&lt;br/&gt;Verringern Sie diese Zahlen, wenn Sie weniger kleine Stückelungen wünschen.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Nach Möglichkeit mindestens so viele Inputs pro Standardbetrag erstellen.&lt;br/&gt;Verringern Sie diese Zahl, wenn Sie weniger kleinere Stückelungen wünschen.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>Separaten SOCKS&amp;5-Proxy verwenden, um Peers über Onion-Tor-Dienste zu erreichen:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Standard</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>Wenn Sie die Anzahl der Mischrunden erhöhen, gelten Coins mit weniger Runden erst nach weiteren Runden als gemischt.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>Zurücksetzen der Konfiguration bestätigen</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>Die eingegebene Proxyadresse ist ungültig.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>Derzeit gelten anstelle der oben gespeicherten Werte die folgenden Einstellungen (sie lassen sich per Befehl, über die Kommandozeile oder in der Konfigurationsdatei festlegen):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Die %1-Karte anzeigen, auf der das Mischen gestartet wird</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>Gemischte Coins senden</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>Letzter Mix:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatisch</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>Keine aktuellen Transaktionen</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>im Mempool</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>Nachthimmel-Stufe: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>%1 Coins zu je %2, zusammen %3, wurden noch nie gemischt. Nur wenige andere mischen Coins mit diesem Betrag, daher kann es sehr lange dauern, sie alle zu mischen.&lt;br&gt;&lt;br&gt;Möchten Sie sie zuerst wieder in normales Guthaben umwandeln? Daraus können dann größere Coins für Ihr Zielguthaben erstellt werden. Die Gebühr beträgt %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>Die höchste Stufe.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>Nicht alle diese Coins konnten umgewandelt werden:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>Nächste: %1 ab %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>Höchste Stufe</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>Nächste Stufe bei %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>Der Nachthimmel hinter der Wallet wächst mit dem Guthaben: derzeit %1.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Coins zum Mischen erhalten keine Staking-Belohnungen. Wenn Ihre Wallet diese Coins erstellt, werden etwa %1% Ihres bisherigen Staking-Guthabens nicht mehr für Staking verwendet.&lt;br&gt;&lt;br&gt;Wenn Sie unter »Konfiguration…« bei »Guthaben auswählen« ein niedrigeres Zielguthaben einstellen, kann dieser Anteil kleiner ausfallen.&lt;br&gt;&lt;br&gt;Möchten Sie mit dem Mischen beginnen?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Geeignete Coins für Staking werden gesucht.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>Diese Wallet betreibt Staking. Für jeden dadurch erzeugten Block erhält sie eine Belohnung.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>Coins werden ausgeschlossen, solange sie unreif oder zu jung sind, unter dem Mindest- oder über dem Höchstbetrag für Staking liegen oder genau einer Masternode-Sicherheitsleistung oder einem CoinJoin-Betrag wie etwa 10000.1 entsprechen.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>Coins werden ausgeschlossen, solange sie unreif oder zu jung sind, unter dem Mindest- oder über dem Höchstbetrag für Staking liegen oder genau einer Masternode-Sicherheitsleistung entsprechen.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>Diese Wallet betreibt Staking. Für jeden dadurch erzeugten Block erhält sie eine Belohnung.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>Gestückelte Inputs haben im Durchschnitt %5 von %n Runden</numerusform><numerusform>Gestückelte Inputs haben im Durchschnitt %5 von %n Runden</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>Automatische Wallet-Sicherungen aus</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>Eine Wallet war bei der Sicherung gesperrt.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>Eine andere Wallet mischt gerade. Das Zielguthaben gilt für alle Wallets, daher kann es hier erst geändert werden, wenn dieses Mischen beendet ist.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>Für einen Mix müssen mehrere Teilnehmer gleichzeitig mitmachen. Das kann eine Weile dauern.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>Hilft anderen beim Mischen</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>Die Wallet hat einen Ihrer gemischten Coins für einen Mix anderer Nutzer angeboten. In der Zwischenzeit wählt sie diesen Coin nicht für Zahlungen aus.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>Jetzt nichts zu mischen</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>%1 ohne Mix</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>Warten auf andere Teilnehmer</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>Das Mischen ist vorerst abgeschlossen. Es gibt nichts zu mischen.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>Verfügbare Schlüssel: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Starte %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>Wenn Sie keine internen %1-Gebühren oder -Transaktionen sehen wollen wählen Sie "Gängigste" als Typ auf der "Transaktionen" Karteikarte.</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>Zur Benutzung von %1 benötigt man mindestens %2</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Ihre Wallet hat ein Zielguthaben von %1 gewählt, das höchstens ein Zehntel Ihres Guthabens beträgt. Coins zum Mischen erhalten keine Staking-Belohnungen.&lt;br&gt;&lt;br&gt;Unter »Konfiguration…« können Sie bei »Guthaben auswählen« ein anderes Zielguthaben einstellen.&lt;br&gt;&lt;br&gt;Möchten Sie mit dem Mischen beginnen?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ Für mehr Information, wie diese Konsole zu nutzen ist, %6 tippen.
         <translation>Erstellt eine teilweise signierte Blockchain-Transaktion (PSBT) zur Verwendung beispielsweise mit einer Offline-%1-Wallet oder einer PSBT-kompatiblen Hardware-Wallet.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (Gebühr vom Betrag abgezogen)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>Die Wallet konnte diese Zahlung nicht ohne Wechselgeld vorbereiten: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>Wenn Sie den eingegebenen Betrag jetzt senden, wird %n gemischter Coin mit Wechselgeld ausgegeben. Sie erhalten %1 als ungemischtes Guthaben an eine Wechselgeld-Adresse dieser Wallet zurück. Wer die Zahlung erhält, kann das sehen.</numerusform><numerusform>Wenn Sie den eingegebenen Betrag jetzt senden, werden %n gemischte Coins mit Wechselgeld ausgegeben. Sie erhalten %1 als ungemischtes Guthaben an eine Wechselgeld-Adresse dieser Wallet zurück. Wer die Zahlung erhält, kann das sehen.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>ungemischter Coins</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>Für diese Zahlung wird %n Coin ausgegeben, den diese Wallet als vollständig gemischt einstuft.</numerusform><numerusform>Für diese Zahlung werden %n Coins ausgegeben, die diese Wallet als vollständig gemischt einstuft.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>Um die Empfängerliste zu überarbeiten, "Details anzeigen..." klicken</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>Andere Coins verwenden</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ Für mehr Information, wie diese Konsole zu nutzen ist, %6 tippen.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>Die endgültige Transaktionsgebühr wird im Bestätigungsdialog angezeigt.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>Mit Ihren gemischten Coins können Sie diesen Betrag nicht ohne Wechselgeld zahlen. Möglich ist eine Zahlung von %1.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ Für mehr Information, wie diese Konsole zu nutzen ist, %6 tippen.
     <message>
         <source>Message verified.</source>
         <translation>Nachricht verifiziert.</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>Sternenfeld</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>Nachthimmel</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>Sternbilder</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>Milchstraße</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>Saturn</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>Jupiter</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>Eisriese</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>Nebel</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>Galaxie</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>Tiefer Weltraum</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>DeFCoN-Universum</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Gehen Sie zu "Datei" &gt; "Wallet öffnen" um Wallet zu laden
         <translation>Datensicherung fehlgeschlagen, da diese Datei bereits existiert. Dies kann vorkommen, wenn das Wallet innerhalb von 60 Sekunden neu gestartet wurde. Sie können ohne Probleme weiterarbeiten, falls das so von Ihnen gewollt war.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>Gemischte Coins werden vollständig und ohne Wechselgeld ausgegeben. Die Wallet hat keine gemischten Coins gefunden, mit denen sich dieser Betrag bei einer Gebühr von höchstens %s %s bezahlen lässt. Bitte versuchen Sie es mit einem anderen Betrag.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>Es wird mehr als eine Onion-Bind-Adresse angegeben. %s für den automatisch erstellten Onion-Tor-Dienst nutzen.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Gehen Sie zu "Datei" &gt; "Wallet öffnen" um Wallet zu laden
         <translation>Die Blockchain-Datenbank enthält einen Block, dessen Datum in der Zukunft liegt. Dies kann vorkommen, wenn die Datums- und Zeiteinstellungen Ihres Computers falsch sind. Restaurieren Sie Ihre Blockchain-Datenbank nur dann, wenn Sie sicher sind, daß die Uhrzeit und Datum Ihres Computers korrekt sind.</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>Die neue Passphrase wurde möglicherweise nicht gespeichert. Bewahren Sie alle Passphrasen dieser Wallet auf. Mit einer davon lässt sie sich öffnen.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>Der Knoten hat die Zahlung nicht angenommen: %s. Sie bleibt in der Liste der Transaktionen und kann weiterhin bestätigt werden. Die Coins bleiben für diese Zahlung reserviert. Wenn Sie dort »Transaktion verwerfen« wählen, werden die Coins wieder freigegeben. Die Zahlung wird dadurch aber nicht zurückgerufen. Wenn Sie jetzt oder später erneut zahlen, besteht die Gefahr, dass Sie doppelt zahlen.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>Die Zahlung wurde nicht gesendet. Eine Transaktion, aus der Coins für diese Zahlung stammen, wurde inzwischen aus der Wallet entfernt. Bitte noch einmal versuchen.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>Nach Abzug der Transaktionsgebühren ist die Transaktions-Summe zu klein zum Senden.</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>Genau diese Zahlung ist bereits in der Wallet vorhanden. Prüfen Sie sie in der Liste der Transaktionen, bevor Sie erneut zahlen.</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Gehen Sie zu "Datei" &gt; "Wallet öffnen" um Wallet zu laden
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>Das Wallet ist abgesperrt, das Erzeugen neuer Schlüssel ist nicht möglich! Automatische Datensicherungen und Mixing sind deaktiviert. Bitte entsperren Sie Ihre Wallet  um dies zu ermöglichen.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>Warnung: Version %s ist seit Block %d vorgeschrieben. Auf diesem Knoten läuft Version %s. Der Knoten folgt dem Netzwerk möglicherweise nicht mehr. Aktualisieren Sie ihn.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>Warnung: Version %s ist ab Block %d vorgeschrieben (verbleibende Blöcke: %d). Auf diesem Knoten läuft Version %s. Aktualisieren Sie den Knoten, bevor dieser Block erreicht wird.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>Warnung: Version %s, die auf diesem Knoten läuft, wurde zurückgezogen. Installieren Sie eine andere Version.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Gehen Sie zu "Datei" &gt; "Wallet öffnen" um Wallet zu laden
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>Spezifizierte -walletdir "%s" ist kein Verzeichnis</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>Mit den gemischten Coins ist eine Zahlung von %s %s möglich.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>Mit den gemischten Coins ist eine Zahlung von %s oder %s %s möglich.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>Die Zahlung wurde nicht gesendet. Sie konnte nicht in der Wallet-Datei gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>Die Wallet ist nicht vollständig entsperrt. Entsperren Sie sie zum Senden vollständig.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

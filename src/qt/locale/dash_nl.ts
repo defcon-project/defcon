@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>Nachtelijke hemel:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Laat enkele van de zwakste sterren op de Abyss-achtergrond zachtjes oplichten en weer uitdoven. Als u dit uitschakelt, blijft de sterrenhemel zichtbaar en stopt de beweging.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>Animeren</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>HD-sleutelgeneratie is &lt;b&gt;ingeschakeld&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>Staking is actief in %n portemonnee</numerusform><numerusform>Staking is actief in %n portemonnees</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>Staking is vastgelopen</translation>
@@ -1563,17 +1559,20 @@
         <translation>In deze versie is nog niet ingesteld bij welk blok het mixen van deze coupures begint.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;De basis van %1&lt;/h3&gt;&lt;p&gt;Met %1 is het veel moeilijker om de herkomst van uw DFCN te achterhalen. Uw munten worden in gezamenlijke transacties gemixt met die van andere DeFCoN-gebruikers. Uw munten verlaten uw portemonnee nooit en alleen u kunt ze uitgeven.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Zo werkt het&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Uw portemonnee splitst een deel van uw saldo op in standaardcoupures van iets meer dan 0.001, 0.01, 0.1, 1 en 10 DFCN, bijvoorbeeld 10.0001 DFCN. Iedereen gebruikt dezelfde coupures, waardoor de munten op elkaar lijken.&lt;/li&gt;&lt;li&gt;Voor een van deze coupures sluit uw portemonnee zich aan bij een mixsessie die bij een masternode op deelnemers wacht, of vraagt uw portemonnee een willekeurig gekozen masternode om een nieuwe sessie te starten.&lt;/li&gt;&lt;li&gt;Zodra er minstens %2 deelnemers zijn, voegt de masternode hun munten samen in één transactie. Elke portemonnee controleert en ondertekent alleen het eigen deel en ontvangt dezelfde bedragen terug op nieuwe, eigen adressen.&lt;/li&gt;&lt;li&gt;Elke voltooide sessie telt als één ronde. Uw portemonnee herhaalt dit meerdere keren. In Opties kunt u het aantal mixrondes en het doelsaldo instellen.&lt;/li&gt;&lt;li&gt;Het mixen gebeurt op de achtergrond zolang de portemonnee open is. Wanneer u geld uit uw %1-saldo verstuurt, zijn uw munten al gemixt.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Goed om te weten&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; munten met precies de waarde van een standaardcoupure of een van de grotere coupures hieronder leveren geen beloningen voor staking op, of ze nu gemixt zijn of niet. Bij staking worden deze munten en het onderpand voor het mixen nooit met uw andere munten samengevoegd. Het doelsaldo in Opties bepaalt bij benadering hoeveel er in standaardcoupures wordt gemixt.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Vergoedingen:&lt;/b&gt; mixtransacties zijn gratis. Voor het aanmaken van de standaardcoupures betaalt u de gebruikelijke kleine netwerkvergoeding. Om misbruik te voorkomen gaat er af en toe een klein bedrag aan onderpand van ongeveer 0.0001 DFCN naar het netwerk.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; de masternode die een sessie leidt, ziet welke munten eraan deelnemen. Er is geen garantie dat de andere deelnemers verschillende personen zijn. Hoe meer rondes, hoe moeilijker uw munten te volgen zijn. Als u veel gemixte munten samen in één betaling verstuurt, kunnen ze weer met elkaar in verband worden gebracht.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Versleutelde portemonnee:&lt;/b&gt; als uw portemonnee bij de start van het mixen vergrendeld is, vraagt deze om uw wachtwoordzin en wordt de portemonnee alleen voor het mixen ontgrendeld. Voor het versturen hebt u dus nog steeds uw wachtwoordzin nodig.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; elke ronde gebruikt maximaal 9 nieuwe adressen. Voor %1 moeten automatische backups van de portemonnee ingeschakeld zijn. Dat is standaard het geval.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;De basis van %1&lt;/h3&gt;&lt;p&gt;Met %1 is het veel moeilijker om de herkomst van uw DFCN te achterhalen. Uw munten worden in gezamenlijke transacties gemixt met die van andere DeFCoN-gebruikers. Uw munten verlaten uw portemonnee nooit en alleen u kunt ze uitgeven.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Zo werkt het&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Uw portemonnee splitst een deel van uw saldo op in standaardcoupures van iets meer dan 0.001, 0.01, 0.1, 1 en 10 DFCN, bijvoorbeeld 10.0001 DFCN. Iedereen gebruikt dezelfde coupures, waardoor de munten op elkaar lijken.&lt;/li&gt;&lt;li&gt;Voor een van deze coupures sluit uw portemonnee zich aan bij een mixsessie die bij een masternode op deelnemers wacht, of vraagt uw portemonnee een willekeurig gekozen masternode om een nieuwe sessie te starten.&lt;/li&gt;&lt;li&gt;Zodra er minstens %2 deelnemers zijn, voegt de masternode hun munten samen in één transactie. Elke portemonnee controleert en ondertekent alleen het eigen deel en ontvangt dezelfde bedragen terug op nieuwe, eigen adressen.&lt;/li&gt;&lt;li&gt;Elke voltooide sessie telt als één ronde. Uw portemonnee herhaalt dit meerdere keren. In Opties kunt u het aantal mixrondes en het doelsaldo instellen.&lt;/li&gt;&lt;li&gt;Het mixen gebeurt op de achtergrond zolang de portemonnee open is. Wanneer u geld uit uw %1-saldo verstuurt, zijn uw munten al gemixt.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Goed om te weten&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; munten met precies de waarde van een standaardcoupure of een van de grotere coupures hieronder leveren geen beloningen voor staking op, of ze nu gemixt zijn of niet. Bij staking worden deze munten en het onderpand voor het mixen nooit met uw andere munten samengevoegd. Het doelsaldo in Opties bepaalt bij benadering hoeveel er wordt gemixt.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Vergoedingen:&lt;/b&gt; mixtransacties zijn gratis. Voor het aanmaken van de standaardcoupures betaalt u de gebruikelijke kleine netwerkvergoeding. Om misbruik te voorkomen gaat er af en toe een klein bedrag aan onderpand van ongeveer 0.0001 DFCN naar het netwerk.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; de masternode die een sessie leidt, ziet welke munten eraan deelnemen. Er is geen garantie dat de andere deelnemers verschillende personen zijn. Hoe meer rondes, hoe moeilijker uw munten te volgen zijn. Als u veel gemixte munten samen in één betaling verstuurt, kunnen ze weer met elkaar in verband worden gebracht.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Versleutelde portemonnee:&lt;/b&gt; als uw portemonnee bij de start van het mixen vergrendeld is, vraagt deze om uw wachtwoordzin en wordt de portemonnee alleen voor het mixen ontgrendeld. Voor het versturen hebt u dus nog steeds uw wachtwoordzin nodig.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; elke ronde gebruikt maximaal 9 nieuwe adressen. Voor %1 moeten automatische backups van de portemonnee ingeschakeld zijn. Dat is standaard het geval.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;Grotere coupures&lt;/b&gt;&lt;p&gt;Voor grotere bedragen zijn er nog drie coupures: 100.001, 1000.01 en 10000.1 DFCN. Uw portemonnee mixt munten van deze coupures, maar maakt ze niet zelf aan. U maakt ze aan met één gewone betaling aan uzelf. Volg deze stappen alleen als de portemonnee voor ontvangsten en wisselgeld uitsluitend eigen, besteedbare P2PKH-adressen gebruikt. Dit is de standaardinstelling. Met andere actieve descriptors herkent de portemonnee de munten die ze aan zichzelf betaalt mogelijk niet.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Maak voor elke gewenste munt een nieuw ontvangstadres aan en maak nog één extra adres aan.&lt;/li&gt;&lt;li&gt;Voeg op de pagina Verzenden voor elk van deze adressen een ontvanger toe. Betaal precies 100.001, 1000.01 of 10000.1 DFCN aan het adres van elke munt en 0.01 DFCN aan het laatste adres. Zorg ervoor dat "Trek de transactievergoeding af van het bedrag" voor elke ontvanger is uitgeschakeld.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 Vanaf dat moment mixt uw portemonnee, zolang mixen is ingeschakeld, elke munt van deze coupures die ze op zo'n adres heeft, ongeacht het doelsaldo. Wilt u een munt uitsluiten, vergrendel deze dan voordat u begint met mixen. Schakel hiervoor in Opties de functie Coin Control in en gebruik vervolgens Inputs… op de pagina Verzenden.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;De 0.01 DFCN is gewoon geld dat dient als onderpand voor het mixen van deze coupures. Als uw portemonnee daarvoor geen gewoon, ongemixt saldo meer heeft, kan het mixen van deze coupures vertraging oplopen.&lt;/li&gt;&lt;li&gt;Bij een gewone betaling kunnen deze munten net als alle andere worden uitgegeven, gemixt of niet. Vergrendel de munten die u wilt behouden voordat u begint met mixen, of kies zelf de munten voor de betaling. Kies tijdens het mixen munten die niet tot de standaardcoupures of de grotere coupures behoren. Als een munt van een van deze coupures op een mixronde wacht, mag u die munt pas na afloop van de sessie vergrendelen of uitgeven. Als een sessie een munt kwijtraakt, kan dat u het onderpand kosten.&lt;/li&gt;&lt;li&gt;Voor een sessie zijn andere portemonnees nodig die op hetzelfde moment dezelfde coupure mixen. Bij een grotere coupure kan de wachttijd voor de mixrondes dus langer zijn.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Anderen helpen:&lt;/b&gt; zodra uw portemonnee geen munten van een bepaalde coupure meer hoeft te mixen, kan ze een al gemixte munt van die coupure aanbieden voor een openstaande mix van anderen. Zolang de portemonnee openblijft, doet ze dit maximaal 20 keer per dag. Dit kan tot twee dagen nadat ze voor het laatst een mix van eigen munten heeft gestart, en alleen als mixen is ingeschakeld en er geen andere portemonnee open is. Zolang de munt voor die mix is gereserveerd, kiest de portemonnee die munt niet voor betalingen. Ontgrendel of besteed de munt dan niet handmatig. Anders kan de mix mislukken en kan er een kleine vergoeding in rekening worden gebracht. Als de munt wordt gemixt, krijgt u deze terug op een nieuw adres van uzelf. De munt telt dan normaal gesproken nog steeds als gemixt.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Hoeveel kunt u mixen?&lt;/b&gt;&lt;p&gt;De standaardcoupures zijn hooguit ongeveer 10 DFCN waard en zijn op zichzelf dus geschikt voor kleinere bedragen. Het doelsaldo in Opties gaat tot 10 000 DFCN. Dat komt al neer op duizend of meer gemixte munten en in één betaling past maar een beperkt aantal munten. Met alleen standaardcoupures kunt u in één betaling maximaal ongeveer 6 700 DFCN versturen. Gebruik voor hogere bedragen de grotere coupures.&lt;/p&gt;&lt;p&gt;Bij een betaling uit uw %1-saldo is er geen wisselgeld. De gemixte munten moeten samen het bedrag vormen dat u verstuurt. Wat overblijft gaat naar de vergoeding, die standaard maximaal 0.1 DFCN mag bedragen. Schakel bij munten van de grotere coupures voor elke ontvanger "Trek de transactievergoeding af van het bedrag" uit en verstuur iets minder dan de munten samen waard zijn. Het verschil is de vergoeding en moet dus de normale netwerkvergoeding dekken en binnen de vergoedingslimiet van de portemonnee blijven. U kunt ook munten van de standaardcoupures achter de hand houden om het resterende bedrag aan te vullen.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Grotere coupures&lt;/b&gt;&lt;p&gt;Voor grotere bedragen zijn er nog drie coupures: 100.001, 1000.01 en 10000.1 DFCN. %1 Vanaf dat moment maakt uw portemonnee bij een doelsaldo van 2 000 DFCN of meer ook munten van deze coupures aan om dat saldo te bereiken. Ze maakt daarbij standaardcoupures aan voor in totaal hooguit ongeveer 600 DFCN, tenzij ze al meer dan dat bedrag in die coupures heeft. Voor elke munt wordt het geld van één adres gebruikt. Als geen enkel adres genoeg saldo heeft voor een grotere coupure, maakt de portemonnee dat deel ook in standaardcoupures aan. Hetzelfde geldt voor het deel boven de grens van 1 000 munten per grotere coupure. De portemonnee geeft de voorkeur aan geld dat niet voor staking wordt gebruikt. Als ze een munt splitst die wel voor staking wordt gebruikt, kan het resterende deel na ongeveer een uur weer meedoen aan staking, mits het nog groot genoeg is.&lt;/p&gt;&lt;p&gt;Zolang mixen is ingeschakeld, mixt uw portemonnee elke munt van deze coupures die ze op een eigen P2PKH-adres heeft, ongeacht het doelsaldo. Wilt u een munt uitsluiten, vergrendel deze dan voordat u begint met mixen. Schakel hiervoor in Opties de functie Coin Control in en gebruik vervolgens Inputs… op de pagina Verzenden.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Uw portemonnee maakt het onderpand voor het mixen van deze coupures aan met gewoon, ongemixt geld. Als ze daarvoor geen gewoon, ongemixt geld meer heeft, kan het mixen van deze coupures vertraging oplopen.&lt;/li&gt;&lt;li&gt;Bij een gewone betaling kunnen deze munten net als alle andere worden uitgegeven, gemixt of niet. Vergrendel de munten die u wilt behouden voordat u begint met mixen, of kies zelf de munten voor de betaling. Kies tijdens het mixen munten die niet tot de standaardcoupures of de grotere coupures behoren. Als een munt van een van deze coupures op een mixronde wacht, mag u die munt pas na afloop van de sessie vergrendelen of uitgeven. Als een sessie een munt kwijtraakt, kan dat u het onderpand kosten.&lt;/li&gt;&lt;li&gt;Voor een sessie zijn andere portemonnees nodig die op hetzelfde moment dezelfde coupure mixen. Bij een grotere coupure kan de wachttijd voor de mixrondes dus langer zijn.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Hoeveel kunt u mixen?&lt;/b&gt;&lt;p&gt;De standaardcoupures zijn hooguit ongeveer 10 DFCN waard en zijn op zichzelf dus geschikt voor kleinere bedragen. In één betaling past maar een beperkt aantal munten. Met alleen standaardcoupures kunt u in één betaling maximaal ongeveer 6 700 DFCN versturen.&lt;/p&gt;&lt;p&gt;Uw portemonnee kiest zelf een doelsaldo van 1 000, 10 000 of 100 000 DFCN. Ze kiest het hoogste van deze bedragen dat niet meer is dan een tiende van uw saldo. Is geen van die bedragen klein genoeg, dan kiest ze 1 000 DFCN. Munten die u zelf hebt vergrendeld of die als onderpand voor een masternode zijn vergrendeld, tellen niet mee. In Opties kunt u een ander doelsaldo instellen, tot maximaal 1 000 000 DFCN. Bij een doelsaldo vanaf 2 000 DFCN maakt uw portemonnee hiervoor ook grotere munten aan zodra het mixen van die munten is begonnen. Munten die voor het mixen bestemd zijn, doen niet mee aan staking. Als er na het splitsen van een munt voor dit doel minder overblijft dan de minimale inzet, doet ook dat restant niet mee aan staking. Op het hoofdnetwerk is de minimale inzet 10 000 DFCN.&lt;/p&gt;&lt;p&gt;Bij een betaling uit uw %1-saldo is er normaal gesproken geen wisselgeld. De gemixte munten moeten samen het bedrag vormen dat u verstuurt. Wat overblijft gaat naar de vergoeding, die standaard maximaal 1.1 DFCN mag bedragen. Schakel bij munten van de grotere coupures voor elke ontvanger "Trek de transactievergoeding af van het bedrag" uit en verstuur iets minder dan de munten samen waard zijn. Het verschil is de vergoeding en moet dus de normale netwerkvergoeding dekken en binnen de vergoedingslimiet van de portemonnee blijven. U kunt ook munten van de standaardcoupures achter de hand houden om het resterende bedrag aan te vullen. Als de munten samen niet op het juiste bedrag uitkomen, kan uw portemonnee meestal met wisselgeld betalen. U krijgt het wisselgeld als ongemixt geld terug. De portemonnee vraagt u eerst om toestemming.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Alleen de vermelding in de lijst wordt verwijderd. Als het adres in de portemonn
         <translation>Mixrondes</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>Uw portemonnee maakt voor het mixen munten aan met een totale waarde van hooguit ongeveer dit bedrag. Ook grotere munten die ze al heeft, worden gemixt.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>Doelsaldo</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>Maximaal 10 000 DFCN. De standaardcoupures zijn hooguit ongeveer 10 DFCN waard. Een hoger doelsaldo zou uw saldo dus over duizenden munten verdelen. Munten van 100.001, 1000.01 en 10000.1 DFCN worden onafhankelijk van dit doelsaldo gemixt.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>Het aantal inputs dat per coupure wordt aangemaakt.&lt;br/&gt;Verlaag deze aantallen als u minder kleine coupures wilt.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>Inputs per coupure</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Probeer voor elke coupure minstens dit aantal inputs aan te maken.&lt;br/&gt;Verlaag dit aantal als u minder kleine coupures wilt.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Als u terugsnoeien inschakelt, is er aanzienlijk minder schijfruimte nodig voor de opslag van transacties. Alle blokken worden nog steeds volledig gevalideerd. Als u deze instelling terugdraait, moet de hele blockchain opnieuw worden gedownload.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>Zodra dit bedrag is bereikt, stopt het mixen van de standaardcoupures.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>Portmappin&amp;g via UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Weergave</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>Bij de instelling Automatisch kiest uw portemonnee een doelsaldo van 1 000, 10 000 of 100 000 DFCN. Ze kiest het hoogste van deze bedragen dat niet meer is dan een tiende van uw saldo. Is geen van die bedragen klein genoeg, dan kiest ze 1 000 DFCN. Munten die u zelf hebt vergrendeld of die als onderpand voor een masternode zijn vergrendeld, tellen niet mee.&lt;br/&gt;U kunt een ander doelsaldo instellen van maximaal 1 000 000 DFCN. Bij een doelsaldo vanaf 2 000 DFCN maakt uw portemonnee hiervoor ook munten van 100.001, 1000.01 en 10000.1 DFCN aan zodra het netwerk deze coupures mixt. Geen van deze munten is meer waard dan ongeveer een tiende van het doelsaldo. Voor elke munt wordt het geld van één adres gebruikt. De portemonnee verdeelt de rest over standaardcoupures van hooguit ongeveer 10 DFCN. Dat geldt ook voor het deel waarvoor geen enkel adres genoeg saldo heeft.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatisch</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>Het aantal inputs dat per standaardcoupure wordt aangemaakt.&lt;br/&gt;Verlaag deze aantallen als u minder kleine coupures wilt.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Probeer voor elke standaardcoupure minstens dit aantal inputs aan te maken.&lt;br/&gt;Verlaag dit aantal als u minder kleine coupures wilt.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>Gebruik een a&amp;fzonderlijke SOCKS5-proxy om peers via oniondiensten van Tor te bereiken:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>standaard</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>Als u het aantal mixrondes verhoogt, tellen munten die minder rondes hebben doorlopen, pas na extra rondes als gemixt.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>Bevestig reset van alle instellingen</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>Het opgegeven proxyadres is ongeldig.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>Nu in gebruik in plaats van de hierboven opgeslagen waarden (in te stellen via een opdracht, de opdrachtregel of het configuratiebestand):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Toon de kaart voor %1 waarop u het mixen start</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>Verstuur gemixte munten</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>Laatste mix:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatisch</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>Geen recente transacties</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>in de mempool</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>Niveau van de sterrenhemel: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>%1 munten van %2, samen %3, zijn nog nooit gemixt. Weinig anderen mixen munten van dat bedrag, dus het kan heel lang duren om ze allemaal te mixen.&lt;br&gt;&lt;br&gt;Wilt u ze eerst weer in gewoon geld omzetten? Daarvan kunnen dan grotere munten voor uw doelsaldo worden gemaakt. De vergoeding is %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>Het hoogste niveau.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>Niet al deze munten konden worden omgezet:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>Volgende: %1 vanaf %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>Hoogste niveau</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>Volgend niveau bij %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>De sterrenhemel achter de portemonnee groeit mee met uw saldo: nu %1.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Munten die voor het mixen bestemd zijn, leveren geen beloningen voor staking op. Door het aanmaken van deze munten daalt het bedrag waarmee u aan staking deelneemt met ongeveer %1%.&lt;br&gt;&lt;br&gt;Met een lager doelsaldo in Opties kan die daling kleiner zijn.&lt;br&gt;&lt;br&gt;Wilt u beginnen met mixen?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Munten zoeken voor staking.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>Staking is actief in deze portemonnee. Voor elk blok dat de portemonnee via staking aanmaakt, ontvangt u een beloning.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>Munten komen niet in aanmerking zolang ze immatuur of te jong zijn, minder waard zijn dan de minimale inzet of meer dan de maximale inzet, of precies de waarde hebben van het onderpand voor een masternode of van een CoinJoin-coupure zoals 10000.1.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>Munten komen niet in aanmerking zolang ze immatuur of te jong zijn, minder waard zijn dan de minimale inzet of meer dan de maximale inzet, of precies de waarde van het onderpand voor een masternode hebben.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>Staking is actief in deze portemonnee. Voor elk blok dat de portemonnee via staking aanmaakt, ontvangt u een beloning.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>Gemiddeld aantal voltooide mixrondes voor gedenomineerde inputs: %5 van %n ronde</numerusform><numerusform>Gemiddeld aantal voltooide mixrondes voor gedenomineerde inputs: %5 van %n rondes</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>Automatische portemonneebackups uit</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>Een portemonnee was vergrendeld toen de backup ervan werd gemaakt.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>Een andere portemonnee is aan het mixen. Het doelsaldo geldt voor alle portemonnees en kan hier daarom pas worden gewijzigd nadat dat mixen is gestopt.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>Voor een mix zijn meerdere deelnemers tegelijk nodig. Dat kan even duren.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>Anderen helpen mixen</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>De portemonnee heeft een van uw gemixte munten aangeboden voor een mix van anderen. In de tussentijd kiest ze die munt niet voor betalingen.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>Nu niets te mixen</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>Al %1 geen mix</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>Wachten op andere deelnemers</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>Het mixen is voorlopig klaar. Er valt niets te mixen.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>sleutels over: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Start %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>Als u de interne vergoedingen en transacties van %1 niet wilt zien, selecteert u "Meest voorkomend" als type op het tabblad "Transacties".</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>%1 vereist minimaal %2 om te kunnen worden gebruikt.</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>De portemonnee heeft een doelsaldo van %1 gekozen, hoogstens een tiende van uw saldo. Munten die voor het mixen bestemd zijn, leveren geen beloningen voor staking op.&lt;br&gt;&lt;br&gt;U kunt in Opties een ander doelsaldo instellen.&lt;br&gt;&lt;br&gt;Wilt u beginnen met mixen?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ Typ %6 voor meer informatie over het gebruik van deze console.
         <translation>Maakt een gedeeltelijk ondertekende blockchaintransactie (PSBT) aan voor gebruik met bijvoorbeeld een offline portemonnee van %1 of een hardwareportemonnee die PSBT ondersteunt.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (transactievergoeding van het bedrag afgetrokken)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>De portemonnee kon deze betaling niet zonder wisselgeld voorbereiden: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>Als u het ingevoerde bedrag nu verstuurt, wordt %n gemixte munt uitgegeven met wisselgeld. U krijgt %1 als ongemixt geld terug op een wisselgeldadres van deze portemonnee. De ontvanger kan dit zien.</numerusform><numerusform>Als u het ingevoerde bedrag nu verstuurt, worden %n gemixte munten uitgegeven met wisselgeld. U krijgt %1 als ongemixt geld terug op een wisselgeldadres van deze portemonnee. De ontvanger kan dit zien.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>ongemixte munten</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>Bij deze betaling wordt %n munt uitgegeven die deze portemonnee als volledig gemixt beschouwt.</numerusform><numerusform>Bij deze betaling worden %n munten uitgegeven die deze portemonnee als volledig gemixt beschouwt.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>Klik op "Details tonen…" om de lijst met ontvangers te controleren</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>Gebruik andere munten</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ Typ %6 voor meer informatie over het gebruik van deze console.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>De definitieve transactievergoeding wordt in het bevestigingsvenster getoond.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>Met uw gemixte munten kunt u dit bedrag niet zonder wisselgeld betalen. Ze kunnen samen wel %1 vormen.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ Typ %6 voor meer informatie over het gebruik van deze console.
     <message>
         <source>Message verified.</source>
         <translation>Bericht geverifieerd.</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>Sterrenveld</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>Nachtelijke hemel</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>Sterrenbeelden</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>Melkweg</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>Saturnus</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>Jupiter</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>IJsreus</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>Nevel</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>Sterrenstelsel</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>Diep in de ruimte</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>DeFCoN-universum</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Ga naar Bestand &gt; Portemonnee openen om een portemonnee te laden.
         <translation>Backup maken is mislukt, het bestand bestaat al! Dit kan gebeuren als u de portemonnee herstart binnen 60 seconden. U kunt verder gaan als u hier ok mee bent.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>Gemixte munten worden in hun geheel en zonder wisselgeld uitgegeven. De portemonnee heeft geen gemixte munten gevonden waarmee u dit bedrag kunt betalen met een vergoeding van maximaal %s %s. Probeer een ander bedrag.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>Er is meer dan één luisteradres voor oniondiensten opgegeven. Voor de automatisch aangemaakte oniondienst van Tor wordt %s gebruikt.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Ga naar Bestand &gt; Portemonnee openen om een portemonnee te laden.
         <translation>De blokdatabase bevat een blok dat uit de toekomst lijkt te komen. Mogelijk zijn de datum en tijd van uw computer verkeerd ingesteld. Bouw de blokdatabase alleen opnieuw op als u zeker weet dat de datum en tijd van uw computer juist zijn</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>De nieuwe wachtwoordzin is mogelijk niet opgeslagen. Bewaar alle wachtwoordzinnen van deze portemonnee. Met een daarvan kunt u de portemonnee openen.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>De node heeft de betaling niet geaccepteerd: %s. De betaling blijft in de transactielijst staan, houdt de munten gereserveerd en kan nog steeds worden bevestigd. Als u daar ‘Transactie verlaten’ kiest, komen de munten vrij, maar daarmee trekt u de betaling niet in. Als u nu of later opnieuw betaalt, loopt u het risico twee keer te betalen.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>De betaling is niet verstuurd. Een transactie waaruit munten voor deze betaling afkomstig zijn, is inmiddels uit de portemonnee verwijderd. Probeer het opnieuw.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>Het transactiebedrag is te klein om te versturen nadat de transactievergoeding in mindering is gebracht</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>Precies deze betaling staat al in de portemonnee. Bekijk de betaling in de transactielijst voordat u opnieuw betaalt.</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Ga naar Bestand &gt; Portemonnee openen om een portemonnee te laden.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>Portemonnee is vergrendeld, kan keypool niet aanvullen! Automatische backups en mixen zijn uitgeschakeld, ontgrendel alstublieft uw portemonnee om de keypool aan te vullen.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>Waarschuwing: versie %s is verplicht sinds blok %d. Op deze node draait versie %s. De node volgt het netwerk mogelijk niet meer. Werk de node bij.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>Waarschuwing: versie %s is verplicht vanaf blok %d (resterende blokken: %d). Op deze node draait versie %s. Werk de node bij vóór dat blok.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>Waarschuwing: versie %s, die op deze node draait, is ingetrokken. Installeer een andere versie.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Ga naar Bestand &gt; Portemonnee openen om een portemonnee te laden.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>Opgegeven -walletdir "%s" is geen map</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>De gemixte munten kunnen samen %s %s vormen.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>De gemixte munten kunnen samen %s of %s %s vormen.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>De betaling is niet verstuurd omdat deze niet in het portemonneebestand kon worden opgeslagen.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>De portemonnee is niet volledig ontgrendeld. Ontgrendel de portemonnee volledig om geld te versturen.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

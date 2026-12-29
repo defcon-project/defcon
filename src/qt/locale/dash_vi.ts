@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>Bầu trời đêm:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Cho một vài ngôi sao mờ nhất trên nền Abyss sáng tối nhè nhẹ. Khi tắt tuỳ chọn này, bầu trời vẫn hiển thị và các vì sao đứng yên.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>Bật chuyển động</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>Chức năng tạo khoá HD &lt;b&gt;đang bật&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>%n ví đang staking</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>Staking bị đình trệ</translation>
@@ -1563,17 +1559,20 @@
         <translation>Phiên bản này chưa ấn định khối bắt đầu trộn các mệnh giá này.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;Kiến thức cơ bản về %1&lt;/h3&gt;&lt;p&gt;%1 giúp việc truy vết nguồn gốc DFCN của bạn trở nên khó khăn hơn nhiều. Tiền của bạn được trộn với tiền của những người dùng DeFCoN khác trong các giao dịch chung. Tiền vẫn ở trong ví và chỉ bạn mới có thể chi tiêu.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Cách hoạt động&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Ví chia một phần số dư thành các mệnh giá chuẩn lớn hơn một chút so với 0.001, 0.01, 0.1, 1 và 10 DFCN, ví dụ 10.0001 DFCN. Mọi người đều dùng cùng các mệnh giá nên các đồng tiền trông giống nhau.&lt;/li&gt;&lt;li&gt;Với một trong các mệnh giá này, ví tham gia một phiên trộn đang chờ tại một masternode hoặc yêu cầu một masternode được chọn ngẫu nhiên mở phiên mới.&lt;/li&gt;&lt;li&gt;Khi có ít nhất %2 bên tham gia, masternode gộp tiền của họ vào một giao dịch. Mỗi ví chỉ kiểm tra và ký phần của mình rồi nhận lại đúng các mệnh giá đó tại địa chỉ mới của chính ví.&lt;/li&gt;&lt;li&gt;Mỗi phiên hoàn tất được tính là một vòng. Ví lặp lại quá trình này nhiều lần. Bạn có thể đặt Số vòng trộn và Số dư mục tiêu trong phần Tuỳ chọn.&lt;/li&gt;&lt;li&gt;Quá trình trộn chạy ngầm khi ví đang mở. Khi bạn gửi tiền từ số dư %1, tiền đó đã được trộn sẵn.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Điều cần biết&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; các đồng tiền có giá trị đúng bằng một mệnh giá chuẩn hoặc một trong các mệnh giá lớn hơn dưới đây không sinh phần thưởng staking, dù đã trộn hay chưa. Khi staking, ví không bao giờ gộp chúng hoặc các khoản thế chấp dùng để trộn với tiền khác của bạn. Số dư mục tiêu trong phần Tuỳ chọn quy định gần đúng số tiền được trộn theo các mệnh giá chuẩn.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Phí:&lt;/b&gt; giao dịch trộn được miễn phí. Việc tạo các mệnh giá chuẩn tốn một khoản phí mạng nhỏ như thường lệ. Thỉnh thoảng một khoản thế chấp rất nhỏ, khoảng 0.0001 DFCN, được trả cho mạng để ngăn lạm dụng.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Quyền riêng tư:&lt;/b&gt; masternode điều phối phiên thấy được những đồng tiền nào tham gia. Những người tham gia khác có thể là cùng một người. Càng nhiều vòng thì tiền càng khó bị truy vết. Việc gửi nhiều đồng đã trộn trong cùng một lần thanh toán có thể làm lộ lại mối liên hệ giữa chúng.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ví đã mã hoá:&lt;/b&gt; nếu ví đang khoá khi bạn bắt đầu trộn, ví sẽ yêu cầu mật khẩu và chỉ mở khoá để trộn. Việc gửi tiền vẫn cần mật khẩu.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Sao lưu:&lt;/b&gt; mỗi vòng dùng tối đa 9 địa chỉ mới. %1 yêu cầu bật sao lưu ví tự động. Tính năng này được bật theo mặc định.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;Kiến thức cơ bản về %1&lt;/h3&gt;&lt;p&gt;%1 giúp việc truy vết nguồn gốc DFCN của bạn trở nên khó khăn hơn nhiều. Tiền của bạn được trộn với tiền của những người dùng DeFCoN khác trong các giao dịch chung. Tiền vẫn ở trong ví và chỉ bạn mới có thể chi tiêu.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Cách hoạt động&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Ví chia một phần số dư thành các mệnh giá chuẩn lớn hơn một chút so với 0.001, 0.01, 0.1, 1 và 10 DFCN, ví dụ 10.0001 DFCN. Mọi người đều dùng cùng các mệnh giá nên các đồng tiền trông giống nhau.&lt;/li&gt;&lt;li&gt;Với một trong các mệnh giá này, ví tham gia một phiên trộn đang chờ tại một masternode hoặc yêu cầu một masternode được chọn ngẫu nhiên mở phiên mới.&lt;/li&gt;&lt;li&gt;Khi có ít nhất %2 bên tham gia, masternode gộp tiền của họ vào một giao dịch. Mỗi ví chỉ kiểm tra và ký phần của mình rồi nhận lại đúng các mệnh giá đó tại địa chỉ mới của chính ví.&lt;/li&gt;&lt;li&gt;Mỗi phiên hoàn tất được tính là một vòng. Ví lặp lại quá trình này nhiều lần. Bạn có thể đặt Số vòng trộn và Số dư mục tiêu trong phần Tuỳ chọn.&lt;/li&gt;&lt;li&gt;Quá trình trộn chạy ngầm khi ví đang mở. Khi bạn gửi tiền từ số dư %1, tiền đó đã được trộn sẵn.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Điều cần biết&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; các đồng tiền có giá trị đúng bằng một mệnh giá chuẩn hoặc một trong các mệnh giá lớn hơn dưới đây không sinh phần thưởng staking, dù đã trộn hay chưa. Khi staking, ví không bao giờ gộp chúng hoặc các khoản thế chấp dùng để trộn với tiền khác của bạn. Số dư mục tiêu trong phần Tuỳ chọn quy định gần đúng số tiền được trộn.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Phí:&lt;/b&gt; giao dịch trộn được miễn phí. Việc tạo các mệnh giá chuẩn tốn một khoản phí mạng nhỏ như thường lệ. Thỉnh thoảng một khoản thế chấp rất nhỏ, khoảng 0.0001 DFCN, được trả cho mạng để ngăn lạm dụng.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Quyền riêng tư:&lt;/b&gt; masternode điều phối phiên thấy được những đồng tiền nào tham gia. Những người tham gia khác có thể là cùng một người. Càng nhiều vòng thì tiền càng khó bị truy vết. Việc gửi nhiều đồng đã trộn trong cùng một lần thanh toán có thể làm lộ lại mối liên hệ giữa chúng.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Ví đã mã hoá:&lt;/b&gt; nếu ví đang khoá khi bạn bắt đầu trộn, ví sẽ yêu cầu mật khẩu và chỉ mở khoá để trộn. Việc gửi tiền vẫn cần mật khẩu.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Sao lưu:&lt;/b&gt; mỗi vòng dùng tối đa 9 địa chỉ mới. %1 yêu cầu bật sao lưu ví tự động. Tính năng này được bật theo mặc định.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;Các mệnh giá lớn hơn&lt;/b&gt;&lt;p&gt;Đối với những khoản tiền lớn hơn, còn có ba mệnh giá là 100.001, 1000.01 và 10000.1 DFCN. Ví trộn các đồng tiền có mệnh giá này nhưng không tự tạo ra chúng. Bạn tạo chúng bằng một lần thanh toán thông thường cho chính mình. Chỉ làm theo các bước này nếu địa chỉ nhận và địa chỉ tiền trả lại đều là địa chỉ P2PKH của chính ví và ví có thể chi tiêu từ các địa chỉ đó, như trong cấu hình mặc định. Nếu ví được cấp các bộ mô tả đang hoạt động khác, ví có thể không nhận ra những đồng tiền đã gửi cho chính mình.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Tạo một địa chỉ nhận mới cho mỗi đồng tiền bạn muốn tạo. Sau đó tạo thêm một địa chỉ nhận nữa.&lt;/li&gt;&lt;li&gt;Trên trang Gửi, thêm một người nhận cho mỗi địa chỉ vừa tạo. Tắt “Trừ phí vào số tiền” cho từng người nhận. Gửi đúng 100.001, 1000.01 hoặc 10000.1 DFCN đến địa chỉ của từng đồng tiền và 0.01 DFCN đến địa chỉ cuối cùng.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 Từ đó trở đi, khi tính năng trộn được bật, ví sẽ trộn mọi đồng tiền thuộc các mệnh giá này mà ví giữ tại các địa chỉ như trên, bất kể số dư mục tiêu là bao nhiêu. Để tránh trộn một đồng tiền, hãy khoá đồng tiền đó trước khi bắt đầu trộn. Trong phần Tuỳ chọn, chọn Bật kiểm soát tiền rồi dùng Đầu vào… trên trang Gửi.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Khoản 0.01 DFCN là tiền thông thường dùng làm thế chấp khi trộn các mệnh giá này. Nếu ví không còn số dư thông thường chưa trộn để làm thế chấp, việc trộn các mệnh giá này có thể phải chờ.&lt;/li&gt;&lt;li&gt;Một khoản thanh toán thông thường có thể dùng các đồng tiền này như bất kỳ đồng tiền nào khác, dù đã trộn hay chưa. Hãy khoá những đồng tiền bạn muốn giữ lại trước khi bắt đầu trộn, hoặc tự chọn các đồng tiền dùng để thanh toán. Khi ví đang trộn, hãy chọn những đồng tiền không thuộc mệnh giá chuẩn hay mệnh giá lớn hơn. Nếu một đồng tiền thuộc một trong các mệnh giá này đang chờ trộn, đừng khoá hoặc chi tiêu đồng đó cho đến khi phiên trộn của nó kết thúc. Nếu phiên trộn mất đồng tiền đó, bạn có thể mất một khoản thế chấp.&lt;/li&gt;&lt;li&gt;Mỗi phiên cần có các ví khác cùng trộn một mệnh giá vào cùng thời điểm, nên đồng tiền có mệnh giá lớn hơn có thể phải chờ lâu hơn mới đến lượt tham gia các vòng trộn.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Giúp người khác trộn tiền:&lt;/b&gt; khi không còn đồng nào cần trộn ở một mệnh giá nhất định, ví có thể đề nghị dùng một đồng đã trộn cùng mệnh giá để tham gia một phiên trộn đang mở của người khác. Trong thời gian mở, ví có thể bắt đầu hỗ trợ như vậy tối đa 20 lần mỗi ngày. Ví chỉ làm vậy khi tính năng trộn đang bật, không có ví nào khác đang mở và chưa quá hai ngày kể từ lần gần nhất ví bắt đầu một phiên trộn tiền của chính mình. Trong thời gian dành riêng đồng tiền đó cho phiên trộn, ví không chọn đồng đó để thanh toán. Khi đó, đừng tự mở khoá hay chi tiêu đồng tiền này vì phiên trộn có thể thất bại và bạn có thể bị tính một khoản phí nhỏ. Nếu được trộn, đồng tiền sẽ trở về một địa chỉ mới của bạn và thường vẫn được tính là đã trộn.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Số tiền cần trộn&lt;/b&gt;&lt;p&gt;Mệnh giá chuẩn lớn nhất chỉ khoảng 10 DFCN, nên khi dùng riêng, các mệnh giá chuẩn phù hợp với những khoản tiền nhỏ hơn. Trong phần Tuỳ chọn, Số dư mục tiêu có thể lên đến 10 000 DFCN, tương ứng với ít nhất một nghìn đồng tiền đã trộn. Số đồng tiền có thể dùng trong một lần thanh toán có giới hạn, nên nếu chỉ dùng các đồng tiền có mệnh giá chuẩn, mỗi lần bạn có thể thanh toán tối đa khoảng 6 700 DFCN. Để thanh toán nhiều hơn, hãy dùng các mệnh giá lớn hơn.&lt;/p&gt;&lt;p&gt;Khi thanh toán từ số dư %1, bạn sẽ không có tiền trả lại. Tổng giá trị các đồng tiền đã trộn phải đủ cho số tiền bạn gửi. Phần còn dư được dùng làm phí và theo mặc định, mức phí tối đa là 0.1 DFCN. Khi dùng các đồng tiền có mệnh giá lớn hơn, hãy tắt “Trừ phí vào số tiền” cho từng người nhận và gửi ít hơn một chút so với tổng giá trị các đồng tiền đó. Phần chênh lệch chính là phí, vì vậy khoản này phải đủ trả phí mạng thông thường và không vượt quá giới hạn phí của ví. Bạn cũng có thể giữ lại các đồng tiền có mệnh giá chuẩn để bù phần còn thiếu.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Các mệnh giá lớn hơn&lt;/b&gt;&lt;p&gt;Đối với những khoản tiền lớn hơn, còn có ba mệnh giá là 100.001, 1000.01 và 10000.1 DFCN. %1 Từ đó trở đi, nếu Số dư mục tiêu từ 2 000 DFCN trở lên, ví cũng tạo các đồng tiền thuộc những mệnh giá này để đạt mục tiêu đó. Ví chỉ tạo tối đa khoảng 600 DFCN ở các mệnh giá chuẩn, trừ khi ví đã có nhiều hơn mức này ở các mệnh giá đó. Mỗi đồng tiền được tạo từ tiền của một địa chỉ duy nhất. Nếu không có địa chỉ nào đủ tiền để tạo một đồng có mệnh giá lớn hơn, ví cũng chia phần tiền đó thành các mệnh giá chuẩn. Với mỗi mệnh giá lớn hơn, phần vượt quá 1 000 đồng tiền cũng được chia thành các mệnh giá chuẩn. Ví ưu tiên dùng tiền không tham gia staking. Khi ví chia một đồng tiền đang staking, phần còn lại của đồng đó có thể tham gia staking trở lại sau khoảng một giờ nếu vẫn đủ lớn.&lt;/p&gt;&lt;p&gt;Khi tính năng trộn được bật, ví sẽ trộn mọi đồng tiền thuộc các mệnh giá này mà ví giữ tại địa chỉ P2PKH của chính mình, bất kể số dư mục tiêu là bao nhiêu. Để tránh trộn một đồng tiền, hãy khoá đồng tiền đó trước khi bắt đầu trộn. Trong phần Tuỳ chọn, chọn Bật kiểm soát tiền rồi dùng Đầu vào… trên trang Gửi.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Ví dùng tiền thông thường chưa trộn để tạo các khoản thế chấp khi trộn các mệnh giá này. Nếu ví không còn tiền như vậy để làm thế chấp, việc trộn các mệnh giá này có thể phải chờ.&lt;/li&gt;&lt;li&gt;Một khoản thanh toán thông thường có thể dùng các đồng tiền này như bất kỳ đồng tiền nào khác, dù đã trộn hay chưa. Hãy khoá những đồng tiền bạn muốn giữ lại trước khi bắt đầu trộn, hoặc tự chọn các đồng tiền dùng để thanh toán. Khi ví đang trộn, hãy chọn những đồng tiền không thuộc mệnh giá chuẩn hay mệnh giá lớn hơn. Nếu một đồng tiền thuộc một trong các mệnh giá này đang chờ trộn, đừng khoá hoặc chi tiêu đồng đó cho đến khi phiên trộn của nó kết thúc. Nếu phiên trộn mất đồng tiền đó, bạn có thể mất một khoản thế chấp.&lt;/li&gt;&lt;li&gt;Mỗi phiên cần có các ví khác cùng trộn một mệnh giá vào cùng thời điểm, nên đồng tiền có mệnh giá lớn hơn có thể phải chờ lâu hơn mới đến lượt tham gia các vòng trộn.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Số tiền cần trộn&lt;/b&gt;&lt;p&gt;Mệnh giá chuẩn lớn nhất chỉ khoảng 10 DFCN, nên khi dùng riêng, các mệnh giá chuẩn phù hợp với những khoản tiền nhỏ hơn. Số đồng tiền có thể dùng trong một lần thanh toán có giới hạn, nên nếu chỉ dùng các đồng tiền có mệnh giá chuẩn, mỗi lần bạn có thể thanh toán tối đa khoảng 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Ví tự chọn Số dư mục tiêu trong ba mức 1 000, 10 000 hoặc 100 000 DFCN. Ví chọn mức cao nhất không vượt quá một phần mười số dư của bạn. Nếu một phần mười số dư thấp hơn cả ba mức, ví chọn 1 000 DFCN. Các đồng tiền bị khoá, dù do bạn khoá hay để làm thế chấp cho masternode, đều không được tính vào số dư này. Bạn có thể đặt mục tiêu khác trong phần Tuỳ chọn, tối đa là 1 000 000 DFCN. Với mục tiêu từ 2 000 DFCN trở lên, ví cũng tạo các đồng tiền có mệnh giá lớn hơn để đạt mục tiêu đó ngay khi việc trộn các mệnh giá này bắt đầu. Các đồng tiền dùng để trộn không tham gia staking. Phần còn lại của đồng tiền được chia để tạo các đồng này cũng không tham gia staking nếu thấp hơn mức staking tối thiểu (10 000 DFCN trên mạng chính).&lt;/p&gt;&lt;p&gt;Khi thanh toán từ số dư %1, bạn thường không có tiền trả lại. Tổng giá trị các đồng tiền đã trộn phải đủ cho số tiền bạn gửi. Phần còn dư được dùng làm phí và theo mặc định, mức phí tối đa là 1.1 DFCN. Khi dùng các đồng tiền có mệnh giá lớn hơn, hãy tắt “Trừ phí vào số tiền” cho từng người nhận và gửi ít hơn một chút so với tổng giá trị các đồng tiền đó. Phần chênh lệch chính là phí, vì vậy khoản này phải đủ trả phí mạng thông thường và không vượt quá giới hạn phí của ví. Bạn cũng có thể giữ lại các đồng tiền có mệnh giá chuẩn để bù phần còn thiếu. Nếu tổng giá trị các đồng tiền không khớp với số tiền cần gửi, ví thường vẫn có thể thanh toán và bạn sẽ nhận được tiền trả lại dưới dạng tiền chưa trộn. Ví sẽ hỏi bạn trước.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Thao tác này chỉ xoá mục trong danh sách. Nếu địa chỉ đã đư�
         <translation>Số vòng trộn</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>Ví tạo các đồng tiền để trộn với tổng giá trị tối đa xấp xỉ số tiền này. Ví cũng trộn các đồng tiền có mệnh giá lớn hơn mà ví đã có sẵn.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>Số dư mục tiêu</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>Tối đa 10 000 DFCN. Mệnh giá chuẩn lớn nhất chỉ khoảng 10 DFCN, nên nếu đặt số dư mục tiêu cao hơn, ví sẽ chia số dư của bạn thành hàng nghìn đồng tiền. Các đồng tiền có mệnh giá 100.001, 1000.01 và 10000.1 DFCN được trộn độc lập với số dư mục tiêu này.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>Số đầu vào được tạo cho mỗi mệnh giá.&lt;br/&gt;Giảm các con số này nếu bạn muốn có ít đầu vào mệnh giá nhỏ hơn.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>Số đầu vào mỗi mệnh giá</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Cố gắng tạo ít nhất số đầu vào đã đặt cho mỗi mệnh giá.&lt;br/&gt;Hãy giảm số này nếu muốn có ít đầu vào mệnh giá nhỏ hơn.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Bật xén tỉa giúp giảm đáng kể dung lượng đĩa cần để lưu giao dịch. Tất cả các khối vẫn được xác thực đầy đủ. Nếu tắt chế độ này sau đó, bạn sẽ phải tải lại toàn bộ chuỗi khối.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>Việc trộn các mệnh giá chuẩn sẽ dừng khi đạt đến số tiền này.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>Ánh xạ cổng sử dụng &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Hiển thị</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>Ở chế độ Tự động, ví chọn một trong ba mức 1 000, 10 000 hoặc 100 000 DFCN. Ví chọn mức cao nhất không vượt quá một phần mười số dư của bạn. Nếu một phần mười số dư thấp hơn cả ba mức, ví chọn 1 000 DFCN. Các đồng tiền bị khoá, dù do bạn khoá hay để làm thế chấp cho masternode, đều không được tính vào số dư này.&lt;br/&gt;Bạn có thể đặt mục tiêu khác, tối đa là 1 000 000 DFCN. Với mục tiêu từ 2 000 DFCN trở lên, ví cũng tạo các đồng tiền có mệnh giá 100.001, 1000.01 và 10000.1 DFCN để đạt mục tiêu đó ngay khi mạng bắt đầu trộn các mệnh giá này. Giá trị mỗi đồng không vượt quá khoảng một phần mười số dư mục tiêu. Mỗi đồng tiền được tạo từ tiền của một địa chỉ duy nhất. Phần còn lại được chia theo các mệnh giá chuẩn, tối đa khoảng 10 DFCN mỗi đồng. Nếu không có địa chỉ nào đủ tiền để tạo một đồng có mệnh giá lớn hơn, ví cũng chia phần tiền đó thành các mệnh giá chuẩn.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Tự động</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>Số đầu vào được tạo cho mỗi mệnh giá chuẩn.&lt;br/&gt;Giảm các con số này nếu bạn muốn có ít đầu vào mệnh giá nhỏ hơn.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Cố gắng tạo ít nhất số đầu vào đã đặt cho mỗi mệnh giá chuẩn.&lt;br/&gt;Hãy giảm số này nếu muốn có ít đầu vào mệnh giá nhỏ hơn.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>Dùng prox&amp;y SOCKS5 riêng để kết nối với các nút ngang hàng qua dịch vụ onion của Tor:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>mặc định</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>Nếu bạn tăng số vòng, những đồng tiền chưa đạt số vòng mới phải qua thêm các vòng trộn thì mới được tính là đã trộn.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>Xác nhận đặt lại tuỳ chọn</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>Địa chỉ proxy được cung cấp không hợp lệ.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>Các giá trị đang dùng thay cho các giá trị đã lưu ở trên (có thể đặt bằng một lệnh, qua dòng lệnh hoặc trong tệp cấu hình):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Hiển thị thẻ %1 để bắt đầu trộn</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>Gửi tiền đã trộn</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>Lần trộn cuối:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Tự động</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>Chưa có giao dịch gần đây</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>trong mempool</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>Cấp bầu trời đêm: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>%1 đồng tiền trị giá %2 mỗi đồng, tổng cộng %3, chưa từng được trộn. Ít người khác trộn đồng tiền có giá trị này, nên việc trộn hết có thể mất rất lâu.&lt;br&gt;&lt;br&gt;Bạn có muốn chuyển chúng trở lại thành tiền thông thường trước không? Sau đó ví có thể tạo từ số tiền này các đồng tiền lớn hơn cho Số dư mục tiêu của bạn. Phí là %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>Cấp cao nhất.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>Một số đồng tiền này không chuyển lại được:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>Cấp tiếp theo: %1 khi đạt %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>Cấp cao nhất</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>Đạt cấp tiếp theo khi có %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>Bầu trời đêm trên nền ví thay đổi theo số dư. Cấp hiện tại: %1.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Các đồng tiền dùng để trộn không sinh phần thưởng staking. Khi ví tạo các đồng tiền này, số tiền bạn đang dùng để staking sẽ giảm khoảng %1%.&lt;br&gt;&lt;br&gt;Nếu đặt Số dư mục tiêu thấp hơn trong phần Tuỳ chọn, số tiền đang staking có thể giảm ít hơn.&lt;br&gt;&lt;br&gt;Bạn có muốn bắt đầu trộn tiền không?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Đang tìm tiền để staking.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>Ví này đang staking. Mỗi khối mà ví tạo được bằng staking đều mang lại phần thưởng.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>Các đồng tiền không đủ điều kiện staking nếu chưa trưởng thành hoặc chưa đủ tuổi, có giá trị dưới mức staking tối thiểu hoặc trên mức tối đa, hoặc có giá trị đúng bằng khoản thế chấp masternode hoặc một mệnh giá CoinJoin, chẳng hạn như 10000.1.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>Các đồng tiền chưa đủ điều kiện staking nếu chưa trưởng thành hoặc chưa đủ tuổi, có giá trị dưới mức staking tối thiểu hoặc trên mức tối đa, hoặc có giá trị đúng bằng khoản thế chấp masternode.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>Ví này đang staking. Mỗi khối mà ví tạo được bằng staking đều mang lại phần thưởng.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>Các đầu vào đã chia mệnh giá có trung bình %5 trên %n vòng</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>Đã tắt sao lưu ví tự động</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>Một ví đã ở trạng thái khoá khi được sao lưu.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>Một ví khác đang trộn. Số dư mục tiêu dùng chung cho tất cả các ví, vì vậy chỉ có thể thay đổi tại đây sau khi việc trộn đó đã dừng.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>Mỗi phiên trộn cần nhiều bên tham gia cùng lúc nên có thể mất một thời gian.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>Giúp người khác trộn tiền</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>Ví đã đề nghị dùng một đồng tiền đã trộn của bạn để tham gia phiên trộn của người khác. Trong thời gian đó, ví không chọn đồng tiền này để thanh toán.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>Hiện không có gì để trộn</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>Đã %1 chưa trộn</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>Đang chờ người khác tham gia</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>Tạm thời đã trộn xong. Không còn gì để trộn.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>số khoá còn lại: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Bắt đầu %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>Nếu không muốn thấy các khoản phí và giao dịch nội bộ của %1, hãy chọn "Phổ biến nhất" ở mục Loại trên thẻ "Giao dịch".</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>Cần ít nhất %2 để dùng %1.</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Ví đã chọn số dư mục tiêu là %1, tối đa bằng một phần mười số dư của bạn. Các đồng tiền dùng để trộn không sinh phần thưởng staking.&lt;br&gt;&lt;br&gt;Bạn có thể đặt Số dư mục tiêu khác trong phần Tuỳ chọn.&lt;br&gt;&lt;br&gt;Bạn có muốn bắt đầu trộn tiền không?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ Nhập %5 để xem tổng quan về các lệnh hiện có.
         <translation>Tạo giao dịch chuỗi khối đã ký một phần (PSBT) để dùng, chẳng hạn, với ví %1 ngoại tuyến hoặc ví phần cứng tương thích PSBT.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (đã trừ phí vào số tiền)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>Ví không thể chuẩn bị khoản thanh toán này mà không có tiền trả lại: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>Nếu bạn gửi ngay số tiền đã nhập, ví sẽ dùng %n đồng tiền đã trộn để thanh toán và bạn sẽ có tiền trả lại. %1 sẽ được gửi về một địa chỉ tiền trả lại của ví này dưới dạng tiền chưa trộn. Bất kỳ ai nhận khoản thanh toán này cũng có thể thấy khoản tiền trả lại đó.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>các đồng tiền chưa trộn</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>Khoản thanh toán này dùng %n đồng tiền mà ví này tính là đã trộn đủ vòng.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>Để kiểm tra danh sách người nhận, hãy bấm "Hiện chi tiết…"</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>Dùng các đồng khác</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ Nhập %5 để xem tổng quan về các lệnh hiện có.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>Phí giao dịch cuối cùng sẽ hiển thị trong hộp thoại xác nhận.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>Không thể dùng các đồng tiền đã trộn của bạn để thanh toán số tiền này mà không có tiền trả lại. Có thể kết hợp các đồng đó để được %1.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ Nhập %5 để xem tổng quan về các lệnh hiện có.
     <message>
         <source>Message verified.</source>
         <translation>Đã xác minh thông điệp.</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>Trời sao</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>Bầu trời đêm</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>Chòm sao</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>Dải Ngân Hà</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>Sao Thổ</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>Sao Mộc</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>Hành tinh băng khổng lồ</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>Tinh vân</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>Thiên hà</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>Không gian sâu thẳm</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>Vũ trụ DeFCoN</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Vào Tệp &gt; Mở ví để nạp ví.
         <translation>Không thể tạo bản sao lưu vì tệp đã tồn tại! Điều này có thể xảy ra nếu bạn khởi động lại ví trong vòng chưa đầy 60 giây. Bạn có thể tiếp tục nếu chấp nhận tình trạng này.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>Khi chi tiêu tiền đã trộn, bạn phải dùng trọn từng đồng và sẽ không có tiền trả lại. Ví không tìm được cách kết hợp các đồng tiền đã trộn để thanh toán số tiền này với mức phí không quá %s %s. Hãy thử số tiền khác.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>Đã chỉ định nhiều địa chỉ lắng nghe onion. Sẽ dùng %s cho dịch vụ onion của Tor được tạo tự động.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Vào Tệp &gt; Mở ví để nạp ví.
         <translation>Cơ sở dữ liệu khối chứa một khối có dấu thời gian dường như nằm trong tương lai. Ngày giờ của máy tính có thể đã được đặt sai. Chỉ tạo lại cơ sở dữ liệu khối nếu bạn chắc chắn ngày giờ của máy tính là chính xác</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>Có thể mật khẩu mới chưa được lưu. Đừng bỏ đi bất kỳ mật khẩu nào của ví này vì một trong số đó mở được ví.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>Nút không chấp nhận khoản thanh toán này: %s. Khoản thanh toán vẫn nằm trong danh sách Giao dịch và vẫn có thể được xác nhận. Các đồng tiền dành cho khoản thanh toán này vẫn được giữ riêng. Chọn “Bỏ giao dịch” tại đó sẽ giải phóng các đồng tiền này nhưng không thu hồi được khoản thanh toán. Nếu thanh toán lại, dù ngay bây giờ hay sau này, bạn có thể trả tiền hai lần cho cùng một khoản.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>Không gửi được khoản thanh toán vì trong lúc xử lý, một giao dịch chứa các đồng tiền dùng cho khoản thanh toán này đã bị xoá khỏi ví. Hãy thử lại.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>Số tiền giao dịch quá nhỏ để gửi sau khi trừ phí</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>Ví đã ghi nhận chính khoản thanh toán này. Hãy xem lại khoản đó trong danh sách Giao dịch trước khi thanh toán lại.</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Vào Tệp &gt; Mở ví để nạp ví.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>Ví đang khoá nên không thể bổ sung khoá dự trữ! Sao lưu tự động và trộn tiền đã bị tắt. Hãy mở khoá ví để bổ sung khoá dự trữ.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>Cảnh báo: Phiên bản %s đã được áp dụng bắt buộc từ khối %d. Nút này đang chạy phiên bản %s và có thể không còn đồng bộ với mạng. Hãy cập nhật nút.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>Cảnh báo: Phiên bản %s sẽ được áp dụng bắt buộc từ khối %d (còn %d khối). Nút này đang chạy phiên bản %s. Hãy cập nhật nút trước khi đến khối đó.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>Cảnh báo: Phiên bản %s mà nút này đang chạy đã bị thu hồi. Hãy cài đặt phiên bản khác.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Vào Tệp &gt; Mở ví để nạp ví.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>Thư mục được xác định bởi -walletdir "%s" không phải là một thư mục</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>Có thể kết hợp các đồng tiền đã trộn để được %s %s.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>Có thể kết hợp các đồng tiền đã trộn để được %s hoặc %s %s.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>Không gửi được khoản thanh toán vì không thể lưu khoản thanh toán này vào tệp ví.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>Ví chưa được mở khoá hoàn toàn. Hãy mở khoá ví hoàn toàn để gửi tiền.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>

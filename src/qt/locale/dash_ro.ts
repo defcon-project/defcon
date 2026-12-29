@@ -189,14 +189,6 @@
         <source>Night Sky:</source>
         <translation>Cer nocturn:</translation>
     </message>
-    <message>
-        <source>Let a few of the faintest stars in the Abyss background breathe. Turning this off keeps the sky and stops the movement.</source>
-        <translation>Permite câtorva dintre cele mai palide stele de pe fundalul temei Abyss să pulseze ușor. Dacă dezactivați opțiunea, cerul rămâne vizibil, iar mișcarea se oprește.</translation>
-    </message>
-    <message>
-        <source>Animate</source>
-        <translation>Animare</translation>
-    </message>
 </context>
 <context>
     <name>AskPassphraseDialog</name>
@@ -949,6 +941,10 @@
         <source>HD key generation is &lt;b&gt;enabled&lt;/b&gt;</source>
         <translation>Generarea de chei HD este &lt;b&gt;activată&lt;/b&gt;</translation>
     </message>
+    <message numerus="yes">
+        <source>Staking on %n wallet(s)</source>
+        <translation><numerusform>%n portofel participă la staking</numerusform><numerusform>%n portofele participă la staking</numerusform><numerusform>%n de portofele participă la staking</numerusform></translation>
+    </message>
     <message>
         <source>Staking is stalled</source>
         <translation>Staking-ul s-a blocat</translation>
@@ -1563,17 +1559,20 @@
         <translation>În această versiune nu s-a stabilit încă blocul la care începe amestecarea acestor denominații.</translation>
     </message>
     <message>
-        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed in the standard amounts.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
-        <translation>&lt;h3&gt;Noțiuni de bază despre %1&lt;/h3&gt;&lt;p&gt;%1 face mult mai dificilă urmărirea provenienței monedelor DFCN. Monedele dumneavoastră sunt amestecate cu cele ale altor utilizatori DeFCoN în tranzacții comune. Monedele nu părăsesc niciodată portofelul dumneavoastră și numai dumneavoastră le puteți cheltui.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Cum funcționează&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Portofelul împarte o parte din sold în denominații standard cu valori puțin mai mari decât 0.001, 0.01, 0.1, 1 și 10 DFCN, de exemplu 10.0001 DFCN. Toți utilizatorii folosesc aceleași denominații, astfel încât monedele seamănă între ele.&lt;/li&gt;&lt;li&gt;Pentru una dintre aceste denominații, portofelul se alătură unei sesiuni de amestecare aflate în așteptare la un masternode sau îi cere unui masternode ales aleatoriu să înceapă o sesiune nouă.&lt;/li&gt;&lt;li&gt;Când s-au alăturat cel puțin %2 participanți, masternode-ul le combină monedele într-o singură tranzacție. Fiecare portofel verifică și semnează doar partea sa și primește înapoi aceleași denominații la adrese proprii noi.&lt;/li&gt;&lt;li&gt;Fiecare sesiune încheiată reprezintă o rundă. Portofelul repetă procesul de mai multe ori. Puteți seta numărul de runde și soldul țintă în Opțiuni.&lt;/li&gt;&lt;li&gt;Amestecarea se desfășoară în fundal cât timp portofelul este deschis. Când trimiteți fonduri din soldul %1, monedele sunt deja amestecate.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Bine de știut&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; monedele a căror valoare este exact cea a unei denominații standard sau a uneia dintre denominațiile mai mari de mai jos nu aduc recompense de staking, indiferent dacă sunt amestecate sau nu. Staking-ul nu combină niciodată aceste monede sau colateralele pentru amestecare cu celelalte monede ale dumneavoastră. Soldul țintă din Opțiuni stabilește aproximativ ce sumă se amestecă în denominații standard.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Taxe:&lt;/b&gt; tranzacțiile de amestecare sunt gratuite. Crearea denominațiilor standard implică o mică taxă de rețea obișnuită. Din când în când, un mic colateral de aproximativ 0.0001 DFCN revine rețelei pentru a preveni abuzurile.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Confidențialitate:&lt;/b&gt; masternode-ul care gestionează o sesiune vede ce monede participă la aceasta și nu există garanția că ceilalți participanți sunt persoane diferite. Cu cât sunt mai multe runde, cu atât monedele sunt mai greu de urmărit. Trimiterea mai multor monede amestecate într-o singură plată poate restabili legătura dintre ele.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Portofel criptat:&lt;/b&gt; dacă portofelul este blocat când porniți amestecarea, vă solicită fraza de acces și se deblochează doar pentru amestecare. Pentru a trimite fonduri, aveți în continuare nevoie de fraza de acces.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backup-uri:&lt;/b&gt; fiecare rundă folosește până la 9 adrese noi. Pentru %1, backup-urile automate ale portofelului trebuie să fie activate. Acestea sunt activate implicit.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;h3&gt;%1 basics&lt;/h3&gt;&lt;p&gt;%1 makes it much harder to trace where your DFCN came from. It mixes your coins with the coins of other DeFCoN users in shared transactions. Your coins never leave your wallet, and only you can spend them.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;How it works&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Your wallet splits part of your balance into standard amounts of slightly more than 0.001, 0.01, 0.1, 1 and 10 DFCN, for example 10.0001 DFCN. Everyone uses the same amounts, so the coins look alike.&lt;/li&gt;&lt;li&gt;For one of these amounts, your wallet joins a mixing session that is waiting at a masternode, or asks a randomly chosen masternode to start a new one.&lt;/li&gt;&lt;li&gt;When at least %2 participants have joined, the masternode combines their coins into one transaction. Each wallet checks and signs only its own part, and gets the same amounts back to new addresses of its own.&lt;/li&gt;&lt;li&gt;Each completed session is one round. Your wallet repeats this several times. You can set the number of rounds and the target balance in Options.&lt;/li&gt;&lt;li&gt;Mixing runs in the background while the wallet is open. When you send from your %1 balance, your coins are already mixed.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Good to know&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; coins of exactly a standard amount, or of one of the larger amounts below, do not earn staking rewards, whether they are mixed or not, and staking never combines them or the mixing collaterals with your other coins. The target balance in Options sets roughly how much is mixed.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Fees:&lt;/b&gt; mixing transactions are free. Creating the standard amounts costs a normal small network fee. Now and then a tiny collateral of about 0.0001 DFCN goes to the network to prevent abuse.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Privacy:&lt;/b&gt; the masternode running a session sees which coins take part in it, and the other participants are not guaranteed to be different people. More rounds make your coins harder to follow. Sending many mixed coins together in one payment can link them again.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Encrypted wallet:&lt;/b&gt; if the wallet is locked when you start mixing, it asks for your passphrase and unlocks for mixing only, so sending still needs the passphrase.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backups:&lt;/b&gt; each round uses up to 9 new addresses. %1 needs automatic wallet backups to be switched on; they are on by default.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;h3&gt;Noțiuni de bază despre %1&lt;/h3&gt;&lt;p&gt;%1 face mult mai dificilă urmărirea provenienței monedelor DFCN. Monedele dumneavoastră sunt amestecate cu cele ale altor utilizatori DeFCoN în tranzacții comune. Monedele nu părăsesc niciodată portofelul dumneavoastră și numai dumneavoastră le puteți cheltui.&lt;/p&gt;&lt;hr&gt;&lt;b&gt;Cum funcționează&lt;/b&gt;&lt;ol type="1"&gt;&lt;li&gt;Portofelul împarte o parte din sold în denominații standard cu valori puțin mai mari decât 0.001, 0.01, 0.1, 1 și 10 DFCN, de exemplu 10.0001 DFCN. Toți utilizatorii folosesc aceleași denominații, astfel încât monedele seamănă între ele.&lt;/li&gt;&lt;li&gt;Pentru una dintre aceste denominații, portofelul se alătură unei sesiuni de amestecare aflate în așteptare la un masternode sau îi cere unui masternode ales aleatoriu să înceapă o sesiune nouă.&lt;/li&gt;&lt;li&gt;Când s-au alăturat cel puțin %2 participanți, masternode-ul le combină monedele într-o singură tranzacție. Fiecare portofel verifică și semnează doar partea sa și primește înapoi aceleași denominații la adrese proprii noi.&lt;/li&gt;&lt;li&gt;Fiecare sesiune încheiată reprezintă o rundă. Portofelul repetă procesul de mai multe ori. Puteți seta numărul de runde și soldul țintă în Opțiuni.&lt;/li&gt;&lt;li&gt;Amestecarea se desfășoară în fundal cât timp portofelul este deschis. Când trimiteți fonduri din soldul %1, monedele sunt deja amestecate.&lt;/li&gt;&lt;/ol&gt;&lt;hr&gt;&lt;b&gt;Bine de știut&lt;/b&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Staking:&lt;/b&gt; monedele a căror valoare este exact cea a unei denominații standard sau a uneia dintre denominațiile mai mari de mai jos nu aduc recompense de staking, indiferent dacă sunt amestecate sau nu. Staking-ul nu combină niciodată aceste monede sau colateralele pentru amestecare cu celelalte monede ale dumneavoastră. Soldul țintă din Opțiuni stabilește aproximativ ce sumă se amestecă.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Taxe:&lt;/b&gt; tranzacțiile de amestecare sunt gratuite. Crearea denominațiilor standard implică o mică taxă de rețea obișnuită. Din când în când, un mic colateral de aproximativ 0.0001 DFCN revine rețelei pentru a preveni abuzurile.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Confidențialitate:&lt;/b&gt; masternode-ul care gestionează o sesiune vede ce monede participă la aceasta și nu există garanția că ceilalți participanți sunt persoane diferite. Cu cât sunt mai multe runde, cu atât monedele sunt mai greu de urmărit. Trimiterea mai multor monede amestecate într-o singură plată poate restabili legătura dintre ele.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Portofel criptat:&lt;/b&gt; dacă portofelul este blocat când porniți amestecarea, vă solicită fraza de acces și se deblochează doar pentru amestecare. Pentru a trimite fonduri, aveți în continuare nevoie de fraza de acces.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Backup-uri:&lt;/b&gt; fiecare rundă folosește până la 9 adrese noi. Pentru %1, backup-urile automate ale portofelului trebuie să fie activate. Acestea sunt activate implicit.&lt;/li&gt;&lt;/ul&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. Your wallet mixes coins of these amounts, but it does not make them. You make them with one normal payment to yourself. Use this recipe only in a wallet whose receiving and change addresses are its own spendable P2PKH addresses, as they are by default: a wallet that was given other active descriptors may not recognise the coins it pays to itself.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Create a new receiving address for each coin you want, and one more.&lt;/li&gt;&lt;li&gt;On the Send page, add a recipient for each of these addresses. Pay exactly 100.001, 1000.01 or 10000.1 DFCN to each coin's address and 0.01 DFCN to the last one, with "Subtract fee from amount" switched off for every recipient.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 From then on, while mixing is switched on, your wallet mixes every coin of these amounts that it holds on such an address, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The 0.01 DFCN is ordinary money for the mixing collaterals of these amounts. If your wallet has no ordinary, unmixed balance left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
-        <extracomment>%1 is the sentence about the block at which mixing the larger amounts starts; it is translated on its own.</extracomment>
-        <translation>&lt;hr&gt;&lt;b&gt;Denominații mai mari&lt;/b&gt;&lt;p&gt;Pentru sume mai mari există încă trei denominații: 100.001, 1000.01 și 10000.1 DFCN. Portofelul amestecă monedele cu aceste denominații, dar nu le creează. Le creați printr-o singură plată obișnuită către dumneavoastră. Urmați acești pași numai într-un portofel ale cărui adrese de primire și de rest sunt adrese P2PKH proprii de la care se pot cheltui fondurile, așa cum sunt în mod implicit. Este posibil ca un portofel căruia i s-au atribuit alți descriptori activi să nu recunoască monedele pe care și le trimite.&lt;/p&gt;&lt;ol type="1"&gt;&lt;li&gt;Creați câte o adresă nouă de primire pentru fiecare monedă dorită și încă o adresă.&lt;/li&gt;&lt;li&gt;Pe pagina Trimite, adăugați câte un destinatar pentru fiecare dintre aceste adrese. Plătiți exact 100.001, 1000.01 sau 10000.1 DFCN la adresa fiecărei monede și 0.01 DFCN la ultima adresă, cu opțiunea „Scade taxa din sumă” dezactivată pentru fiecare destinatar.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;%1 Din acel moment, cât timp amestecarea este activată, portofelul amestecă fiecare monedă cu aceste denominații pe care o deține la o astfel de adresă, indiferent de soldul țintă. Pentru a exclude o monedă, blocați-o înainte de a porni amestecarea: activați caracteristicile de control al monedei în Opțiuni, apoi folosiți Intrări… pe pagina Trimite.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Cei 0.01 DFCN sunt fonduri obișnuite destinate colateralelor pentru amestecarea acestor denominații. Dacă portofelul nu mai are un sold obișnuit, neamestecat pentru aceste colaterale, amestecarea acestor denominații poate rămâne în așteptare.&lt;/li&gt;&lt;li&gt;O plată obișnuită poate folosi aceste monede ca pe oricare altele, indiferent dacă sunt amestecate sau nu. Blocați monedele pe care doriți să le păstrați înainte de a porni amestecarea sau alegeți personal monedele pentru plată. Cât timp amestecarea este în curs, alegeți monede care nu au nici denominații standard, nici denominații mai mari. Dacă o monedă cu una dintre aceste denominații așteaptă să fie amestecată, nu o blocați și nu o cheltuiți până la încheierea sesiunii sale: pierderea unei monede din sesiune vă poate costa un colateral.&lt;/li&gt;&lt;li&gt;O sesiune necesită alte portofele care amestecă aceeași denominație în același timp, așa că pentru o denominație mai mare așteptarea până la efectuarea rundelor poate fi mai lungă.&lt;/li&gt;&lt;/ul&gt;</translation>
+        <source>&lt;p&gt;&lt;b&gt;Helping others:&lt;/b&gt; once your wallet has no coin of an amount left to mix, it can offer a mixed one to an open mix of others. It starts this at most 20 times a day while it stays open, only while mixing is switched on and no other wallet is open, and until two days after it last started a mix of its own coins. While the coin is set aside for that mix, the wallet does not pick it for payments. Do not unlock or spend it by hand then: the mix can fail, and a small fee can be charged. If the coin gets mixed, it comes back to a new address of your own, and normally still counts as mixed.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;&lt;b&gt;Ajutor pentru alții:&lt;/b&gt; când portofelul nu mai are de amestecat nicio monedă cu o anumită denominație, poate oferi una deja amestecată pentru o sesiune de amestecare a altor utilizatori, dacă aceasta este încă deschisă. Cât timp rămâne deschis, portofelul face astfel de oferte de cel mult 20 de ori pe zi, numai dacă amestecarea este activată și niciun alt portofel nu este deschis. Poate face acest lucru cel mult două zile de la ultima dată când a pornit o sesiune de amestecare a propriilor monede. Cât timp moneda este rezervată pentru sesiunea celorlalți, portofelul nu o selectează pentru plăți. În acest interval, nu o deblocați și nu o cheltuiți manual, deoarece sesiunea de amestecare poate eșua și vi se poate percepe o mică taxă. Dacă moneda este amestecată, revine la o adresă nouă a dumneavoastră și, în mod normal, este considerată în continuare amestecată.&lt;/p&gt;</translation>
     </message>
     <message>
-        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. The target balance in Options goes up to 10,000 DFCN, which already means a thousand mixed coins or more, and a payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN. For more, use the larger amounts.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 0.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest.&lt;/p&gt;</source>
-        <translation>&lt;hr&gt;&lt;b&gt;Ce sumă să amestecați&lt;/b&gt;&lt;p&gt;Denominațiile standard ajung până la aproximativ 10 DFCN, așa că, folosite singure, sunt potrivite pentru sume mai mici. Soldul țintă din Opțiuni poate ajunge la 10 000 DFCN, ceea ce înseamnă deja cel puțin o mie de monede amestecate. Numărul de monede dintr-o plată este limitat: o singură plată cu monede de denominații standard poate fi de cel mult aproximativ 6 700 DFCN. Pentru sume mai mari, folosiți denominațiile mai mari.&lt;/p&gt;&lt;p&gt;O plată din soldul %1 nu are rest. Monedele amestecate trebuie să acopere suma pe care o trimiteți. Ce rămâne se adaugă la taxă, iar în mod implicit taxa poate fi de cel mult 0.1 DFCN. Când folosiți monede cu denominații mai mari, dezactivați „Scade taxa din sumă” pentru fiecare destinatar și trimiteți puțin mai puțin decât valoarea totală a monedelor. Diferența reprezintă taxa, deci trebuie să acopere taxa obișnuită de rețea și să se încadreze în limita de taxă a portofelului. Sau păstrați monede cu denominații standard pentru a completa suma.&lt;/p&gt;</translation>
+        <source>&lt;hr&gt;&lt;b&gt;Larger amounts&lt;/b&gt;&lt;p&gt;For larger sums there are three more amounts: 100.001, 1000.01 and 10000.1 DFCN. %1 From then on, with a target balance of 2,000 DFCN or more, your wallet also makes coins of these amounts for it, and at most about 600 DFCN in the standard amounts, unless it has more in those already. Each coin is made of the money of one address. What no address has enough money for is made in the standard amounts, too, and what is more than 1,000 coins of each larger amount. Money that does not stake is preferred. When it splits a coin that stakes, what is left of that coin can stake again after about an hour, if it is still large enough.&lt;/p&gt;&lt;p&gt;While mixing is switched on, your wallet mixes every coin of these amounts that it holds on a P2PKH address of its own, whatever the target balance is. To keep a coin out, lock it before you start mixing: enable the coin control features in Options, then use Inputs… on the Send page.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Your wallet makes the mixing collaterals of these amounts from ordinary, unmixed money. If it has none left for them, mixing these amounts can wait.&lt;/li&gt;&lt;li&gt;A normal payment can spend these coins like any other coin, mixed or not. Lock the ones you want to keep before you start mixing, or choose the coins of the payment yourself. While mixing is running, choose coins that are not of a standard or a larger amount, and neither lock nor spend a coin of these amounts that is waiting to be mixed until its session has ended: a session that loses its coin can cost a collateral.&lt;/li&gt;&lt;li&gt;A session needs other wallets that mix the same amount at the same time, so a larger amount can wait longer for its rounds.&lt;/li&gt;&lt;/ul&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Denominații mai mari&lt;/b&gt;&lt;p&gt;Pentru sume mai mari există încă trei denominații: 100.001, 1000.01 și 10000.1 DFCN. %1 Din acel moment, pentru un sold țintă de cel puțin 2 000 DFCN, portofelul creează și monede cu aceste denominații. În denominații standard, portofelul creează monede în valoare de cel mult aproximativ 600 DFCN, cu excepția cazului în care deține deja mai mult în aceste denominații. Fiecare monedă este creată din fondurile unei singure adrese. Sumele pentru care nicio adresă nu are fonduri suficiente sunt împărțite tot în denominații standard, la fel și partea care depășește limita de 1 000 de monede pentru fiecare denominație mai mare. Se folosesc cu prioritate fondurile care nu participă la staking. Când portofelul împarte o monedă care participă la staking, partea rămasă poate participa din nou la staking după aproximativ o oră, dacă valoarea ei este încă suficient de mare.&lt;/p&gt;&lt;p&gt;Cât timp amestecarea este activată, portofelul amestecă fiecare monedă cu una dintre aceste denominații pe care o deține la o adresă P2PKH proprie, indiferent de soldul țintă. Pentru a exclude o monedă, blocați-o înainte de a porni amestecarea: activați caracteristicile de control al monedei în Opțiuni, apoi folosiți Intrări… pe pagina Trimite.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Portofelul creează colateralele pentru amestecarea acestor denominații din fonduri obișnuite, neamestecate. Dacă nu mai are astfel de fonduri pentru colaterale, amestecarea acestor denominații poate rămâne în așteptare.&lt;/li&gt;&lt;li&gt;O plată obișnuită poate folosi aceste monede ca pe oricare altele, indiferent dacă sunt amestecate sau nu. Blocați monedele pe care doriți să le păstrați înainte de a porni amestecarea sau alegeți personal monedele pentru plată. Cât timp amestecarea este în curs, alegeți monede care nu au nici denominații standard, nici denominații mai mari. Dacă o monedă cu una dintre aceste denominații așteaptă să fie amestecată, nu o blocați și nu o cheltuiți până la încheierea sesiunii sale: pierderea unei monede din sesiune vă poate costa un colateral.&lt;/li&gt;&lt;li&gt;O sesiune necesită alte portofele care amestecă aceeași denominație în același timp, așa că pentru o denominație mai mare așteptarea până la efectuarea rundelor poate fi mai lungă.&lt;/li&gt;&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;hr&gt;&lt;b&gt;How much to mix&lt;/b&gt;&lt;p&gt;The standard amounts are at most about 10 DFCN, so on their own they suit smaller sums. A payment can hold only so many coins: one payment from coins of the standard amounts can be at most about 6,700 DFCN.&lt;/p&gt;&lt;p&gt;Your wallet chooses the target balance itself: 1,000, 10,000 or 100,000 DFCN, the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count. You can set another target in Options, up to 1,000,000 DFCN. From 2,000 DFCN on, your wallet makes larger coins for it, too, once mixing these has started. Coins to mix do not stake, and neither does what is left of a coin that was split for them if that is less than the smallest stake, 10,000 DFCN on the main network.&lt;/p&gt;&lt;p&gt;A payment from your %1 balance normally has no change. The mixed coins have to add up to the amount you send; what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default. With coins of the larger amounts, switch off "Subtract fee from amount" for every recipient and send a little less than the coins add up to: the difference is the fee, so it has to cover the normal network fee and stay within the wallet's fee limit. Or keep coins of the standard amounts to make up the rest. If the coins do not add up, your wallet can usually pay with change, which comes back as unmixed money. It asks you first.&lt;/p&gt;</source>
+        <translation>&lt;hr&gt;&lt;b&gt;Ce sumă să amestecați&lt;/b&gt;&lt;p&gt;Denominațiile standard ajung până la aproximativ 10 DFCN, așa că, folosite singure, sunt potrivite pentru sume mai mici. Numărul de monede dintr-o plată este limitat: o singură plată cu monede de denominații standard poate fi de cel mult aproximativ 6 700 DFCN.&lt;/p&gt;&lt;p&gt;Portofelul stabilește automat soldul țintă la 1 000, 10 000 sau 100 000 DFCN. Alege cea mai mare valoare care nu depășește o zecime din soldul dumneavoastră. Pentru un sold mai mic, folosește valoarea de 1 000 DFCN. Nu se iau în calcul monedele blocate, fie de dumneavoastră, fie drept colateral pentru un masternode. În Opțiuni puteți seta un alt sold țintă, de cel mult 1 000 000 DFCN. Pentru un sold țintă de cel puțin 2 000 DFCN, portofelul creează și monede cu denominații mai mari, de îndată ce începe amestecarea acestora. Monedele destinate amestecării nu participă la staking. Nici partea rămasă dintr-o monedă împărțită pentru a le crea nu participă la staking dacă valoarea ei este sub miza minimă, de 10 000 DFCN în rețeaua principală.&lt;/p&gt;&lt;p&gt;În mod normal, o plată din soldul %1 nu are rest. Monedele amestecate trebuie să acopere suma pe care o trimiteți. Ce rămâne se adaugă la taxă, iar în mod implicit taxa poate fi de cel mult 1.1 DFCN. Când folosiți monede cu denominații mai mari, dezactivați „Scade taxa din sumă” pentru fiecare destinatar și trimiteți puțin mai puțin decât valoarea totală a monedelor. Diferența reprezintă taxa, deci trebuie să acopere taxa obișnuită de rețea și să se încadreze în limita de taxă a portofelului. Sau păstrați monede cu denominații standard pentru a completa suma. Dacă valoarea totală a monedelor nu corespunde sumei de plată, portofelul poate de obicei să facă plata cu rest. Restul vă revine sub formă de fonduri neamestecate. Portofelul vă cere mai întâi acordul.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -3024,24 +3023,16 @@ Se elimină doar înregistrarea din listă. Dacă adresa a fost importată în p
         <translation>Runde de amestecare</translation>
     </message>
     <message>
+        <source>Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too.</source>
+        <translation>Aceasta este suma maximă aproximativă pe care portofelul o împarte în monede pentru amestecare. Portofelul amestecă și monedele cu denominații mai mari pe care le are deja.</translation>
+    </message>
+    <message>
         <source>Target balance</source>
         <translation>Sold țintă</translation>
     </message>
     <message>
-        <source>At most 10,000 DFCN. The standard amounts are at most about 10 DFCN, so a larger target would split your balance into thousands of coins. Coins of 100.001, 1000.01 and 10000.1 DFCN are mixed apart from this target.</source>
-        <translation>Cel mult 10 000 DFCN. Denominațiile standard ajung până la aproximativ 10 DFCN, astfel că o țintă mai mare v-ar împărți soldul în mii de monede. Monedele de 100.001, 1000.01 și 10000.1 DFCN sunt amestecate independent de această țintă.</translation>
-    </message>
-    <message>
-        <source>How many inputs of each denominated amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
-        <translation>Numărul de intrări create pentru fiecare denominație.&lt;br/&gt;Reduceți aceste valori dacă doriți mai puține monede cu denominații mici.</translation>
-    </message>
-    <message>
         <source>Inputs per denomination</source>
         <translation>Intrări pe denominație</translation>
-    </message>
-    <message>
-        <source>Try to create at least this many inputs for each denominated amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
-        <translation>Încearcă să creeze cel puțin atâtea intrări pentru fiecare denominație.&lt;br/&gt;Reduceți această valoare dacă doriți mai puține monede cu denominații mici.</translation>
     </message>
     <message>
         <source>Target</source>
@@ -3146,10 +3137,6 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Activarea modului redus scade semnificativ spațiul pe disc necesar pentru stocarea tranzacțiilor. Toate blocurile sunt în continuare validate integral. Revenirea la setarea anterioară necesită descărcarea din nou a întregului blockchain.</translation>
     </message>
     <message>
-        <source>This amount acts as a threshold to turn off mixing of the standard amounts once it's reached.</source>
-        <translation>La atingerea acestei sume, amestecarea denominațiilor standard se oprește.</translation>
-    </message>
-    <message>
         <source>Map port using &amp;UPnP</source>
         <translation>Mapare port folosind &amp;UPnP</translation>
     </message>
@@ -3202,6 +3189,22 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>&amp;Afișare</translation>
     </message>
     <message>
+        <source>Automatic is 1,000, 10,000 or 100,000 DFCN: the largest that is at most a tenth of your balance, and 1,000 DFCN for a smaller balance. Coins that are locked, by you or as the collateral of a masternode, do not count.&lt;br/&gt;You can set another target of at most 1,000,000 DFCN. From 2,000 DFCN on, your wallet also makes coins of 100.001, 1000.01 and 10000.1 DFCN for it, as soon as the network mixes these. None is more than about a tenth of the target. Each is made of the money of one address. The rest, and what no address has enough for, is made in the standard amounts, which are at most about 10 DFCN.</source>
+        <translation>Cu setarea „Automat”, portofelul stabilește soldul țintă la 1 000, 10 000 sau 100 000 DFCN. Alege cea mai mare valoare care nu depășește o zecime din soldul dumneavoastră. Pentru un sold mai mic, folosește valoarea de 1 000 DFCN. Nu se iau în calcul monedele blocate, fie de dumneavoastră, fie drept colateral pentru un masternode.&lt;br/&gt;Puteți seta un alt sold țintă, de cel mult 1 000 000 DFCN. Pentru un sold țintă de cel puțin 2 000 DFCN, portofelul creează și monede de 100.001, 1000.01 și 10000.1 DFCN, de îndată ce rețeaua începe să le amestece. Valoarea fiecăreia este de cel mult aproximativ o zecime din soldul țintă. Fiecare monedă este creată din fondurile unei singure adrese. Suma rămasă și sumele pentru care nicio adresă nu are fonduri suficiente sunt împărțite în denominații standard, de cel mult aproximativ 10 DFCN.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automat</translation>
+    </message>
+    <message>
+        <source>How many inputs of each standard amount are created.&lt;br/&gt;Lower these numbers if you want fewer smaller denominations.</source>
+        <translation>Numărul de intrări create pentru fiecare denominație standard.&lt;br/&gt;Reduceți aceste valori dacă doriți mai puține monede cu denominații mici.</translation>
+    </message>
+    <message>
+        <source>Try to create at least this many inputs for each standard amount.&lt;br/&gt;Lower this number if you want fewer smaller denominations.</source>
+        <translation>Încearcă să creeze cel puțin atâtea intrări pentru fiecare denominație standard.&lt;br/&gt;Reduceți această valoare dacă doriți mai puține monede cu denominații mici.</translation>
+    </message>
+    <message>
         <source>Use separate SOCKS&amp;5 proxy to reach peers via Tor onion services:</source>
         <translation>&amp;Folosește un proxy SOCKS5 separat pentru a contacta partenerii prin serviciile onion Tor:</translation>
     </message>
@@ -3250,6 +3253,10 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>implicit</translation>
     </message>
     <message>
+        <source>If you raise it, coins that had fewer rounds count as mixed only after further ones.</source>
+        <translation>Dacă măriți numărul de runde, monedele care au parcurs mai puține runde sunt considerate amestecate numai după ce parcurg runde suplimentare.</translation>
+    </message>
+    <message>
         <source>Confirm options reset</source>
         <translation>Confirmă resetarea opțiunilor</translation>
     </message>
@@ -3268,6 +3275,10 @@ https://app.transifex.com/defcon/defcon/</translation>
     <message>
         <source>The supplied proxy address is invalid.</source>
         <translation>Adresa proxy specificată nu este validă.</translation>
+    </message>
+    <message>
+        <source>In use now instead of the saved values above (a command, the command line or the configuration file can set them):</source>
+        <translation>Valori folosite acum în locul celor salvate mai sus (pot fi stabilite printr-o comandă, din linia de comandă sau din fișierul de configurare):</translation>
     </message>
 </context>
 <context>
@@ -3477,6 +3488,18 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Afișează panoul %1, de unde se pornește amestecarea</translation>
     </message>
     <message>
+        <source>Send mixed coins</source>
+        <translation>Trimite monede amestecate</translation>
+    </message>
+    <message>
+        <source>Last mix:</source>
+        <translation>Ultima amestecare:</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automat</translation>
+    </message>
+    <message>
         <source>No recent transactions</source>
         <translation>Nicio tranzacție recentă</translation>
     </message>
@@ -3585,28 +3608,16 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>în pool-ul de memorie</translation>
     </message>
     <message>
-        <source>Night sky level: %1</source>
-        <translation>Nivelul cerului nocturn: %1</translation>
+        <source>%1 coins of %2, %3 together, were never mixed. Few others mix coins of that amount, so mixing all of them can take very long.&lt;br&gt;&lt;br&gt;Turn them back into ordinary money first? Larger coins can be made of it then, for your target balance. The fee is %4.</source>
+        <translation>Monede de %2 care nu au fost niciodată amestecate: %1, în total %3. Puțini alți utilizatori amestecă monede de această valoare, așa că amestecarea tuturor poate dura foarte mult.&lt;br&gt;&lt;br&gt;Doriți să le transformați mai întâi înapoi în fonduri obișnuite? Din acestea se pot crea apoi monede mai mari pentru soldul țintă. Taxa este de %4.</translation>
     </message>
     <message>
-        <source>The highest level.</source>
-        <translation>Nivelul cel mai înalt.</translation>
+        <source>Not all of these coins could be turned back:</source>
+        <translation>Nu toate aceste monede au putut fi transformate:</translation>
     </message>
     <message>
-        <source>Next: %1 from %2</source>
-        <translation>Urmează: %1 de la %2</translation>
-    </message>
-    <message>
-        <source>Top level</source>
-        <translation>Nivel maxim</translation>
-    </message>
-    <message>
-        <source>Next level at %1</source>
-        <translation>Nivelul următor la %1</translation>
-    </message>
-    <message>
-        <source>The night sky behind the wallet grows with the balance: %1 now.</source>
-        <translation>Cerul nocturn din fundalul portofelului se îmbogățește odată cu soldul: acum %1.</translation>
+        <source>Coins to mix do not earn staking rewards. Making them takes about %1% of your staking money out of staking.&lt;br&gt;&lt;br&gt;A smaller target balance in Options can take less.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Monedele destinate amestecării nu aduc recompense de staking. La crearea lor, suma pe care o folosiți pentru staking scade cu aproximativ %1%.&lt;br&gt;&lt;br&gt;Dacă setați un sold țintă mai mic în Opțiuni, acest procent poate fi mai mic.&lt;br&gt;&lt;br&gt;Doriți să porniți amestecarea?</translation>
     </message>
     <message>
         <source>Not available</source>
@@ -3661,12 +3672,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Se caută monede pentru staking.</translation>
     </message>
     <message>
-        <source>This wallet is staking. A reward comes with each block it stakes.</source>
-        <translation>Acest portofel participă la staking. Primește o recompensă pentru fiecare bloc pe care îl generează prin staking.</translation>
+        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.</source>
+        <translation>Monedele sunt excluse cât timp sunt imature sau prea recente, dacă valoarea lor este sub miza minimă ori peste cea maximă sau dacă este exact egală cu valoarea colateralului unui masternode sau cu cea a unei denominații CoinJoin, de exemplu 10000.1.</translation>
     </message>
     <message>
-        <source>Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral.</source>
-        <translation>Monedele sunt excluse cât timp sunt imature sau prea recente, dacă valoarea lor este sub miza minimă ori peste cea maximă sau dacă este exact egală cu valoarea colateralului unui masternode.</translation>
+        <source>This wallet is staking. A reward comes with each block it stakes.</source>
+        <translation>Acest portofel participă la staking. Primește o recompensă pentru fiecare bloc pe care îl generează prin staking.</translation>
     </message>
     <message>
         <source>Staking stopped and will retry soon. If it stays off, restart the wallet.</source>
@@ -3717,6 +3728,46 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation><numerusform>În medie, intrările denominate au parcurs %5 din %n rundă</numerusform><numerusform>În medie, intrările denominate au parcurs %5 din %n runde</numerusform><numerusform>În medie, intrările denominate au parcurs %5 din %n de runde</numerusform></translation>
     </message>
     <message>
+        <source>Automatic wallet backups are off</source>
+        <translation>Backup automat oprit pentru portofel</translation>
+    </message>
+    <message>
+        <source>A wallet was locked when its backup was made.</source>
+        <translation>Un portofel era blocat când s-a creat backup-ul acestuia.</translation>
+    </message>
+    <message>
+        <source>Another wallet is mixing. All wallets share the target balance, so it can only be changed here after that mixing has stopped.</source>
+        <translation>Un alt portofel amestecă în acest moment. Soldul țintă este comun tuturor portofelelor, așa că poate fi modificat aici abia după ce acea amestecare s-a oprit.</translation>
+    </message>
+    <message>
+        <source>A mix needs several participants at the same time, so it can take a while.</source>
+        <translation>Pentru o sesiune de amestecare este nevoie de mai mulți participanți în același timp, așa că poate dura o vreme.</translation>
+    </message>
+    <message>
+        <source>Helping others to mix</source>
+        <translation>Îi ajută pe alții să amestece</translation>
+    </message>
+    <message>
+        <source>The wallet has offered one of your mixed coins to a mix of others. It does not pick that coin for payments meanwhile.</source>
+        <translation>Portofelul a oferit una dintre monedele dumneavoastră amestecate pentru o sesiune de amestecare a altor utilizatori. Între timp, nu selectează acea monedă pentru plăți.</translation>
+    </message>
+    <message>
+        <source>Nothing to mix now</source>
+        <translation>Nimic de amestecat acum</translation>
+    </message>
+    <message>
+        <source>No mix for %1</source>
+        <translation>%1 fără amestecări</translation>
+    </message>
+    <message>
+        <source>Waiting for other participants</source>
+        <translation>Se așteaptă alți participanți</translation>
+    </message>
+    <message>
+        <source>Mixing is done for now. There is nothing to mix.</source>
+        <translation>Amestecarea s-a încheiat pentru moment. Nu mai este nimic de amestecat.</translation>
+    </message>
+    <message>
         <source>keys left: %1</source>
         <translation>chei rămase: %1</translation>
     </message>
@@ -3725,12 +3776,12 @@ https://app.transifex.com/defcon/defcon/</translation>
         <translation>Pornește %1</translation>
     </message>
     <message>
-        <source>If you don't want to see internal %1 fees/transactions select "Most Common" as Type on the "Transactions" tab.</source>
-        <translation>Dacă nu doriți să vedeți taxele și tranzacțiile interne %1, selectați „Cel mai comun” la Tip în fila „Tranzacții”.</translation>
-    </message>
-    <message>
         <source>%1 requires at least %2 to use.</source>
         <translation>Pentru a folosi %1 este nevoie de cel puțin %2.</translation>
+    </message>
+    <message>
+        <source>The wallet has chosen a target balance of %1, at most a tenth of your balance. Coins to mix do not earn staking rewards.&lt;br&gt;&lt;br&gt;You can set another target balance in Options.&lt;br&gt;&lt;br&gt;Do you want to start mixing?</source>
+        <translation>Portofelul a ales un sold țintă de %1, cel mult o zecime din soldul dvs. Monedele destinate amestecării nu aduc recompense de staking.&lt;br&gt;&lt;br&gt;Puteți seta alt sold țintă în Opțiuni.&lt;br&gt;&lt;br&gt;Doriți să porniți amestecarea?</translation>
     </message>
     <message>
         <source>Wallet is locked and user declined to unlock. Disabling %1.</source>
@@ -5728,8 +5779,33 @@ Pentru mai multe informații despre utilizarea consolei, introduceți %6.
         <translation>Creează o tranzacție blockchain semnată parțial (PSBT) pentru a fi folosită, de exemplu, cu un portofel %1 offline sau cu un portofel hardware compatibil cu PSBT.</translation>
     </message>
     <message>
+        <source>%1 (fee subtracted from amount)</source>
+        <extracomment>%1 is the amount and its recipient, as in "0.99 DFCN to 'Shop' (address)".</extracomment>
+        <translation>%1 (cu taxa scăzută din sumă)</translation>
+    </message>
+    <message>
+        <source>The wallet could not prepare this payment without change: %1</source>
+        <translation>Portofelul nu a putut pregăti această plată fără rest: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>If you send the amount you entered now, %n mixed coin(s) are spent with change: %1 comes back to a change address of this wallet as unmixed money, and whoever you pay can see it.</source>
+        <translation><numerusform>Dacă trimiteți acum suma introdusă, veți cheltui %n monedă amestecată și veți primi rest. Suma de %1 va reveni la o adresă de rest a acestui portofel sub formă de fonduri neamestecate, iar fiecare destinatar al plății va putea vedea restul.</numerusform><numerusform>Dacă trimiteți acum suma introdusă, veți cheltui %n monede amestecate și veți primi rest. Suma de %1 va reveni la o adresă de rest a acestui portofel sub formă de fonduri neamestecate, iar fiecare destinatar al plății va putea vedea restul.</numerusform><numerusform>Dacă trimiteți acum suma introdusă, veți cheltui %n de monede amestecate și veți primi rest. Suma de %1 va reveni la o adresă de rest a acestui portofel sub formă de fonduri neamestecate, iar fiecare destinatar al plății va putea vedea restul.</numerusform></translation>
+    </message>
+    <message>
+        <source>coins that are not mixed</source>
+        <translation>monede neamestecate</translation>
+    </message>
+    <message numerus="yes">
+        <source>This payment spends %n coin(s) that this wallet counts as fully mixed.</source>
+        <translation><numerusform>Prin această plată se cheltuiește %n monedă pe care acest portofel o consideră complet amestecată.</numerusform><numerusform>Prin această plată se cheltuiesc %n monede pe care acest portofel le consideră complet amestecate.</numerusform><numerusform>Prin această plată se cheltuiesc %n de monede pe care acest portofel le consideră complet amestecate.</numerusform></translation>
+    </message>
+    <message>
         <source>To review recipient list click "Show Details…"</source>
         <translation>Pentru a verifica lista destinatarilor, faceți clic pe „Afișează detalii…”</translation>
+    </message>
+    <message>
+        <source>Use other coins</source>
+        <translation>Folosește alte monede</translation>
     </message>
     <message>
         <source>Unsigned Transaction</source>
@@ -5780,6 +5856,10 @@ Pentru mai multe informații despre utilizarea consolei, introduceți %6.
     <message>
         <source>The final transaction fee is shown in the confirmation dialog.</source>
         <translation>Taxa finală a tranzacției este afișată în fereastra de confirmare.</translation>
+    </message>
+    <message>
+        <source>Your mixed coins cannot pay this amount without change. They can make up %1.</source>
+        <translation>Cu monedele dumneavoastră amestecate nu puteți plăti această sumă fără rest. Ele pot însuma %1.</translation>
     </message>
     <message>
         <source>The recipient address is not valid. Please recheck.</source>
@@ -6093,53 +6173,6 @@ Pentru mai multe informații despre utilizarea consolei, introduceți %6.
     <message>
         <source>Message verified.</source>
         <translation>Mesaj verificat</translation>
-    </message>
-</context>
-<context>
-    <name>SkyTiers</name>
-    <message>
-        <source>Starfield</source>
-        <translation>Câmp stelar</translation>
-    </message>
-    <message>
-        <source>Night Sky</source>
-        <translation>Cer nocturn</translation>
-    </message>
-    <message>
-        <source>Constellations</source>
-        <translation>Constelații</translation>
-    </message>
-    <message>
-        <source>Milky Way</source>
-        <translation>Calea Lactee</translation>
-    </message>
-    <message>
-        <source>Saturn</source>
-        <translation>Saturn</translation>
-    </message>
-    <message>
-        <source>Jupiter</source>
-        <translation>Jupiter</translation>
-    </message>
-    <message>
-        <source>Ice Giant</source>
-        <translation>Gigant de gheață</translation>
-    </message>
-    <message>
-        <source>Nebula</source>
-        <translation>Nebuloasă</translation>
-    </message>
-    <message>
-        <source>Galaxy</source>
-        <translation>Galaxie</translation>
-    </message>
-    <message>
-        <source>Deep Space</source>
-        <translation>Spațiul îndepărtat</translation>
-    </message>
-    <message>
-        <source>DeFCoN Universe</source>
-        <translation>Universul DeFCoN</translation>
     </message>
 </context>
 <context>
@@ -7423,6 +7456,10 @@ Pentru a încărca un portofel, alegeți Fișier &gt; Deschide portofel.
         <translation>Nu s-a putut crea backup-ul, fișierul există deja! Acest lucru se poate întâmpla dacă ați repornit portofelul în mai puțin de 60 de secunde. Puteți continua dacă sunteți de acord cu acest lucru.</translation>
     </message>
     <message>
+        <source>Mixed coins are spent whole and without change. The wallet found none that pay this amount with a fee of at most %s %s. Please try another amount.</source>
+        <translation>Monedele amestecate se cheltuiesc integral și fără rest. Portofelul nu a găsit nicio combinație de astfel de monede care să permită plata acestei sume cu o taxă de cel mult %s %s. Vă rugăm să încercați o altă sumă.</translation>
+    </message>
+    <message>
         <source>More than one onion bind address is provided. Using %s for the automatically created Tor onion service.</source>
         <translation>S-au specificat mai multe adrese de ascultare onion. Se folosește %s pentru serviciul onion Tor creat automat.</translation>
     </message>
@@ -7435,8 +7472,24 @@ Pentru a încărca un portofel, alegeți Fișier &gt; Deschide portofel.
         <translation>Baza de date de blocuri conține un bloc care pare să provină din viitor. Cauza poate fi setarea incorectă a datei și orei calculatorului. Reconstruiți baza de date de blocuri numai dacă sunteți sigur că data și ora calculatorului sunt corecte.</translation>
     </message>
     <message>
+        <source>The new passphrase may not have been saved. Do not throw away any passphrase of this wallet: one of them opens it.</source>
+        <translation>Este posibil ca noua frază de acces să nu fi fost salvată. Păstrați toate frazele de acces ale acestui portofel. Una dintre ele îl deschide.</translation>
+    </message>
+    <message>
+        <source>The node did not accept the payment: %s. It stays in the list of transactions and keeps its coins, and it can still be confirmed. Abandoning it there frees its coins, but does not call it back: if you pay again, now or later, you can pay twice.</source>
+        <translation>Nodul nu a acceptat plata: %s. Plata rămâne în lista de tranzacții și poate fi confirmată în continuare. Monedele folosite pentru plată rămân rezervate. Dacă selectați „Abandonează tranzacția” în acea listă, monedele redevin disponibile, dar plata nu este anulată. Dacă plătiți din nou, acum sau mai târziu, riscați să plătiți de două ori.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: a transaction whose coins it spends was removed from the wallet meanwhile. Please try again.</source>
+        <translation>Plata nu a fost trimisă. Între timp, din portofel a fost eliminată o tranzacție din care provin monede folosite pentru această plată. Vă rugăm să încercați din nou.</translation>
+    </message>
+    <message>
         <source>The transaction amount is too small to send after the fee has been deducted</source>
         <translation>Suma tranzacției este prea mică pentru a fi trimisă după scăderea taxei.</translation>
+    </message>
+    <message>
+        <source>The wallet has this very payment already. Look at it in the list of transactions before you pay again.</source>
+        <translation>În portofel există deja exact această plată. Verificați-o în lista de tranzacții înainte de a plăti din nou.</translation>
     </message>
     <message>
         <source>Total length of network version string (%i) exceeds maximum length (%i). Reduce the number or size of uacomments.</source>
@@ -7457,6 +7510,18 @@ Pentru a încărca un portofel, alegeți Fișier &gt; Deschide portofel.
     <message>
         <source>Wallet is locked, can't replenish keypool! Automatic backups and mixing are disabled, please unlock your wallet to replenish keypool.</source>
         <translation>Portofelul este blocat, rezerva de chei nu poate fi refăcută! Backup-urile automate și amestecarea sunt dezactivate. Vă rugăm să deblocați portofelul pentru a reface rezerva de chei.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s has been mandatory since block %d, and this node runs %s. It may no longer follow the network: update it.</source>
+        <translation>Avertisment: versiunea %s este obligatorie încă de la blocul %d, iar acest nod rulează versiunea %s. Este posibil ca nodul să nu mai urmeze lanțul rețelei. Actualizați nodul.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s is mandatory from block %d (blocks left: %d), and this node runs %s. Update it before that block.</source>
+        <translation>Avertisment: versiunea %s va fi obligatorie de la blocul %d (blocuri rămase: %d), iar acest nod rulează versiunea %s. Actualizați nodul înainte de acel bloc.</translation>
+    </message>
+    <message>
+        <source>Warning: Version %s, which this node runs, has been withdrawn. Install another version.</source>
+        <translation>Avertisment: versiunea %s, pe care o rulează acest nod, a fost retrasă. Instalați o altă versiune.</translation>
     </message>
     <message>
         <source>You need to rebuild the database using -reindex to go back to unpruned mode.  This will redownload the entire blockchain</source>
@@ -7653,6 +7718,22 @@ Pentru a încărca un portofel, alegeți Fișier &gt; Deschide portofel.
     <message>
         <source>Specified -walletdir "%s" is not a directory</source>
         <translation>Valoarea specificată prin -walletdir „%s” nu indică un dosar</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s %s.</source>
+        <translation>Monedele amestecate pot însuma %s %s.</translation>
+    </message>
+    <message>
+        <source>The mixed coins can make up %s or %s %s.</source>
+        <translation>Monedele amestecate pot însuma %s sau %s %s.</translation>
+    </message>
+    <message>
+        <source>The payment was not sent: it could not be saved in the wallet file.</source>
+        <translation>Plata nu a fost trimisă. Nu a putut fi salvată în fișierul portofelului.</translation>
+    </message>
+    <message>
+        <source>The wallet is not fully unlocked. Unlock it fully to send.</source>
+        <translation>Portofelul nu este deblocat complet. Deblocați-l complet pentru a trimite fonduri.</translation>
     </message>
     <message>
         <source>The wallet will avoid paying less than the minimum relay fee.</source>
