@@ -181,7 +181,6 @@ wallet_createwallet.py
 wallet_descriptor.py
 wallet_disable.py
 wallet_dump.py
-wallet_encryption.py
 wallet_fallbackfee.py
 wallet_groups.py
 wallet_hd.py
@@ -201,6 +200,5 @@ wallet_multisig_descriptor_psbt.py
 wallet_reorgsrestore.py
 wallet_resendwallettransactions.py
 wallet_startup.py
-wallet_upgradetohd.py
 wallet_upgradewallet.py
 wallet_watchonly.py

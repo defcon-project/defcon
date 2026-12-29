@@ -1035,7 +1035,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'feature_masternode_connect_race.py',
             'feature_dsl_list_change.py',
             'rpc_help.py', 'tool_wallet.py',
-            'wallet_multiwallet.py', 'rpc_getblockstats.py',
+            'wallet_multiwallet.py', 'wallet_encryption.py', 'wallet_upgradetohd.py', 'rpc_getblockstats.py',
             'wallet_basic.py', 'wallet_backup.py', 'rpc_fundrawtransaction.py', 'wallet_send.py',
             'rpc_rawtransaction.py', 'wallet_balance.py', 'interface_bitcoin_cli.py', 'feature_coinstatsindex.py',
             'wallet_labels.py', 'wallet_orphanedreward.py', 'feature_txindex.py', 'wallet_bls_locked.py',
