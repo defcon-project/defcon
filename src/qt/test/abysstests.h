@@ -79,6 +79,7 @@ private Q_SLOTS:
     void emptyStates();
     void emptyStateSyncVsLoading();
     void presentationIcons();
+    void recolouredIconsAreKept();
     void iconPixelRatios();
     void overviewBackground();
     void screenshots();
