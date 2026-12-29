@@ -3715,6 +3715,17 @@ void AbyssTests::sendRecommendedFee()
         QVERIFY2(pays(classic_paid, send.m_current_transaction->getWtx(), custom, classic_target),
                  qPrintable(QString("paid %1 for %2 bytes").arg(classic_paid).arg(classic_size)));
         QVERIFY2(classic_question.contains(BitcoinUnits::formatHtmlWithUnit(unit, classic_paid)), qPrintable(classic_question));
+        // Of an amount this small the fee is a large part, and the question says how large.
+        QVERIFY2(!classic_question.contains("of the amount being sent"), qPrintable(classic_question));
+        entry->setValue(SendCoinsRecipient(payee, QString(), 2000, QString()));
+        QString small_question;
+        QVERIFY(prepare(small_question));
+        const CAmount small_paid = send.m_current_transaction->getTransactionFee();
+        QVERIFY2(small_paid > 200, qPrintable(QString::number(small_paid)));
+        QVERIFY2(small_question.contains(QString("The fee is %1% of the amount being sent.").arg(QString::number(100.0 * small_paid / 2000, 'f', 2))), qPrintable(small_question));
+        entry->setValue(SendCoinsRecipient(payee, QString(), COIN, QString()));
+        QVERIFY(QMetaObject::invokeMethod(&send, "coinControlUpdateLabels"));
+        Settle();
 
         Theme("Abyss"); Settle();
         QVERIFY(!fee->isVisible());
