@@ -1240,7 +1240,7 @@ void OverviewPage::updateStakingCard()
                  m_staking.wallet_state == NOT_STAKING_DEPTH ? tr("None of the coins can stake right now.") :
                  tr("Looking for coins to stake.");
         if (m_staking.wallet_state == NOT_STAKING_DEPTH) {
-            tip = tr("Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1.");
+            tip = tr("Coins stay out while immature or too young, under the smallest or over the largest stake, or exactly a masternode collateral or a CoinJoin amount, such as 10000.1. So do coins at an address that you keep out of staking.");
         }
         button = tr("Pause staking");
         color = GUIUtil::ThemedColor::BLUE;

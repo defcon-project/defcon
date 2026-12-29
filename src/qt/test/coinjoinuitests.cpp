@@ -122,6 +122,7 @@ void CoinJoinUiTests::targetFieldIsCapped()
     QVERIFY2(tip.contains("None is more than about a tenth of the target."), qPrintable(tip));
     // The numbers of inputs are for the standard amounts only.
     for (const QLabel* label : {form.lblCoinJoinDenoms, form.lblCoinJoinDenomsTarget}) QVERIFY2(label->toolTip().contains("each standard amount"), qPrintable(label->toolTip()));
+    QVERIFY2(form.lblCoinJoinDenomsMaximum->toolTip().contains("each standard amount except the largest, 10.0001 DFCN"), qPrintable(form.lblCoinJoinDenomsMaximum->toolTip()));
     // The label says what the target is for.
     QCOMPARE(form.lblCoinJoinAmountText->toolTip(), QString("Your wallet makes at most about this much in coins to mix. It mixes larger coins that it already has, too."));
 }
@@ -238,7 +239,7 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
                                     QString("You can set another target in Options, up to %1 DFCN. From %2 DFCN on, your wallet makes larger coins for it, too, once mixing these has started")
                                         .arg(Written(form.coinJoinAmount->maximum()), Written(CoinJoin::LARGE_COINS_TARGET / COIN)),
                                     QString("A payment from your CoinJoin balance normally has no change"),
-                                    QString("what is left over goes to the fee, and the fee can be at most 1.1 DFCN by default"),
+                                    QString("what is left over goes to the fee, and by default the fee can be at most 0.1 DFCN plus one percent of the payment, and never more than 1.1 DFCN"),
                                     // Both ends of what a payment from larger coins can leave over, and the
                                     // setting that would take the difference from the recipient as well.
                                     QString("switch off \"Subtract fee from amount\" for every recipient and send a little less than the coins add up to"),
@@ -252,6 +253,7 @@ void CoinJoinUiTests::helpStatesThePracticalSize()
     const QString limit = QString("It starts this at most %1 times a day while it stays open").arg(CCoinJoinClientManager::MAX_HELPS_PER_DAY);
     QVERIFY2(text.contains(limit), qPrintable(limit));
     // The fee limit the text names is the wallet's default: the network's part, and what the coins hold more.
+    QCOMPARE(Typed(DEFAULT_TRANSACTION_MAXFEE), QString("0.1"));
     QCOMPARE(Typed(DEFAULT_TRANSACTION_MAXFEE + DEFAULT_MAX_MIXED_SURPLUS), QString("1.1"));
 #endif
     QVERIFY2(!added.contains("%1"), qPrintable(added));
