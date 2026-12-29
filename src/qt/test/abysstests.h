@@ -169,6 +169,7 @@ private Q_SLOTS:
     void optionsCancelTheme();
     void newWalletTheme();
     void translationLink();
+    void startWindowMessageFits();
     void coinJoinDoneMessage();
     // Last, after the window-activation checks of paymentPages: run before
     // them, its two short-lived wallet windows were followed by occasional
