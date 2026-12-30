@@ -300,6 +300,49 @@ BOOST_AUTO_TEST_CASE(reinitialize_preserves_staking_switch)
     MultiwalletInitialize();
 }
 
+// A wallet that is closed and opened again, or another one of its name, is a new wallet: its switch is off, though the staking
+// list still has the entry of the one that is gone when it is opened. Before, the switch went over by the name, to a descriptor
+// wallet even without the descriptors that a switch by hand registers, so that it did not know its own coinstakes.
+BOOST_AUTO_TEST_CASE(a_new_wallet_of_the_same_name_does_not_stake)
+{
+    const std::string name{"pos-same-name"};
+    const auto open = [&] {
+        auto wallet = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), name, CreateDummyWalletDatabase());
+        AddWallet(wallet);
+        return wallet;
+    };
+    const auto close = [](std::shared_ptr<CWallet>& wallet) {
+        RemoveWallet(wallet, std::nullopt);
+        const std::weak_ptr<CWallet> observer{wallet};
+        wallet.reset();
+        BOOST_REQUIRE(observer.expired());
+    };
+    for (void (*const pass)() : {&MultiwalletMaintenance, &MultiwalletInitialize}) {
+        for (const bool pass_while_closed : {false, true}) {
+            auto wallet = open();
+            MultiwalletMaintenance();
+            BOOST_REQUIRE(SetWalletStaking(name, /*enable=*/true));
+            pass();
+            BOOST_CHECK(IsWalletStaking(name)); // the same wallet keeps it
+            close(wallet);
+            BOOST_CHECK(!IsWalletStaking(name)); // the entry is still there, and answers for no wallet
+            if (pass_while_closed) pass();
+
+            wallet = open();
+            BOOST_CHECK(!IsWalletStaking(name));
+            // Not listed yet: refused, as for any wallet that was opened just now
+            BOOST_CHECK(!SetWalletStaking(name, /*enable=*/true));
+            BOOST_CHECK(!ToggleWalletStaking(name));
+            pass();
+            BOOST_CHECK(!IsWalletStaking(name));
+            BOOST_CHECK(SetWalletStaking(name, /*enable=*/true));
+            BOOST_CHECK(IsWalletStaking(name));
+            close(wallet);
+            pass();
+        }
+    }
+}
+
 // Why a staking switch stays off is in the log at the default level, also for a wallet the staking list does not
 // carry: the GUI shows a wallet as soon as it is loaded and points to the log when the switch is refused, while the
 // list has the wallet only after the minter's next pass. With the pos category off, only lines logged without it show.
