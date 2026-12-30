@@ -1008,7 +1008,7 @@ print('\x1b[1;32;49m*** No errors detected\x1b[0;39;49m')
             'feature_tx_negative_version.py',
             'feature_pos_verifychain.py', 'feature_pos_header_only.py',
             'p2p_unbacked_pos_headers.py', 'feature_pos_staking_governance_sync.py',
-            'feature_pos_staking_refusal_log.py',
+            'feature_pos_staking_refusal_log.py', 'feature_pos_staking_late_keys.py',
             'feature_dsl_sign_wait.py', 'feature_dsl_commitment_v2.py',
             'feature_addressindex_coinstake.py', 'feature_addressindex.py', 'feature_addressindex_type_boundary.py',
             'feature_stats.py',

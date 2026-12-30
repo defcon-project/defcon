@@ -19,6 +19,7 @@ static constexpr CAmount CENT{1000000};
 #include <script/descriptor.h>
 #include <util/moneystr.h>
 #include <wallet/scriptpubkeyman.h>
+#include <wallet/walletdb.h>
 #include <wallet/walletutil.h>
 
 #include <algorithm>
@@ -744,6 +745,44 @@ bool EnsureCoinstakeDescriptors(CWallet& wallet)
     return ok;
 }
 
+bool KnowsCoinstakeScript(CWallet& wallet, const CScript& kernel_script, const CScript& coinstake_script)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    if ((wallet.IsMine(coinstake_script) & ISMINE_SPENDABLE) != 0) return true;
+
+    // The pk() descriptor has the range that the pkh() one of the same keys had when staking was switched on. The wallet extends that one with
+    // the addresses that it gives out, and the pk() one follows here. Its longer range is saved first: what is not on the disk is not used, or
+    // the stake would be gone after the next start. That can be done for a descriptor whose range begins at 0 and whose scripts all come from its
+    // cached public key, as the wallet's own do. Any other one waits until staking is switched on again.
+    std::vector<std::pair<std::string, DescriptorScriptPubKeyMan*>> managers; // with the descriptors, without their checksums
+    for (ScriptPubKeyMan* spk_man : wallet.GetAllScriptPubKeyMans()) {
+        auto* desc_man = dynamic_cast<DescriptorScriptPubKeyMan*>(spk_man);
+        std::string descriptor;
+        if (desc_man == nullptr || !desc_man->GetDescriptorString(descriptor, /*priv=*/false)) continue;
+        managers.emplace_back(descriptor.substr(0, descriptor.find('#')), desc_man);
+    }
+    for (const auto& [descriptor, source] : managers) {
+        if (descriptor.rfind("pkh(", 0) != 0 || (source->IsMine(kernel_script) & ISMINE_SPENDABLE) == 0) continue;
+        const int32_t range_end{source->GetRange().second};
+        for (const auto& other : managers) {
+            if (other.first != "pk(" + descriptor.substr(4)) continue;
+            DescriptorScriptPubKeyMan* const twin{other.second};
+            WalletDescriptor longer{WITH_LOCK(twin->cs_desc_man, return twin->GetWalletDescriptor())};
+            std::vector<CScript> scripts;
+            FlatSigningProvider keys;
+            if (!longer.descriptor->IsRange() || longer.range_start != 0 || longer.range_end >= range_end ||
+                !longer.descriptor->ExpandFromCache(range_end - 1, longer.cache, scripts, keys)) continue;
+            longer.range_end = range_end;
+            if (!WalletBatch(wallet.GetDatabase()).WriteDescriptor(twin->GetID(), longer)) {
+                wallet.WalletLogPrintf("Error: the descriptor for the coinstakes of new addresses could not be saved\n");
+                continue;
+            }
+            twin->TopUp(range_end - longer.next_index);
+        }
+    }
+    return (wallet.IsMine(coinstake_script) & ISMINE_SPENDABLE) != 0;
+}
+
 CStakeWallet::CombineChoice CStakeWallet::PlanCombine(CWallet& wallet, const COutPoint& kernel_outpoint, const CPubKey& kernel_key,
                                                       CAmount kernel_value, CAmount reward, CAmount target, size_t max_extra,
                                                       CAmount allowance, CAmount rest_allowance) const
@@ -918,6 +957,12 @@ StakeAttempt CStakeWallet::CreateCoinStake(CChainState& chain_state, CBlockIndex
             } else {
 
                 LogPrint(BCLog::POS, "%s: no support for kernel type=%s\n", __func__, GetTxnOutputType(whichType));
+                continue;
+            }
+
+            if (!KnowsCoinstakeScript(*wallet, scriptPubKeyKernel, scriptPubKeyOut)) {
+                LogPrintf("%s: wallet '%s' does not know the script that a coinstake with %s would pay to, so the coin is not staked. Switch staking off and on, so that the wallet learns it.\n",
+                          __func__, wallet->GetName(), prevoutStake.ToStringShort());
                 continue;
             }
 

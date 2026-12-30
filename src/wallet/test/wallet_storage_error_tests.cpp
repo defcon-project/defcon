@@ -14,13 +14,16 @@
 #include <evo/evodb.h>
 #include <interfaces/chain.h>
 #include <key.h>
+#include <key_io.h>
 #include <merkleblock.h>
 #include <node/blockstorage.h>
 #include <node/context.h>
+#include <pos/stake.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <rpc/request.h>
 #include <rpc/util.h>
+#include <script/descriptor.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/standard.h>
@@ -1030,6 +1033,99 @@ BOOST_AUTO_TEST_CASE(a_descriptor_key_that_is_not_encrypted_on_disk_is_reported)
     }
 #endif
 }
+
+#ifdef USE_SQLITE
+// A coin at an address that was given out after staking had been switched on is staked only when what its coinstake pays to is on the disk: then the wallet
+// knows it after a start, too. A descriptor that could not be read again from its longer range is left as it is: one whose range does not begin at 0, and one
+// whose scripts need a private key.
+BOOST_AUTO_TEST_CASE(a_coinstake_script_is_saved_before_it_is_used)
+{
+    struct ForcedKeyPool {
+        ForcedKeyPool() { gArgs.ForceSetArg("-keypool", "1"); }
+        ~ForcedKeyPool() { gArgs.ForceRemoveArg("keypool"); }
+    } forced_key_pool;
+    DatabaseOptions options;
+    options.require_format = DatabaseFormat::SQLITE;
+    DatabaseStatus status;
+    bilingual_str error;
+    const auto fault = std::make_shared<TxWriteFault>();
+    const auto load = [&] {
+        auto database{MakeWalletDatabase("coinstakes", options, status, error)};
+        BOOST_REQUIRE_MESSAGE(database, error.original);
+        auto wallet{std::make_unique<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(), "coinstakes", std::make_unique<FaultyDatabase>(std::move(database), fault))};
+        BOOST_REQUIRE(wallet->LoadWallet() == DBErrors::LOAD_OK);
+        return wallet;
+    };
+    using Scripts = std::pair<CScript, CScript>; // of the coin, and of what its coinstake pays to
+    const auto knows = [&](CWallet& wallet, const Scripts& scripts) { return WITH_LOCK(wallet.cs_wallet, return KnowsCoinstakeScript(wallet, scripts.first, scripts.second)); };
+    const auto is_mine = [&](CWallet& wallet, const Scripts& scripts) { return WITH_LOCK(wallet.cs_wallet, return (wallet.IsMine(scripts.second) & ISMINE_SPENDABLE) != 0); };
+    // The descriptor of this text and range, with its keys
+    CExtKey master;
+    master.SetSeed(MakeByteSpan(uint256S("557")));
+    const auto add = [&](CWallet& wallet, const std::string& text, int32_t start, int32_t end) {
+        FlatSigningProvider keys;
+        std::string parse_error;
+        WalletDescriptor descriptor(Parse(text, keys, parse_error, /*require_checksum=*/false), /*creation_time=*/0, start, end, /*next_index=*/start);
+        LOCK(wallet.cs_wallet);
+        BOOST_REQUIRE(wallet.AddWalletDescriptor(descriptor, keys, /*label=*/"", /*internal=*/false) != nullptr);
+        return descriptor;
+    };
+    const auto scripts_of = [&](const WalletDescriptor& descriptor, int index) {
+        FlatSigningProvider keys, found;
+        keys.keys.emplace(master.key.GetPubKey().GetID(), master.key);
+        std::vector<CScript> scripts;
+        BOOST_REQUIRE(descriptor.descriptor->Expand(index, keys, scripts, found) && scripts.size() == 1);
+        return Scripts{scripts.front(), GetScriptForRawPubKey(found.pubkeys.begin()->second)};
+    };
+
+    auto wallet{load()};
+    wallet->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    WITH_LOCK(wallet->cs_wallet, wallet->SetupDescriptorScriptPubKeyMans());
+    const std::string key{EncodeExtKey(master)};
+    const WalletDescriptor hardened{add(*wallet, "pkh(" + key + "/7/*h)", 0, 1)};
+    BOOST_REQUIRE(EnsureCoinstakeDescriptors(*wallet));
+    // The second half of a pair that is not as long as the first one, and does not begin where it begins
+    add(*wallet, "pk(" + key + "/8/*)", 4, 6);
+    const WalletDescriptor shifted{add(*wallet, "pkh(" + key + "/8/*)", 0, 7)};
+    add(*wallet, "pkh(" + key + "/7/*h)", 0, 5);
+
+    Scripts late;
+    for (int i{0}; i < 5; ++i) {
+        CTxDestination destination;
+        BOOST_REQUIRE(wallet->GetNewDestination("", destination, error));
+        CPubKey pubkey;
+        late.first = GetScriptForDestination(destination);
+        BOOST_REQUIRE(wallet->GetSolvingProvider(late.first)->GetPubKey(ToKeyID(std::get<PKHash>(destination)), pubkey));
+        late.second = GetScriptForRawPubKey(pubkey);
+    }
+    for (const bool restarted : {false, true}) {
+        BOOST_TEST_CONTEXT((restarted ? "after a start" : "before"))
+        {
+            if (restarted) {
+                wallet.reset();
+                wallet = load();
+            }
+            BOOST_CHECK(!is_mine(*wallet, late));
+            fault->RefuseType(DBKeys::WALLETDESCRIPTOR);
+            const int refusals{fault->Refusals()};
+            BOOST_CHECK(!knows(*wallet, late));
+            BOOST_CHECK(!is_mine(*wallet, late));
+            BOOST_CHECK_EQUAL(fault->Refusals(), refusals + 1);
+            fault->RefuseType(std::nullopt);
+        }
+    }
+    BOOST_CHECK(!knows(*wallet, scripts_of(shifted, 2)));
+    BOOST_CHECK(knows(*wallet, scripts_of(shifted, 5)));
+    BOOST_CHECK(knows(*wallet, scripts_of(hardened, 0)));
+    BOOST_CHECK(!knows(*wallet, scripts_of(hardened, 3)));
+    BOOST_CHECK(knows(*wallet, late));
+    wallet.reset();
+    wallet = load();
+    BOOST_CHECK(is_mine(*wallet, late));
+    BOOST_CHECK(!is_mine(*wallet, scripts_of(shifted, 2)));
+    BOOST_CHECK(!is_mine(*wallet, scripts_of(hardened, 3)));
+}
+#endif
 
 // A payment from fully mixed coins can have a fee above the limit of all others. The wallet does not send it before it is saved, as it has no output of the
 // wallet's by which that could find it again. One that the node does not accept stays, also after a restart, and one that was not saved is gone.
