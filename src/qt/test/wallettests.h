@@ -29,6 +29,7 @@ private Q_SLOTS:
     void transactionSortKeys();
     void mixedPaymentWithChange();
     void paymentFromOtherCoins();
+    void changeGoesWhereThePageSays();
 };
 
 #endif // BITCOIN_QT_TEST_WALLETTESTS_H

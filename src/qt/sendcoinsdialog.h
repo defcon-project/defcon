@@ -110,8 +110,18 @@ private:
     bool m_not_from_mixed{false};
     bool fFeeMinimized;
     bool fKeepChangeAddress{false};
-    //! The setting that keeps the change address of this page's wallet. Empty as long as the page has no wallet.
+    //! The setting that keeps the change address of this page's wallet, and with "_used" behind it whether its box was ticked. Empty as
+    //! long as the page has no wallet.
     QString m_change_address_key;
+    //! Whether the coin control, and with it the change address, is on the page
+    bool m_coin_control_shown{false};
+    //! The address of somebody else that the user has confirmed for the change, as long as the box stays ticked
+    CTxDestination m_foreign_change;
+    //! Makes the change of the next payment go where the page says: to the address in the field while its box is ticked and the coin
+    //! control is shown, and to a new address of the wallet otherwise. An address of somebody else has to be confirmed; without
+    //! `ask` the box is unticked instead of the question. No payment of the page for mixed coins sends its change there: on that page
+    //! an address only saves the key that the wallet would take for change, so it counts without the coin control and without a question.
+    void updateChangeAddress(bool ask);
 
     // Process WalletModel::SendCoinsReturn and generate a pair consisting
     // of a message and message flags for use in Q_EMIT message().
