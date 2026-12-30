@@ -55,7 +55,9 @@ Encrypting an existing wallet makes no new copy, and the older copies stay unenc
 
 These copies are on the same machine as the wallet, usually on the same disk, so they do not replace the backups above. Descriptor wallets get none.
 
-If the name of a legacy wallet contains a directory, as in `savings/wallet-01`, create the same directory in the backup directory (`backups/savings`). Without it the copy fails and `debug.log` says so. From then until the node is restarted, no other legacy wallet is copied either, and none can begin to mix. A legacy wallet that was loaded by its full path, such as `/srv/wallet-01`, has its copies beside it. In both cases old copies are not deleted.
+If the name of a legacy wallet contains a directory, as in `savings/wallet-01`, its copies are in the same directory of the backup directory (`backups/savings`) if you have created it. Otherwise they are in the backup directory itself, as `savings%2Fwallet-01.2027-01-29-18-05-30.dat`. A legacy wallet that was loaded by its full path, such as `/srv/wallet-01`, has its copies beside it. In all these cases old copies are not deleted.
+
+If a wallet gets no copy at all, for example because the disk is full, `debug.log` says so. From then until the node is restarted, no other legacy wallet is copied either, and none can begin to mix.
 
 ## Restore and verify
 

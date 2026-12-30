@@ -128,6 +128,7 @@ public:
      */
     bool Backup(const std::string& strDest) const override;
     std::optional<bool> TryBackup(const std::string& strDest) const override;
+    std::optional<bool> TryBackupToNewFile(const std::string& strDest) const override;
 
     /** Make sure all changes are flushed to database file.
      */

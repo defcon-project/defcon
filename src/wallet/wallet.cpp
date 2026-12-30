@@ -6719,6 +6719,27 @@ static bool IsAutoBackupOf(const std::string& filename, const std::string& walle
     return true;
 }
 
+//! Where the backup of a wallet in a folder ("masternodes/one") goes if its copy has failed because the backups have no folder of that name: to the backups
+//! folder itself, with the separators written out, "masternodes%2Fone.2026-12-30-10-00-30.dat". The time has the seconds, and the ending keeps the file out of
+//! every wallet's clean-up. Nothing for a wallet that is in no folder or was loaded by its full path, and nothing if the folder is there, as the copy has failed
+//! for another reason then.
+static std::optional<fs::path> BackupWithoutFolder(const fs::path& failed, const fs::path& backups, const std::string& wallet_name, const std::string& time)
+{
+    const fs::path path{fs::PathFromString(wallet_name)};
+    if (path.has_root_path() || !path.has_parent_path()) return std::nullopt;
+    std::error_code error;
+    if (fs::status(failed.parent_path(), error).type() != fs::file_type::not_found) return std::nullopt;
+    std::string name;
+    for (const char c : wallet_name) {
+        if (c == '/' || c == '\\' || c == ':' || c == '%') {
+            name += strprintf("%%%02X", c);
+        } else {
+            name += c;
+        }
+    }
+    return backups / fs::PathFromString(name + time + ".dat");
+}
+
 bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made_out, bool* in_use, bool early)
 {
     LOCK(m_auto_backup_mutex);
@@ -6801,7 +6822,8 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
 #endif
     std::string dateTimeStr = strprintf(".%04i-%02i-%02i-%02i-%02i",
             ts.tm_year + 1900, ts.tm_mon + 1, ts.tm_mday, ts.tm_hour, ts.tm_min);
-    if (early) dateTimeStr += strprintf("-%02i", ts.tm_sec);
+    const std::string time_with_seconds{dateTimeStr + strprintf("-%02i", ts.tm_sec)};
+    if (early) dateTimeStr = time_with_seconds;
 
     if (wallet_path.empty()) {
         // ... opened wallet
@@ -6810,7 +6832,12 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
         backupFile.make_preferred();
         if (early && (IsLocked(/*fForMixing=*/true) || fs::exists(backupFile))) return false;
         const std::string dest{fs::PathToString(backupFile)};
-        const std::optional<bool> copied{in_use ? GetDatabase().TryBackup(dest) : BackupWallet(dest)};
+        std::optional<bool> copied{in_use ? GetDatabase().TryBackup(dest) : BackupWallet(dest)};
+        if (copied && !*copied) {
+            if (const auto other{BackupWithoutFolder(backupFile, backupsDir, strWalletName, time_with_seconds)}) {
+                while (!(copied = GetDatabase().TryBackupToNewFile(fs::PathToString(*other))) && !in_use) UninterruptibleSleep(std::chrono::milliseconds{100});
+            }
+        }
         if (!copied) {
             *in_use = true;
             WalletLogPrintf("The wallet's database is in use, no automatic backup is made now\n");
@@ -6857,10 +6884,21 @@ bool CWallet::TryAutoBackupWallet(const fs::path& wallet_path, bilingual_str& er
                 made = true;
                 WalletLogPrintf("Creating backup of %s -> %s\n", fs::PathToString(sourceFile), fs::PathToString(backupFile));
             } catch(fs::filesystem_error &error) {
-                warnings.push_back(strprintf(_("Failed to create backup, error: %s"), fsbridge::get_filesystem_error_message(error)));
-                WalletLogPrintf("%s\n", Join(warnings, Untranslated("\n")).original);
-                nWalletBackups = -1;
-                return false;
+                if (const auto other{BackupWithoutFolder(backupFile, backupsDir, strWalletName, time_with_seconds)}) {
+                    try {
+                        fs::copy_file(sourceFile, *other, fs::copy_options::none);
+                        made = true;
+                        WalletLogPrintf("Creating backup of %s -> %s\n", fs::PathToString(sourceFile), fs::PathToString(*other));
+                    } catch (const fs::filesystem_error& e) {
+                        WalletLogPrintf("Failed to create backup %s, error: %s\n", fs::PathToString(*other), fsbridge::get_filesystem_error_message(e));
+                    }
+                }
+                if (!made) {
+                    warnings.push_back(strprintf(_("Failed to create backup, error: %s"), fsbridge::get_filesystem_error_message(error)));
+                    WalletLogPrintf("%s\n", Join(warnings, Untranslated("\n")).original);
+                    nWalletBackups = -1;
+                    return false;
+                }
             }
         }
     }

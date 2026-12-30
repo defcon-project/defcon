@@ -127,6 +127,9 @@ public:
      *  be free, as Backup may. std::nullopt if something uses it, and no copy is made then. */
     virtual std::optional<bool> TryBackup(const std::string& strDest) const { return Backup(strDest); }
 
+    /** As TryBackup, but only to a file that is not there yet: nothing is overwritten. */
+    virtual std::optional<bool> TryBackupToNewFile(const std::string& strDest) const { return false; }
+
     /** Make sure all changes are flushed to database file.
      */
     virtual void Flush() = 0;

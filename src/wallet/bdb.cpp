@@ -799,6 +799,25 @@ std::optional<bool> BerkeleyDatabase::TryBackup(const std::string& strDest) cons
     }
 }
 
+std::optional<bool> BerkeleyDatabase::TryBackupToNewFile(const std::string& strDest) const
+{
+    LOCK(cs_db);
+    if (m_refcount > 0) return std::nullopt;
+
+    // Flush log data to the dat file
+    env->CloseDb(strFile);
+    env->CheckpointLSN(strFile);
+
+    try {
+        fs::copy_file(env->Directory() / strFile, fs::PathFromString(strDest), fs::copy_options::none);
+        LogPrintf("copied %s to %s\n", strFile, strDest);
+        return true;
+    } catch (const fs::filesystem_error& e) {
+        LogPrintf("error copying %s to %s - %s\n", strFile, strDest, fsbridge::get_filesystem_error_message(e));
+        return false;
+    }
+}
+
 void BerkeleyDatabase::Flush()
 {
     env->Flush(false);
