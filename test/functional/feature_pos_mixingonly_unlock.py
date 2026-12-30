@@ -25,7 +25,10 @@ What it does, in order:
 4. while unlocked for mixing only, a passphrase change keeps that mode (staking goes on, sending and key export
    stay refused), and so does a change with a wrong old passphrase (before, the first left the wallet fully
    unlocked and the second locked it);
-5. after a restart the wallet is locked again, and the minter stakes nothing.
+5. after a restart the wallet is locked again, and the minter stakes nothing;
+6. (legacy wallets) other wallets that are switched on and cannot stake, being
+   locked, empty, or with coins that are not deep enough, do not slow the
+   minter's rounds: each of them used to take a pause of its own.
 
 getwalletinfo's unlock_mode is checked at each stage of a full run: absent before the encryption, then "locked" or
 "mixing_staking_only". --case runs one part of step 4 (after steps 1 to 3) without those checks: the negative control
@@ -69,6 +72,10 @@ UNLOCK_SECONDS = 100000
 PASSPHRASE_INCORRECT = -14
 PASSPHRASE_INCORRECT_MSG = "The wallet passphrase entered was incorrect"
 CASES = ["change", "wrong"]
+# Step 6: how many wallets of each kind, the pause of a round, and how long its rounds are counted
+WAITING_WALLETS = 4
+WAITING_POLL_MS = 500
+WAITING_SECONDS = 5
 # EnsureWalletIsUnlocked(), wallet/rpcwallet.cpp
 UNLOCK_NEEDED = -13
 UNLOCK_NEEDED_MSG = "Please enter the wallet passphrase with walletpassphrase first"
@@ -203,6 +210,56 @@ class PosMixingOnlyUnlockTest(BitcoinTestFramework):
         assert_equal(node.setstaking(wallet_id), False)
         return self.settled_height(node)
 
+    def assert_waiting_wallets_hold_up_nobody(self, node):
+        """The rounds of the minter while the first wallet and four more of one kind are switched on, none of which can
+        stake. A round is one pause long; with a pause for each wallet it was six times that."""
+        self.log.info("Wallets that cannot stake do not slow the minter's rounds")
+        kinds = {kind: ["%s%d" % (kind, n) for n in range(WAITING_WALLETS)] for kind in ("locked", "empty", "young")}
+        default = node.get_wallet_rpc(self.default_wallet_name)
+        for names in kinds.values():
+            for name in names:
+                node.createwallet(name, descriptors=False)
+        default.walletpassphrase(NEW_PASSPHRASE, UNLOCK_SECONDS)
+        default.sendmany("", {node.get_wallet_rpc(name).getnewaddress(): 10 for name in kinds["young"]})
+        first = next(int(n) for n, w in node.liststakingwallets().items() if w["name"] == self.default_wallet_name)
+        # A block for the payment: from then on these wallets have a balance, of coins that are not deep enough
+        self.stake_one(node, first)
+        assert_equal([node.get_wallet_rpc(name).getbalance() for name in kinds["young"]], [10] * WAITING_WALLETS)
+        for name in kinds["locked"]:
+            node.get_wallet_rpc(name).encryptwallet(PASSPHRASE)
+        default.walletlock()
+
+        # -nowallet: not the list of settings.json, which has the first wallet, too
+        self.restart_node(0, self.extra_args[0] + ["-stakingpollms=%d" % WAITING_POLL_MS, "-nowallet"] +
+                          ["-wallet=" + name for name in [self.default_wallet_name] + sum(kinds.values(), [])])
+        set_node_times(self.nodes, self.mocktime)
+        force_finish_mnsync(node)
+        self.wait_until(lambda: len(node.liststakingwallets()) == 1 + 3 * WAITING_WALLETS)
+        numbers = {w["name"]: int(n) for n, w in node.liststakingwallets().items()}
+        assert_equal(numbers[self.default_wallet_name], 0)
+        assert_equal(node.setstaking(0), True)
+        height = node.getblockcount()
+        reasons = {"locked": LOCKED_PASS_MSG, "empty": ", low balance.", "young": "No outputs eligible to stake."}
+        for kind, names in kinds.items():
+            for name in names:
+                assert_equal(node.setstaking(numbers[name]), True)
+            with node.assert_debug_log([reasons[kind]]):
+                # An empty wallet, or one with nothing eligible, is looked at once in 60 s of the clock.
+                self.advance_clock(STAKE_CLOCK_STEP)
+                before = self.rounds(node)
+                time.sleep(WAITING_SECONDS)
+                rounds = self.rounds(node) - before
+            self.log.info("%d rounds in %d s with %d wallets of the kind '%s'", rounds, WAITING_SECONDS, len(names), kind)
+            # Ten without the wallets' own pauses, and four at most with them
+            assert_greater_than(rounds, 5)
+            for name in names:
+                assert_equal(node.setstaking(numbers[name]), False)
+        assert_equal(node.getblockcount(), height)
+
+    def rounds(self, node):
+        with open(node.debug_log_path, "rb") as log:
+            return log.read().count(MINTER_PASS_MSG + b" 0\n")
+
     def run_test(self):
         node = self.nodes[0]
         if self.mocktime == 0:
@@ -286,6 +343,9 @@ class PosMixingOnlyUnlockTest(BitcoinTestFramework):
         self.switch_staking_on_locked(node, wallet_id)
         self.assert_no_block_staked(node, wallet_id, height)
         self.assert_refuses_keys_and_sending(node, address, change, mixing_only=False)
+
+        if case is None and not self.options.descriptors:
+            self.assert_waiting_wallets_hold_up_nobody(node)
 
 
 if __name__ == '__main__':

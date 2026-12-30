@@ -226,6 +226,8 @@ void PoSMiner(NodeContext& node)
         if (fStopMinerProc)
             return;
 
+        // The pause of a round, whatever the number of wallets. A wallet that cannot stake now (locked, or with nothing
+        // to stake) takes none of its own below: the search times that pass meanwhile would be lost to all the others.
         UninterruptibleSleep(short_delay);
 
         MultiwalletMaintenance();
@@ -348,7 +350,6 @@ void PoSMiner(NodeContext& node)
                 }
                 if (wallet_locked) {
                     LogPrint(BCLog::POS, "%s: Wallet %d, locked wallet.\n", __func__, y);
-                    UninterruptibleSleep(short_delay);
                     continue;
                 }
 
@@ -361,7 +362,6 @@ void PoSMiner(NodeContext& node)
                         this_wallet->nLastCoinStakeSearchTime = nSearchTime + 60;
                     }
                     LogPrint(BCLog::POS, "%s: Wallet %d, low balance.\n", __func__, y);
-                    UninterruptibleSleep(short_delay);
                     continue;
                 }
 
@@ -408,7 +408,6 @@ void PoSMiner(NodeContext& node)
                         this_wallet->nLastCoinStakeSearchTime = nSearchTime + 60;
                     }
                     LogPrint(BCLog::POS, "%s: No outputs eligible to stake.\n", __func__);
-                    UninterruptibleSleep(short_delay);
                     continue;
                 }
                 // NoKernelFound is the ordinary outcome, and the wallet is staking
