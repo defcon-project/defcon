@@ -2722,8 +2722,10 @@ void OverviewPage::toggleCoinJoin(){
         };
 
         // A target that the wallet has chosen is asked for once, and again when it is a larger one. The default needs no question: it is what a
-        // version that chooses none has saved by itself.
-        int nAgreed{std::max(QSettings().value("nCoinJoinAutomaticConfirmed").toInt(), DEFAULT_COINJOIN_AMOUNT)};
+        // version that chooses none has saved by itself. Each wallet is asked for its own: what one of them may mix says nothing about another's
+        // money. The name is encoded, as QSettings takes a '/' in it for a group.
+        const QString agreed_key{"nCoinJoinAutomaticConfirmed_" + QString::fromLatin1(walletModel->getWalletName().toUtf8().toHex())};
+        int nAgreed{std::max(QSettings().value(agreed_key).toInt(), DEFAULT_COINJOIN_AMOUNT)};
         const auto target_agreed = [&] {
             while (still_off()) { // a command can start it while the question is open, and the target can grow
                 const interfaces::WalletMixingProgress chosen{walletModel->wallet().getMixingProgress()};
@@ -2737,7 +2739,7 @@ void OverviewPage::toggleCoinJoin(){
                             "You can set another target balance in Options.<br><br>Do you want to start mixing?").arg(strTarget),
                          m_privacy ? BitcoinUnits::formatWithUnit(nDisplayUnit, chosen.target, false, BitcoinUnits::SeparatorStyle::ALWAYS).remove(zeros) : QString())) return false;
                 nAgreed = nTarget;
-                QSettings().setValue("nCoinJoinAutomaticConfirmed", nTarget);
+                QSettings().setValue(agreed_key, nTarget);
             }
             return false;
         };
