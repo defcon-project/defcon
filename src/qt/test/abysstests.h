@@ -102,6 +102,7 @@ private Q_SLOTS:
     void overviewColumns();
     void transactionFilters();
     void fontsAfterDeletedWidgets();
+    void encryptionTellsOfBackups();
     void coinJoinHelp();
     void stakingCard();
     void stakingBanner();

@@ -149,7 +149,19 @@ void AskPassphraseDialog::accept()
                 } else {
                     assert(model != nullptr);
                     if (model->setWalletEncrypted(newpass1)) {
-                        if (model->wallet().hdEnabled()) {
+                        if (model->wallet().isDescriptorWallet()) {
+                            // Most of these have new descriptors from a new seed now (CWallet::EncryptWallet), which no earlier backup has, but not all:
+                            // one that was made blank keeps those that were imported. So this says what is true for each.
+                            QMessageBox::warning(this, tr("Wallet encrypted"),
+                                            "<qt>" +
+                                            tr("Your wallet is now encrypted. ") + encryption_reminder +
+                                             "<br><br><b>" +
+                                            tr("IMPORTANT: Make a new backup of your encrypted wallet now. Earlier backups may not cover new "
+                                            "receiving or change addresses. Encrypting your wallet does not protect the private keys in earlier "
+                                            "unencrypted backups. Securely destroy obsolete copies only after you have verified that your new "
+                                            "backup contains everything you need.") +
+                                            "</b></qt>");
+                        } else if (model->wallet().hdEnabled()) {
                             QMessageBox::warning(this, tr("Wallet encrypted"),
                                             "<qt>" +
                                             tr("Your wallet is now encrypted. ") + encryption_reminder +
