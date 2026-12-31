@@ -40,12 +40,17 @@ const char *DEFAULT_GUI_PROXY_HOST = "127.0.0.1";
 static const QString GetDefaultProxyAddress();
 
 #ifdef ENABLE_WALLET
-//! The saved mixing target. The automatic one is saved as the default of 1000, as versions without it have saved that by themselves: a
-//! target of 1000 that the user has set has a mark. Such a version goes on with 1000, where it would take a 0 for the smallest target.
+//! How the automatic mixing target is saved once the user has chosen it: a version without it reads the default of 1000, and writes that without the zero
+//! when the user sets it there. It does not know of the mark below, which stays as it was.
+static constexpr const char* AUTOMATIC_COINJOIN_AMOUNT_SAVED{"01000"};
+
+//! The saved mixing target. Versions without the automatic one have saved the default of 1000 by themselves, so that is the automatic one as long as there is
+//! no mark that the user has chosen a target. Such a version goes on with 1000, where it would take a 0 for the smallest target.
 static int SavedCoinJoinAmount(const QSettings& settings)
 {
-    const int amount = settings.value("nCoinJoinAmount").toInt();
-    if (amount == DEFAULT_COINJOIN_AMOUNT && !settings.value("fCoinJoinAmountSet").toBool()) return AUTOMATIC_COINJOIN_AMOUNT;
+    const QVariant saved = settings.value("nCoinJoinAmount");
+    const int amount = saved.toInt();
+    if (amount == DEFAULT_COINJOIN_AMOUNT && (!settings.contains("fCoinJoinAmountSet") || saved.toString() == AUTOMATIC_COINJOIN_AMOUNT_SAVED)) return AUTOMATIC_COINJOIN_AMOUNT;
     return std::max(amount, MIN_COINJOIN_AMOUNT); // also for a value that is no number, as before
 }
 #endif
@@ -780,7 +785,7 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
                 const bool automatic = value.toInt() == AUTOMATIC_COINJOIN_AMOUNT;
                 const int amount = std::max(value.toInt(), MIN_COINJOIN_AMOUNT);
                 node().coinJoinOptions().setAmount(automatic ? AUTOMATIC_COINJOIN_AMOUNT : amount);
-                settings.setValue("nCoinJoinAmount", automatic ? DEFAULT_COINJOIN_AMOUNT : amount);
+                settings.setValue("nCoinJoinAmount", automatic ? QVariant{QString{AUTOMATIC_COINJOIN_AMOUNT_SAVED}} : QVariant{amount});
                 settings.setValue("fCoinJoinAmountSet", !automatic);
                 Q_EMIT coinJoinAmountChanged();
             }
@@ -951,7 +956,7 @@ void OptionsModel::saveCoinJoinAmount(int amount)
     const bool changed = SavedCoinJoinAmount(settings) != amount;
     if (changed || !settings.contains("fCoinJoinAmountSet")) { // the user has chosen this one now, also where it is what was saved
         const bool automatic = amount == AUTOMATIC_COINJOIN_AMOUNT;
-        settings.setValue("nCoinJoinAmount", automatic ? DEFAULT_COINJOIN_AMOUNT : amount);
+        settings.setValue("nCoinJoinAmount", automatic ? QVariant{QString{AUTOMATIC_COINJOIN_AMOUNT_SAVED}} : QVariant{amount});
         settings.setValue("fCoinJoinAmountSet", !automatic);
     }
     if (changed) Q_EMIT coinJoinAmountChanged();
