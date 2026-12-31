@@ -698,8 +698,11 @@ void TransactionView::resendTx()
     QString hashQStr = selection.at(0).data(TransactionTableModel::TxHashRole).toString();
     hash.SetHex(hashQStr.toStdString());
 
-    // Abandon the wallet transaction over the walletModel
-    model->wallet().resendTransaction(hash);
+    // Send the wallet transaction again over the walletModel. One that a block has or InstantSend has locked by now is not sent again, either, and needs no message.
+    if (!model->wallet().resendTransaction(hash) && model->wallet().transactionCanBeResent(hash)) {
+        Q_EMIT message(tr("Not Sent Again"), tr("This transaction was not sent again. It stays in the list and may still be confirmed. If this is your payment, the failed attempt does not free its coins. Abandoning it does not call it back: if you pay again, you can pay twice."),
+            CClientUIInterface::MSG_WARNING);
+    }
 }
 
 void TransactionView::copyAddress()
