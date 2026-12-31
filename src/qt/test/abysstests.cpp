@@ -208,10 +208,10 @@ struct WalletFixture {
     //! The mock Berkeley database cannot be encrypted (its rewrite reloads an
     //! environment with no path); a wallet that will be, takes the dummy one.
     //! A legacy wallet without private keys has no key manager until something is imported (legacy_keys = false).
-    explicit WalletFixture(interfaces::Node& n, bool dummy_database = false, uint64_t wallet_flags = 0, bool legacy_keys = true) : node(n), previous(n.context())
+    explicit WalletFixture(interfaces::Node& n, bool dummy_database = false, uint64_t wallet_flags = 0, bool legacy_keys = true, const std::string& name = "") : node(n), previous(n.context())
     {
         node.setContext(&chain.m_node);
-        wallet = std::make_shared<CWallet>(node.context()->chain.get(), node.context()->coinjoin_loader.get(), "",
+        wallet = std::make_shared<CWallet>(node.context()->chain.get(), node.context()->coinjoin_loader.get(), name,
                                            dummy_database ? CreateDummyWalletDatabase() : CreateMockWalletDatabase());
         AddWallet(wallet);
         // The dummy database's cursor never reports its end: LoadWallet() would
@@ -15623,10 +15623,12 @@ void AbyssTests::coinJoinAsksForTarget()
     // 100000 DFCN, where it was 1000 before. The Start button says how much, and
     // asks, once for that much: Cancel starts nothing and the next press asks
     // again, Yes starts, and later starts ask only for a larger target. The
-    // target of 1000, and one that the user has set, start at once.
+    // target of 1000, and one that the user has set, start at once. A Yes is for
+    // the wallet that asked: another one asks for its own target.
     RestoreAppearance restore;
     Theme("Abyss");
-    const QString key{"nCoinJoinAutomaticConfirmed"};
+    const auto key_of = [](const QString& wallet) -> QString { return "nCoinJoinAutomaticConfirmed_" + QString::fromLatin1(wallet.toUtf8().toHex()); };
+    const QString key{key_of("")}; // of the wallet that the fixture makes, which has no name
     struct PutBack {
         interfaces::Node& node;
         const QString& key;
@@ -15651,7 +15653,7 @@ void AbyssTests::coinJoinAsksForTarget()
         uint32_t payments{0};
         bool mixing{false};
         std::function<void(int)> meanwhile; // is called with the number of the question that is open, before it is answered
-        Asked(interfaces::Node& node, CAmount coin) : fixture(node, /*dummy_database=*/true)
+        Asked(interfaces::Node& node, CAmount coin, const std::string& name = "") : fixture(node, /*dummy_database=*/true, /*wallet_flags=*/0, /*legacy_keys=*/true, name)
         {
             own.MakeNewKey(true);
             {
@@ -15742,6 +15744,30 @@ void AbyssTests::coinJoinAsksForTarget()
         QVERIFY2(later.isEmpty(), qPrintable(later.join('|')));
         QVERIFY(wallet.mixing);
         QCOMPARE(QSettings().value(key).toInt(), c.confirmed);
+        wallet.command(/*start=*/false);
+    }
+
+    // Another wallet, whose name has a '/' in it, beside the one that may mix 100000: it asks for its 10000, and once it has a Yes, no more. The other
+    // one's Yes stays as it was. One that a version before this change kept for all wallets counts for none.
+    {
+        const QString other_name{"b/c"}, other_key{key_of(other_name)}, common_key{"nCoinJoinAutomaticConfirmed"};
+        const auto forget = interfaces::MakeHandler([other_key, common_key] { for (const QString& name : {other_key, common_key}) QSettings().remove(name); });
+        QCOMPARE(QSettings().value(key).toInt(), 100000);
+        QSettings().remove(other_key);
+        QSettings().setValue(common_key, 100000);
+        m_node.coinJoinOptions().setAmount(AUTOMATIC_COINJOIN_AMOUNT);
+        Asked wallet(m_node, 150000 * COIN, other_name.toStdString());
+        QCOMPARE(wallet.fixture.model->getWalletName(), other_name);
+        const QStringList refused{wallet.press({no})};
+        QVERIFY2(refused.size() == 1 && plain(refused).contains("of 10000" + unit), qPrintable(plain(refused)));
+        QVERIFY(!wallet.mixing && !QSettings().contains(other_key));
+        QCOMPARE(wallet.press({yes}), refused);
+        QVERIFY(wallet.mixing);
+        wallet.command(/*start=*/false);
+        QCOMPARE(QSettings().value(other_key).toInt(), 10000);
+        QCOMPARE(QSettings().value(key).toInt(), 100000);
+        QCOMPARE(wallet.press({no}), QStringList());
+        QVERIFY(wallet.mixing);
         wallet.command(/*start=*/false);
     }
 
