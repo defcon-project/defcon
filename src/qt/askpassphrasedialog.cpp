@@ -149,39 +149,19 @@ void AskPassphraseDialog::accept()
                 } else {
                     assert(model != nullptr);
                     if (model->setWalletEncrypted(newpass1)) {
-                        if (model->wallet().isDescriptorWallet()) {
-                            // Most of these have new descriptors from a new seed now (CWallet::EncryptWallet), which no earlier backup has, but not all:
-                            // one that was made blank keeps those that were imported. So this says what is true for each.
-                            QMessageBox::warning(this, tr("Wallet encrypted"),
-                                            "<qt>" +
-                                            tr("Your wallet is now encrypted. ") + encryption_reminder +
-                                             "<br><br><b>" +
-                                            tr("IMPORTANT: Make a new backup of your encrypted wallet now. Earlier backups may not cover new "
-                                            "receiving or change addresses. Encrypting your wallet does not protect the private keys in earlier "
-                                            "unencrypted backups. Securely destroy obsolete copies only after you have verified that your new "
-                                            "backup contains everything you need.") +
-                                            "</b></qt>");
-                        } else if (model->wallet().hdEnabled()) {
-                            QMessageBox::warning(this, tr("Wallet encrypted"),
-                                            "<qt>" +
-                                            tr("Your wallet is now encrypted. ") + encryption_reminder +
-                                             "<br><br><b>" +
-                                            tr("IMPORTANT: Any previous backups you have made of your wallet file "
-                                            "should be replaced with the newly generated, encrypted wallet file. "
-                                            "Previous backups of the unencrypted wallet file contain the same HD seed and "
-                                            "still have full access to all your funds just like the new, encrypted wallet.") +
-                                            "</b></qt>");
-                        } else {
-                            QMessageBox::warning(this, tr("Wallet encrypted"),
-                                            "<qt>" +
-                                            tr("Your wallet is now encrypted. ") + encryption_reminder +
-                                             "<br><br><b>" +
-                                            tr("IMPORTANT: Any previous backups you have made of your wallet file "
-                                            "should be replaced with the newly generated, encrypted wallet file. "
-                                            "For security reasons, previous backups of the unencrypted wallet file "
-                                            "will become useless as soon as you start using the new, encrypted wallet.") +
-                                            "</b></qt>");
-                        }
+                        // This has to be true for every wallet (CWallet::EncryptWallet). A descriptor wallet that was not made blank has new descriptors
+                        // from a new seed now, and a legacy one without HD has new keys: no earlier backup has them. A legacy HD wallet keeps its seed: a
+                        // backup with it has the later keys, too, but a backup can be older than the seed, or than an imported key.
+                        QMessageBox::warning(this, tr("Wallet encrypted"),
+                                        "<qt>" +
+                                        tr("Your wallet is now encrypted. ") + encryption_reminder +
+                                         "<br><br><b>" +
+                                        tr("IMPORTANT: Make a new backup of your encrypted wallet now. Earlier backups may not cover new "
+                                        "receiving or change addresses. Encrypting your wallet does not protect earlier unencrypted backups: "
+                                        "whoever has one may be able to spend your coins, including those that you receive later. Securely "
+                                        "destroy obsolete copies only after you have verified that your new backup contains everything you "
+                                        "need.") +
+                                        "</b></qt>");
                     } else {
                         QMessageBox::critical(this, tr("Wallet encryption failed"),
                                              tr("Wallet encryption failed due to an internal error. Your wallet was not encrypted."));

@@ -15447,20 +15447,21 @@ void AbyssTests::coinJoinProgressWithoutInputs()
     }
 }
 
-// A legacy HD wallet keeps its seed when it is encrypted. A descriptor wallet gets new keys, which no earlier backup has, unless it was made blank and has
-// imported ones, whose flag it keeps: the window asks for a new backup of either, and does not say that the earlier ones have everything.
+// The window asks for a new backup of every wallet that it has encrypted, and says of the earlier ones only what is true for each: a legacy HD wallet keeps its
+// seed, one without HD gets new keys, and so does a descriptor wallet, unless it was made blank and has imported ones, whose flag it keeps.
 void AbyssTests::encryptionTellsOfBackups()
 {
-    for (const auto& [descriptors, blank] : {std::make_pair(false, false), std::make_pair(true, false), std::make_pair(true, true)}) {
+    struct Kind { bool descriptors; bool hd; bool blank; };
+    for (const auto& [descriptors, hd, blank] : {Kind{false, true, false}, Kind{false, false, false}, Kind{true, true, false}, Kind{true, true, true}}) {
         WalletFixture fixture(m_node, /*dummy_database=*/true, descriptors ? uint64_t{WALLET_FLAG_DESCRIPTORS} : uint64_t{0}, /*legacy_keys=*/!descriptors);
         if (descriptors) {
             LOCK(fixture.wallet->cs_wallet);
             fixture.wallet->SetupDescriptorScriptPubKeyMans();
             if (blank) fixture.wallet->SetWalletFlag(WALLET_FLAG_BLANK_WALLET);
-        } else {
+        } else if (hd) {
             fixture.wallet->GetOrCreateLegacyScriptPubKeyMan()->GenerateNewHDChain("", "");
         }
-        QVERIFY(fixture.model->wallet().hdEnabled());
+        QCOMPARE(fixture.model->wallet().hdEnabled(), hd);
         QCOMPARE(fixture.model->wallet().isLegacy(), !descriptors);
         const auto keys = [&] { return WITH_LOCK(fixture.wallet->cs_wallet, return fixture.wallet->GetActiveScriptPubKeyMans()); };
         const auto before = keys();
@@ -15490,8 +15491,8 @@ void AbyssTests::encryptionTellsOfBackups()
         QCOMPARE(fixture.model->getEncryptionStatus(), WalletModel::Locked);
         QCOMPARE(keys() == before, !descriptors || blank);
         QCOMPARE(said.size(), 1);
-        QVERIFY2(said.front().contains("contain the same HD seed") == !descriptors, qPrintable(said.front()));
-        QVERIFY2(said.front().contains("Make a new backup of your encrypted wallet now") == descriptors, qPrintable(said.front()));
+        for (const char* right : {"Make a new backup of your encrypted wallet now", "including those that you receive later"}) QVERIFY2(said.front().contains(right), qPrintable(said.front()));
+        for (const char* wrong : {"all your funds", "useless"}) QVERIFY2(!said.front().contains(wrong), qPrintable(said.front()));
     }
 }
 
