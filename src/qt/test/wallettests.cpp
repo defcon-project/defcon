@@ -27,6 +27,7 @@
 #include <qt/transactionview.h>
 #include <qt/walletmodel.h>
 #include <key_io.h>
+#include <node/interface_ui.h>
 #include <script/interpreter.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
@@ -51,6 +52,7 @@
 #include <QCheckBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTimer>
 #include <QVariant>
 #include <QVBoxLayout>
@@ -194,6 +196,39 @@ void TestGUI(interfaces::Node& node)
     QCOMPARE(transactionTableModel->rowCount({}), 107);
     QVERIFY(FindTx(*transactionTableModel, txid1).isValid());
     QVERIFY(FindTx(*transactionTableModel, txid2).isValid());
+
+    // A message tells of a transaction that the wallet does not send again, here for its fee; there is none for one that it sends.
+    {
+        CTxMemPool& mempool{*node.context()->mempool};
+        const auto known = [&] { return WITH_LOCK(mempool.cs, return mempool.exists(txid2)); };
+        QVERIFY(known());
+        {
+            const CTransactionRef tx{WITH_LOCK(wallet->cs_wallet, return wallet->mapWallet.at(txid2).tx)};
+            LOCK2(cs_main, mempool.cs);
+            mempool.removeRecursive(*tx, MemPoolRemovalReason::EXPIRY);
+        }
+        const QVariant date{QSettings().value("transactionDate")};
+        transactionView.chooseDate(TransactionView::All); // the blocks of the test are of 2020
+        QSignalSpy messages(&transactionView, &TransactionView::message);
+        const auto resend = [&] {
+            transactionView.focusTransaction(txid2);
+            return QMetaObject::invokeMethod(&transactionView, "resendTx", Qt::DirectConnection);
+        };
+        const CAmount limit{wallet->m_default_max_tx_fee};
+        for (const bool too_much : {true, false}) {
+            wallet->m_default_max_tx_fee = too_much ? 1 : limit;
+            QVERIFY(resend());
+            QCOMPARE(known(), !too_much);
+            QCOMPARE(messages.count(), 1);
+        }
+        // Nor is there one where it cannot be sent again any more, as when a block has it by then; here the wallet sends nothing at all.
+        wallet->SetBroadcastTransactions(false);
+        QVERIFY(!walletModel.wallet().transactionCanBeResent(txid2) && resend());
+        QCOMPARE(messages.count(), 1);
+        wallet->SetBroadcastTransactions(true);
+        if (date.isValid()) QSettings().setValue("transactionDate", date); else QSettings().remove("transactionDate");
+        QCOMPARE(messages.at(0).at(2).toUInt(), static_cast<unsigned int>(CClientUIInterface::MSG_WARNING));
+    }
 
     // Three coins are selected: one the wallet does not know (the first in the order of the outpoints), one that is
     // spent and one that is not. Only the spent one is unselected.
