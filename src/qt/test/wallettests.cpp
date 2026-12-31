@@ -1178,3 +1178,219 @@ void WalletTests::mixedPaymentWithChange()
     QVERIFY2(with_change.contains(shown(change.nValue) + " comes back to a change address of this wallet"), qPrintable(with_change));
     QCOMPARE(payment.mapValue.count("DS"), size_t{0});
 }
+
+void WalletTests::changeGoesWhereThePageSays()
+{
+    // Real payments, and where their change went: to the address in the field while its box is ticked and the coin control is shown,
+    // and to a new address of the wallet otherwise, whatever the option to keep the address says. Before, a kept address was used
+    // with the box unticked, too, even with an empty field once the option was off, and after a start without the coin control;
+    // and it was shown, but not used, after the coin control had been turned off and on again.
+#ifdef Q_OS_MAC
+    if (QApplication::platformName() == "minimal") QSKIP("As in walletTests()");
+#endif
+    TestChain100Setup test;
+    for (int i{0}; i < 60; ++i) test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    struct RestoreContext {
+        interfaces::Node& node;
+        NodeContext* previous;
+        ~RestoreContext() { node.setContext(previous); }
+    } restore{m_node, m_node.context()};
+    m_node.setContext(&test.m_node);
+    const auto wallet = std::make_shared<CWallet>(test.m_node.chain.get(), test.m_node.coinjoin_loader.get(), "change", CreateMockWalletDatabase());
+    AddWallet(wallet);
+    const auto wallet_cleanup = interfaces::MakeHandler([&wallet] { RemoveWallet(wallet, std::nullopt); });
+    wallet->LoadWallet();
+    CKey own_key, foreign_key;
+    own_key.MakeNewKey(true);
+    foreign_key.MakeNewKey(true);
+    const CBlockIndex* const tip{WITH_LOCK(::cs_main, return test.m_node.chainman->ActiveChain().Tip())};
+    {
+        auto spk_man = wallet->GetOrCreateLegacyScriptPubKeyMan();
+        LOCK2(wallet->cs_wallet, spk_man->cs_KeyStore);
+        QVERIFY(spk_man->AddKeyPubKey(test.coinbaseKey, test.coinbaseKey.GetPubKey()));
+        QVERIFY(spk_man->AddKeyPubKey(own_key, own_key.GetPubKey()));
+        wallet->SetLastBlockProcessed(tip->nHeight, tip->GetBlockHash());
+    }
+    {
+        WalletRescanReserver reserver(*wallet);
+        reserver.reserve();
+        QCOMPARE(wallet->ScanForWalletTransactions(Params().GetConsensus().hashGenesisBlock, 0, {}, reserver, true).status, CWallet::ScanResult::SUCCESS);
+    }
+    wallet->SetBroadcastTransactions(true);
+    const CTxDestination own{PKHash(own_key.GetPubKey())}, foreign{PKHash(foreign_key.GetPubKey())}, payee{PKHash()}, new_one{CNoDestination()};
+    const auto text = [](const CTxDestination& destination) { return QString::fromStdString(EncodeDestination(destination)); };
+
+    // The settings and the theme of the tests after this one
+    const QString key{"sCustomChangeAddress_" + QString::fromLatin1(QByteArray("change").toHex())};
+    std::vector<std::pair<QString, QVariant>> saved;
+    for (const QString& name : {QString("theme"), QString("fCoinControlFeatures"), QString("fKeepChangeAddress"), QString("sCustomChangeAddress"), key, QString(key + "_used")}) {
+        saved.emplace_back(name, QSettings().value(name));
+    }
+    const auto put_back = interfaces::MakeHandler([&saved] {
+        for (const auto& [name, value] : saved) if (value.isValid()) QSettings().setValue(name, value); else QSettings().remove(name);
+    });
+
+    // Answers the question about an address that is not the wallet's, and counts it
+    int questions{0};
+    auto answer{QMessageBox::Yes};
+    QTimer answers;
+    QObject::connect(&answers, &QTimer::timeout, [&] {
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            auto* box = qobject_cast<QMessageBox*>(widget);
+            if (!box || !box->isVisible() || box->inherits("SendConfirmationDialog")) continue;
+            ++questions;
+            box->button(answer)->click();
+        }
+    });
+    answers.start(5);
+
+    for (const char* const theme : {"Light", "Abyss"}) {
+        QSettings().setValue("theme", theme);
+        OptionsModel options;
+        ClientModel client(m_node, &options);
+        WalletModel model(interfaces::MakeWallet(wallet), client);
+        const auto set = [&](OptionsModel::OptionID option, bool on) { QVERIFY(options.setData(options.index(option, 0), on)); };
+        const auto coin_control = [&](bool on) { set(OptionsModel::CoinControlFeatures, on); };
+        const auto keep = [&](bool on) { set(OptionsModel::KeepChangeAddress, on); };
+        std::unique_ptr<SendCoinsDialog> page;
+        const auto start = [&] { // the page as after a start of the program
+            page.reset();
+            page = std::make_unique<SendCoinsDialog>();
+            page->setModel(&model);
+        };
+        const auto fresh = [&](bool kept) {
+            page.reset();
+            for (const QString& name : {QString("sCustomChangeAddress"), key, QString(key + "_used")}) QSettings().remove(name);
+            coin_control(true);
+            keep(kept);
+            start();
+        };
+        const auto box = [&] { return page->findChild<QCheckBox*>("checkBoxCoinControlChange"); };
+        const auto field = [&] { return page->findChild<QLineEdit*>("lineEditCoinControlChange"); };
+        const auto choose = [&](const CTxDestination& address) { // as the user does it
+            box()->setChecked(true);
+            field()->clear();
+            QTest::keyClicks(field(), text(address));
+        };
+        // Makes a payment. Its change goes to `expected`, or to an address that the wallet makes for it (new_one).
+        const auto pays = [&](const CTxDestination& expected) {
+            const bool ready{page->m_coin_control->destChange == expected};
+            const uint256 txid{SendCoins(*wallet, *page, payee, 3 * COIN)};
+            if (!test.m_node.mempool->exists(txid)) return false;
+            LOCK(wallet->cs_wallet);
+            const auto payment = wallet->mapWallet.find(txid);
+            if (payment == wallet->mapWallet.end() || payment->second.tx->vout.size() != 2) return false;
+            for (const CTxOut& out : payment->second.tx->vout) {
+                CTxDestination destination;
+                if (!ExtractDestination(out.scriptPubKey, destination) || destination == payee) continue;
+                if (!(expected == new_one)) return ready && destination == expected;
+                return ready && !(destination == own) && !(destination == foreign) && wallet->IsMine(out) == ISMINE_SPENDABLE;
+            }
+            return false;
+        };
+
+        // The page for mixed coins sends no change to the kept address. It takes it in any case, as before: without one the wallet would take a key for each
+        // payment. It asks nothing.
+        const auto mixed_page_has = [&](const CTxDestination& address) {
+            const int asked{questions};
+            SendCoinsDialog mixed{/*_fCoinJoin=*/true};
+            mixed.setModel(&model);
+            return mixed.m_coin_control->destChange == address && mixed.findChild<QCheckBox*>("checkBoxCoinControlChange")->isChecked() && questions == asked;
+        };
+
+        // Not kept: for one payment, and only with the box ticked
+        fresh(/*kept=*/false);
+        QVERIFY(pays(new_one));
+        choose(own);
+        QVERIFY(pays(own));
+        QVERIFY(!box()->isChecked() && field()->text().isEmpty());
+        QVERIFY(pays(new_one));
+        choose(own);
+        box()->setChecked(false);
+        QVERIFY(pays(new_one));
+
+        // Kept: for each payment while the box is ticked. Unticked, it stays in the field for later and is not used.
+        fresh(/*kept=*/true);
+        choose(own);
+        QVERIFY(pays(own));
+        QVERIFY(pays(own));
+        box()->setChecked(false);
+        QVERIFY(pays(new_one));
+        QVERIFY(!field()->isEnabled());
+        QCOMPARE(field()->text(), text(own));
+        start();
+        QVERIFY(!box()->isChecked() && !field()->isEnabled());
+        QCOMPARE(field()->text(), text(own));
+        QVERIFY(pays(new_one));
+        QVERIFY(mixed_page_has(own));
+        box()->setChecked(true);
+        QVERIFY(pays(own));
+        start();
+        QVERIFY(box()->isChecked());
+        QVERIFY(pays(own));
+        // Nor once it is no longer kept, when a payment empties the field
+        box()->setChecked(false);
+        keep(false);
+        QVERIFY(pays(new_one));
+        QVERIFY(field()->text().isEmpty());
+        QVERIFY(pays(new_one));
+
+        // Without the coin control nothing of it is on the page, and nothing is used, also after a start. With it the address is back.
+        fresh(/*kept=*/true);
+        choose(own);
+        coin_control(false);
+        QVERIFY(pays(new_one));
+        start();
+        QVERIFY(pays(new_one));
+        QVERIFY(mixed_page_has(own));
+        coin_control(true);
+        QVERIFY(box()->isChecked());
+        QCOMPARE(field()->text(), text(own));
+        QVERIFY(pays(own));
+        coin_control(true); // OK in the options says it again
+        QVERIFY(pays(own));
+
+        // Somebody else's address is asked about when it is chosen and at a start, not when it is given up, and not while the options are open
+        fresh(/*kept=*/true);
+        questions = 0;
+        choose(foreign);
+        QCOMPARE(questions, 1);
+        QVERIFY(pays(foreign));
+        box()->setChecked(false);
+        QCOMPARE(questions, 1);
+        QVERIFY(pays(new_one));
+        box()->setChecked(true);
+        QCOMPARE(questions, 2);
+        coin_control(false);
+        QVERIFY(pays(new_one));
+        coin_control(true);
+        QCOMPARE(questions, 2); // it was confirmed, and the box was ticked all the time
+        QVERIFY(pays(foreign));
+        start();
+        QCOMPARE(questions, 3);
+        QVERIFY(pays(foreign));
+        QVERIFY(mixed_page_has(foreign));
+        coin_control(false);
+        start();
+        QCOMPARE(questions, 3); // it is not used now
+        QVERIFY(pays(new_one));
+        QVERIFY(mixed_page_has(foreign));
+        coin_control(true);
+        QCOMPARE(questions, 3);
+        QVERIFY(!box()->isChecked()); // not confirmed since the start: not used until the user ticks the box
+        QCOMPARE(field()->text(), text(foreign));
+        QVERIFY(pays(new_one));
+        start(); // given up, it is asked about nowhere
+        QVERIFY(!box()->isChecked());
+        QCOMPARE(field()->text(), text(foreign));
+        QVERIFY(mixed_page_has(foreign));
+        QCOMPARE(questions, 3);
+        answer = QMessageBox::Cancel;
+        box()->setChecked(true);
+        QCOMPARE(questions, 4);
+        QVERIFY(field()->text().isEmpty());
+        QVERIFY(pays(new_one));
+        answer = QMessageBox::Yes;
+        page.reset();
+    }
+}

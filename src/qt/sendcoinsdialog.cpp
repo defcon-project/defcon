@@ -277,7 +277,8 @@ void SendCoinsDialog::setModel(WalletModel *_model)
         // Coin Control
         connect(_model->getOptionsModel(), &OptionsModel::displayUnitChanged, this, &SendCoinsDialog::coinControlUpdateLabels);
         connect(_model->getOptionsModel(), &OptionsModel::coinControlFeaturesChanged, this, &SendCoinsDialog::coinControlFeatureChanged);
-        ui->frameCoinControl->setVisible(_model->getOptionsModel()->getCoinControlFeatures());
+        m_coin_control_shown = _model->getOptionsModel()->getCoinControlFeatures();
+        ui->frameCoinControl->setVisible(m_coin_control_shown);
         coinControlUpdateLabels();
 
         connect(_model->getOptionsModel(), &OptionsModel::keepChangeAddressChanged, this, &SendCoinsDialog::keepChangeAddressChanged);
@@ -288,9 +289,8 @@ void SendCoinsDialog::setModel(WalletModel *_model)
         m_change_address_key = "sCustomChangeAddress_" + QString::fromLatin1(_model->getWalletName().toUtf8().toHex());
         const QVariant kept_address = settings.value(m_change_address_key, settings.value("sCustomChangeAddress"));
         if (fKeepChangeAddress && kept_address.isValid()) {
-            ui->checkBoxCoinControlChange->setChecked(true);
             ui->lineEditCoinControlChange->setText(kept_address.toString());
-            coinControlChangeEdited(ui->lineEditCoinControlChange->text());
+            ui->checkBoxCoinControlChange->setChecked(m_coin_control->IsUsingCoinJoin() || settings.value(m_change_address_key + "_used", true).toBool());
         }
 
         // fee section
@@ -341,6 +341,7 @@ SendCoinsDialog::~SendCoinsDialog()
     // The page for mixed coins, whose payments have no such change, was filled with the address that was kept at its start, and goes last: it would put that one back.
     if (fKeepChangeAddress && !m_change_address_key.isEmpty() && !m_coin_control->IsUsingCoinJoin()) {
         settings.setValue(m_change_address_key, ui->lineEditCoinControlChange->text());
+        settings.setValue(m_change_address_key + "_used", ui->checkBoxCoinControlChange->isChecked());
     }
     settings.setValue("fFeeSectionMinimized", fFeeMinimized);
     settings.setValue("nFeeRadio", ui->groupFee->checkedId());
@@ -1778,11 +1779,14 @@ void SendCoinsDialog::coinControlClipboardChange()
 void SendCoinsDialog::coinControlFeatureChanged(bool checked)
 {
     ui->frameCoinControl->setVisible(checked);
+    m_coin_control_shown = checked;
 
     if (!checked && model) { // coin control features disabled
         m_coin_control = std::make_unique<CCoinControl>(m_coin_control->nCoinType);
     }
 
+    // No question here: the options dialog is still open.
+    updateChangeAddress(/*ask=*/false);
     coinControlUpdateLabels();
 }
 
@@ -1800,27 +1804,32 @@ void SendCoinsDialog::coinControlButtonClicked()
 // Coin Control: checkbox custom change address
 void SendCoinsDialog::coinControlChangeChecked(int state)
 {
-    if (state == Qt::Unchecked && !fKeepChangeAddress)
-    {
-        m_coin_control->destChange = CNoDestination();
-        ui->labelCoinControlChangeLabel->clear();
-    }
-    else
-        // use this to re-validate an already entered address
-        coinControlChangeEdited(ui->lineEditCoinControlChange->text());
-
-    ui->lineEditCoinControlChange->setEnabled(state == Qt::Checked || fKeepChangeAddress);
+    if (state == Qt::Unchecked) m_foreign_change = CNoDestination();
+    updateChangeAddress(/*ask=*/true);
 }
 
 // Coin Control: custom change address changed
-void SendCoinsDialog::coinControlChangeEdited(const QString& text)
+void SendCoinsDialog::coinControlChangeEdited(const QString&)
 {
+    updateChangeAddress(/*ask=*/true);
+}
+
+void SendCoinsDialog::updateChangeAddress(bool ask)
+{
+    const bool chosen{ui->checkBoxCoinControlChange->isChecked()};
+    ui->lineEditCoinControlChange->setEnabled(chosen);
+    // Default to no change address until verified
+    m_coin_control->destChange = CNoDestination();
+    if (!chosen || !(m_coin_control_shown || m_coin_control->IsUsingCoinJoin())) {
+        // An address in the field is there for later. That it is kept (the option) does not mean that it is used.
+        ui->labelCoinControlChangeLabel->clear();
+        return;
+    }
     if (model && model->getAddressTableModel())
     {
-        // Default to no change address until verified
-        m_coin_control->destChange = CNoDestination();
         ui->labelCoinControlChangeLabel->setStyleSheet(GUIUtil::getThemedStyleQString(GUIUtil::ThemedStyle::TS_ERROR));
 
+        const QString text{ui->lineEditCoinControlChange->text()};
         const CTxDestination dest = DecodeDestination(text.toStdString());
 
         if (text.isEmpty()) // Nothing entered
@@ -1836,12 +1845,21 @@ void SendCoinsDialog::coinControlChangeEdited(const QString& text)
             if (!model->wallet().isSpendable(dest)) {
                 ui->labelCoinControlChangeLabel->setText(tr("Warning: Unknown change address"));
 
+                if (dest == m_foreign_change || m_coin_control->IsUsingCoinJoin()) { // confirmed already, or no change goes there
+                    m_coin_control->destChange = dest;
+                    return;
+                }
+                if (!ask) {
+                    ui->checkBoxCoinControlChange->setChecked(false);
+                    return;
+                }
+
                 // confirmation dialog
                 QMessageBox::StandardButton btnRetVal = QMessageBox::question(this, tr("Confirm custom change address"), tr("The address you selected for change is not part of this wallet. Any or all funds in your wallet may be sent to this address. Are you sure?"),
                     QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
 
                 if(btnRetVal == QMessageBox::Yes)
-                    m_coin_control->destChange = dest;
+                    m_coin_control->destChange = m_foreign_change = dest;
                 else
                 {
                     ui->lineEditCoinControlChange->setText("");

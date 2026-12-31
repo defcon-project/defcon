@@ -4142,7 +4142,7 @@ void AbyssTests::keptChangeAddress()
     }
     ordinary->findChild<QLineEdit*>("lineEditCoinControlChange")->setText(after);
     const QString key{"sCustomChangeAddress_" + QString::fromLatin1(fixture.model->getWalletName().toUtf8().toHex())};
-    const auto forget = interfaces::MakeHandler([key] { QSettings().remove(key); });
+    const auto forget = interfaces::MakeHandler([key] { for (const QString& name : {key, QString(key + "_used")}) QSettings().remove(name); });
     ordinary.reset();
     QCOMPARE(settings.value(key).toString(), after);
     mixed.reset();
@@ -4171,7 +4171,7 @@ void AbyssTests::keptChangeAddressOfEachWallet()
         for (const auto& [name, value] : {std::make_pair(QString("sCustomChangeAddress"), change), std::make_pair(QString("fKeepChangeAddress"), keep)}) {
             if (value.isValid()) QSettings().setValue(name, value); else QSettings().remove(name);
         }
-        for (const QString& name : {key, other_key}) QSettings().remove(name);
+        for (const QString& name : {key, other_key, QString(key + "_used"), QString(other_key + "_used")}) QSettings().remove(name);
     });
     const auto address = [](CWallet& wallet) { // of the wallet: the page asks about another one
         CKey own;
