@@ -447,6 +447,54 @@ void CoinJoinUiTests::savedTargetKept()
     OptionsButStartup started;
     started.setNode(m_node);
     QCOMPARE(QString::fromStdString(gArgs.GetArg("-coinjoinamount", "")), QString::number(AUTOMATIC_COINJOIN_AMOUNT));
+    // With -coinjoinautostart, where nobody is asked, that default is kept as a target of 1000 that the user has set, until the user chooses the automatic one.
+    const auto start = [&](const UniValue& by_itself, const char* given = nullptr) { // of the program; returns the target that it takes
+        gArgs.LockSettings([&](util::Settings& s) {
+            for (const char* name : {"coinjoinamount", "coinjoinautostart"}) s.forced_settings.erase(name);
+            if (!by_itself.isNull()) s.forced_settings["coinjoinautostart"] = by_itself;
+            if (given) s.forced_settings["coinjoinamount"] = given;
+        });
+        OptionsButStartup model;
+        model.setNode(m_node);
+        const int target{static_cast<int>(gArgs.GetArg("-coinjoinamount", -1))};
+        m_node.coinJoinOptions().setAmount(target);
+        return target;
+    };
+    const UniValue off, on{"1"};
+    const auto unmarked = [] { return !QSettings().contains("fCoinJoinAmountSet"); };
+    QCOMPARE(start(off), AUTOMATIC_COINJOIN_AMOUNT);
+    QCOMPARE(start(UniValue{0}), AUTOMATIC_COINJOIN_AMOUNT); // a number in settings.json: the wallet refuses it, not the window
+    QCOMPARE(start(on, "5000"), 5000); // the target that the user gives
+    QVERIFY(unmarked());
+    QCOMPARE(start(on), 1000);
+    QVERIFY(saved() == std::make_pair(1000, true));
+    const Shown kept = submit(std::nullopt);
+    QCOMPARE(kept.value, 1000);
+    QVERIFY2(!kept.running.contains(OptionsDialog::tr("Target balance")), qPrintable(kept.running));
+    QCOMPARE(start(off), 1000);
+    QCOMPARE(submit(AUTOMATIC_COINJOIN_AMOUNT).value, 1000);
+    QCOMPARE(m_node.coinJoinOptions().getAmount(), AUTOMATIC_COINJOIN_AMOUNT);
+    QVERIFY(saved() == std::make_pair(1000, false) && !unmarked());
+    QCOMPARE(start(on), AUTOMATIC_COINJOIN_AMOUNT);
+    QCOMPARE(start(off), AUTOMATIC_COINJOIN_AMOUNT);
+    // One that the user has set stays, whatever its size
+    for (const int target : {5000, 1000}) {
+        submit(target);
+        QCOMPARE(start(on), target);
+        QCOMPARE(start(off), target);
+    }
+    // The automatic one chosen on the page while it was only the saved default: it is a choice from then on
+    QSettings().setValue("nCoinJoinAmount", 1000);
+    QSettings().remove("fCoinJoinAmountSet");
+    QCOMPARE(start(off, "1000"), 1000);
+    QVERIFY(unmarked());
+    options.saveCoinJoinAmount(AUTOMATIC_COINJOIN_AMOUNT);
+    QVERIFY(saved() == std::make_pair(1000, false) && !unmarked());
+    QCOMPARE(start(on), AUTOMATIC_COINJOIN_AMOUNT);
+    // Where nobody has started mixing by itself, the first start of a new user has the automatic one, and with it 1000
+    for (const char* name : {"nCoinJoinAmount", "fCoinJoinAmountSet"}) QSettings().remove(name);
+    QCOMPARE(start(on), 1000);
+    gArgs.LockSettings([](util::Settings& s) { s.forced_settings.erase("coinjoinautostart"); });
     // Negated, it is listed as that: listed as 0 it would read as the automatic target.
     gArgs.LockSettings([](util::Settings& s) { s.forced_settings["coinjoinamount"] = UniValue{false}; });
     OptionsButStartup negated;
