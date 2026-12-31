@@ -489,7 +489,12 @@ void WalletView::backupWallet()
     if (filename.isEmpty())
         return;
 
-    if (!walletModel->wallet().backupWallet(filename.toLocal8Bit().data())) {
+#ifdef WIN32
+    const std::string path{filename.toStdString()}; // the wallet reads paths as UTF-8 there (fs::PathFromString), whatever the code page is
+#else
+    const std::string path{filename.toLocal8Bit().toStdString()};
+#endif
+    if (!walletModel->wallet().backupWallet(path)) {
         Q_EMIT message(tr("Backup Failed"), tr("There was an error trying to save the wallet data to %1.").arg(filename),
             CClientUIInterface::MSG_ERROR);
         }

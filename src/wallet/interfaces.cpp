@@ -162,7 +162,24 @@ public:
         return m_wallet->ChangeWalletPassphrase(old_wallet_passphrase, new_wallet_passphrase, error);
     }
     void abortRescan() override { m_wallet->AbortRescan(); }
-    bool backupWallet(const std::string& filename) override { return m_wallet->BackupWallet(filename); }
+    bool backupWallet(const std::string& filename) override
+    {
+        try {
+            // The copy still reads the name of a wallet that is a plain file in the code page of a Windows. Where that is the name of another file, or of none,
+            // there is no copy: it would not be one of this wallet.
+            const fs::path read{fs::PathFromString(m_wallet->GetDatabase().Filename())}, name{fs::PathFromString(m_wallet->GetName()).filename()};
+            std::error_code ec;
+            if (read.filename() != "wallet.dat" && std::filesystem::path(fs::PathToString(name)) != name && !std::filesystem::equivalent(read, read.parent_path() / name, ec)) {
+                m_wallet->WalletLogPrintf("Failed to create backup, error: the name of this wallet file cannot be read in the code page of the system\n");
+                return false;
+            }
+            return m_wallet->BackupWallet(filename);
+        } catch (const fs::filesystem_error& e) {
+            // A path that cannot even be looked at: the window says that the backup failed, and an exception there would end the program
+            m_wallet->WalletLogPrintf("Failed to create backup, error: %s\n", fsbridge::get_filesystem_error_message(e));
+            return false;
+        }
+    }
     bool autoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings) override
     {
         bool in_use{false}; // the GUI's thread does not wait for the database
