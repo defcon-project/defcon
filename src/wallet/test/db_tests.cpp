@@ -983,6 +983,193 @@ BOOST_AUTO_TEST_CASE(the_files_of_a_rewrite_are_not_backups)
     }
 }
 
+// A wallet in a folder of the wallets directory has its backups in the folder of that name among the backups, if there is one. Without it they go to the
+// backups folder, under a name that no other wallet's backup has. Before, no copy could be made then, and that turned the backups of every wallet off.
+BOOST_AUTO_TEST_CASE(a_wallet_in_a_folder_is_backed_up_too)
+{
+    for (const bool loading : {false, true}) {
+        BOOST_TEST_CONTEXT((loading ? "before it is loaded" : "while it is open"))
+        {
+            const fs::path dir = gArgs.GetDataDirNet() / (loading ? "folder_loading" : "folder_open");
+            const fs::path backups{dir / "backups"}, folder{backups / "masternodes"}, wallet_dir{dir / "wallets" / "masternodes" / "one"};
+            const ForcedBackupsDir forced{backups};
+            const KeepBackups keep{1};
+            auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(wallet_dir), FILE_NAME)};
+            WriteFourRecords(*database);
+            CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "masternodes/one", std::move(database));
+            const auto back_up = [&] {
+                bilingual_str error;
+                std::vector<bilingual_str> warnings;
+                bool made{false};
+                const bool done{wallet.AutoBackupWallet(loading ? wallet_dir / FILE_NAME : fs::path{}, error, warnings, &made)};
+                BOOST_CHECK(done && made && error.empty() && warnings.empty());
+                BOOST_CHECK_EQUAL(nWalletBackups, 1);
+            };
+            // Its older backups and another wallet's stay
+            fs::create_directories(backups);
+            const std::set<std::string> others{"masternodes%2Fone.2001-01-01-00-00.dat", "masternodes%2Fone.2001-01-01-01-00.dat", "one.2001-01-01-00-00"};
+            for (const std::string& name : others) std::ofstream{backups / fs::PathFromString(name)} << name;
+            back_up();
+            std::set<std::string> names{NamesIn(backups)};
+            for (const std::string& name : others) BOOST_CHECK_EQUAL(names.erase(name), 1U);
+            BOOST_CHECK_EQUAL(names.size(), 1U);
+            for (const std::string& name : names) BOOST_CHECK(name.rfind("masternodes%2Fone.2", 0) == 0 && name.size() == std::string{"masternodes%2Fone.2001-01-01-00-00-00.dat"}.size());
+
+            fs::create_directories(folder);
+            back_up();
+            BOOST_CHECK_EQUAL(NamesIn(folder).size(), 1U);
+            for (const std::string& name : NamesIn(folder)) BOOST_CHECK(name.rfind("one.2", 0) == 0);
+        }
+    }
+}
+
+// Names of wallets that lead elsewhere or look alike: each wallet's backup is a file of its own in the backups folder, and nothing is made anywhere else. A
+// backup that is left for later, as the database is in use, is no failed one.
+BOOST_AUTO_TEST_CASE(backups_of_wallets_in_folders_do_not_meet)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "folder_names";
+    const fs::path backups{dir / "backups"};
+    const ForcedBackupsDir forced{backups};
+    const KeepBackups keep{2};
+    fs::create_directories(backups);
+    size_t files{0};
+    for (const std::string name : {"a/b_c", "a_b/c", "a/b/c", "a%2Fb/c", "../out/one", "one/", "one.2001-01-01-00-00/two"}) {
+        BOOST_TEST_CONTEXT(name)
+        {
+            auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir / "wallets" / fs::PathFromString(strprintf("%d", files))), FILE_NAME)};
+            WriteFourRecords(*database);
+            CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, name, std::move(database));
+            auto batch{wallet.GetDatabase().MakeBatch()};
+            for (const bool in_use : {true, false}) {
+                if (!in_use) batch.reset();
+                bilingual_str error;
+                std::vector<bilingual_str> warnings;
+                bool made{in_use}, busy{!in_use};
+                BOOST_CHECK_EQUAL(wallet.AutoBackupWallet("", error, warnings, &made, &busy), !in_use);
+                BOOST_CHECK_EQUAL(made, !in_use);
+                BOOST_CHECK_EQUAL(busy, in_use);
+                BOOST_CHECK(warnings.empty());
+                BOOST_CHECK_EQUAL(nWalletBackups, 2);
+                BOOST_CHECK_EQUAL(NamesIn(backups).size(), in_use ? files : files + 1);
+            }
+            ++files;
+        }
+    }
+    BOOST_CHECK((NamesIn(dir) == std::set<std::string>{"backups", "wallets"}));
+    for (const auto& entry : fs::directory_iterator(backups)) BOOST_CHECK(fs::is_regular_file(entry.path()));
+}
+
+// The backup of a wallet in a folder overwrites nothing: a file, a link that leads nowhere, or the folder of another wallet, that has its very name stays as
+// it is, and the copy fails, as it did. One whose name would get too long is no failed one, either, as long as the database is in use: it is left for later.
+BOOST_AUTO_TEST_CASE(the_backup_of_a_wallet_in_a_folder_overwrites_nothing)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "folder_place";
+    const fs::path backups{dir / "backups"}, place{backups / "a%2Fone.2026-01-01-00-00-00.dat"}, nowhere{dir / "nowhere"};
+    const ForcedBackupsDir forced{backups};
+    SetMockTime(1767225600); // 2026-01-01 00:00:00
+    const auto wallet_of = [&](const std::string& name, const std::string& wallet_dir) {
+        auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir / "wallets" / fs::PathFromString(wallet_dir)), FILE_NAME)};
+        WriteFourRecords(*database);
+        return std::make_unique<CWallet>(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, name, std::move(database));
+    };
+    bilingual_str error;
+    std::vector<bilingual_str> warnings;
+    std::vector<std::string> cases{"nothing", "file", "folder"};
+#ifndef WIN32
+    cases.push_back("link");
+#endif
+    for (const bool loading : {false, true}) {
+        for (const std::string& there : cases) {
+            BOOST_TEST_CONTEXT(there << (loading ? " before it is loaded" : " while it is open"))
+            {
+                const KeepBackups keep{2};
+                fs::remove_all(backups);
+                fs::create_directories(backups);
+                const fs::path data{there == "folder" ? fs::path{place / fs::PathFromString(FILE_NAME)} : place};
+                if (there == "folder") fs::create_directories(place);
+                if (there == "link") fs::create_symlink(nowhere, place);
+                if (there == "file" || there == "folder") std::ofstream{data} << "another";
+                const std::string wallet_dir{there + (loading ? "_loading" : "_open")};
+                const auto wallet{wallet_of("a/one", wallet_dir)};
+                const fs::path wallet_path{loading ? fs::path{dir / "wallets" / fs::PathFromString(wallet_dir) / FILE_NAME} : fs::path{}};
+                BOOST_CHECK_EQUAL(wallet->AutoBackupWallet(wallet_path, error, warnings), there == "nothing");
+                BOOST_CHECK_EQUAL(nWalletBackups, there == "nothing" ? 2 : -1);
+                if (there == "file" || there == "folder") BOOST_CHECK_EQUAL(FileBytes(data), "another");
+                if (there == "nothing") BOOST_CHECK(fs::is_regular_file(place) && FileBytes(place) != "another");
+                BOOST_CHECK(!fs::exists(nowhere));
+                BOOST_CHECK_EQUAL(NamesIn(backups).size(), 1U);
+            }
+        }
+    }
+#ifndef WIN32
+    const KeepBackups keep{2};
+    const auto wallet{wallet_of("a/" + std::string(230, 'b'), "long")};
+    const auto batch{wallet->GetDatabase().MakeBatch()};
+    warnings.clear();
+    bool made{true}, busy{false};
+    BOOST_CHECK(!wallet->AutoBackupWallet("", error, warnings, &made, &busy, /*early=*/true));
+    BOOST_CHECK(!made && busy && warnings.empty());
+    BOOST_CHECK_EQUAL(nWalletBackups, 2);
+#endif
+    SetMockTime(0);
+}
+
+// The second place is for wallets in a folder of the wallets directory only: one that was loaded by its full path has its backups beside it or none.
+BOOST_AUTO_TEST_CASE(a_wallet_loaded_by_its_full_path_has_no_other_place)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "folder_full_path";
+    const fs::path backups{dir / "backups"}, away{dir / "away"};
+    const ForcedBackupsDir forced{backups};
+    auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir / "wallets" / "one"), FILE_NAME)};
+    WriteFourRecords(*database);
+    CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, fs::PathToString(away / "one"), std::move(database));
+    for (const bool there : {false, true}) {
+        BOOST_TEST_CONTEXT((there ? "with its folder" : "without its folder"))
+        {
+            const KeepBackups keep{2};
+            if (there) fs::create_directories(away);
+            bilingual_str error;
+            std::vector<bilingual_str> warnings;
+            BOOST_CHECK_EQUAL(wallet.AutoBackupWallet("", error, warnings), there);
+            BOOST_CHECK_EQUAL(nWalletBackups, there ? 2 : -1);
+            BOOST_CHECK_EQUAL(NamesIn(backups).size(), 0U);
+            if (there) BOOST_CHECK_EQUAL(NamesIn(away).size(), 1U);
+        }
+    }
+}
+
+// Somebody begins to use the database after the first copy has failed: the backup is left for later, as if it had been in use from the start.
+BOOST_AUTO_TEST_CASE(a_backup_in_a_folder_waits_for_a_database_in_use)
+{
+    struct BusyAfterTheFirstCopy : public BerkeleyDatabase {
+        using BerkeleyDatabase::BerkeleyDatabase;
+        mutable int m_copies{0};
+        std::optional<bool> TryBackup(const std::string& dest) const override
+        {
+            const auto copied{BerkeleyDatabase::TryBackup(dest)};
+            if (++m_copies == 1) const_cast<BusyAfterTheFirstCopy*>(this)->AddRef();
+            return copied;
+        }
+    };
+    const fs::path dir = gArgs.GetDataDirNet() / "folder_busy";
+    const fs::path backups{dir / "backups"};
+    const ForcedBackupsDir forced{backups};
+    const KeepBackups keep{2};
+    auto database{std::make_unique<BusyAfterTheFirstCopy>(GetBerkeleyEnv(dir / "wallets" / "one"), FILE_NAME)};
+    WriteFourRecords(*database);
+    CWallet wallet(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "masternodes/one", std::move(database));
+    for (const bool later : {false, true}) {
+        if (later) wallet.GetDatabase().RemoveRef();
+        bilingual_str error;
+        std::vector<bilingual_str> warnings;
+        bool made{!later}, busy{later};
+        BOOST_CHECK_EQUAL(wallet.AutoBackupWallet("", error, warnings, &made, &busy), later);
+        BOOST_CHECK(made == later && busy == !later && warnings.empty());
+        BOOST_CHECK_EQUAL(nWalletBackups, 2);
+        BOOST_CHECK_EQUAL(NamesIn(backups).size(), later ? 1U : 0U);
+    }
+}
+
 // The new backup is never the one that is removed, also when the clock was set back and an older one has a later time. One with the seconds in its
 // name is counted as the others are.
 BOOST_AUTO_TEST_CASE(the_new_backup_is_kept_after_the_clock_was_set_back)
