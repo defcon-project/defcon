@@ -274,7 +274,7 @@ class CStakeWallet
             params = paramsIn;
         }
 
-        bool CanStake() { return staking; }
+        bool CanStake() const { return staking; }
         void StakingEnabled() { staking = true; }
         void StakingDisabled() { staking = false; }
 
@@ -293,8 +293,24 @@ class CStakeWallet
             return m_wallet.lock();
         }
 
+        /**
+         * Whether the entry is of this very wallet. Its name does not say so: a
+         * wallet that was closed and opened again, or another one of that name,
+         * is a new wallet, whose staking nobody has switched on.
+         *
+         * Compares who owns the wallet, which is safe after it is gone, and
+         * takes no reference: the last one would release the wallet here, under
+         * the lock of the staking list.
+         */
+        bool IsOf(const std::shared_ptr<CWallet>& wallet) const {
+            return !m_wallet.owner_before(wallet) && !wallet.owner_before(m_wallet);
+        }
+
+        //! The wallet is closed; the entry stays until the list is made anew.
+        bool IsGone() const { return m_wallet.expired(); }
+
         // Captured at construction: an entry can outlive the wallet it points
-        // to, so identity checks must not go through the pointer.
+        // to, and is still listed under its name then.
         const std::string& GetName() const { return name; }
 
         /**
