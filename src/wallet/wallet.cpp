@@ -6721,8 +6721,9 @@ static bool IsAutoBackupOf(const std::string& filename, const std::string& walle
 
 //! Where the backup of a wallet in a folder ("masternodes/one") goes if its copy has failed because the backups have no folder of that name: to the backups
 //! folder itself, with the separators written out, "masternodes%2Fone.2026-12-30-10-00-30.dat". The time has the seconds, and the ending keeps the file out of
-//! every wallet's clean-up. Nothing for a wallet that is in no folder or was loaded by its full path, and nothing if the folder is there, as the copy has failed
-//! for another reason then.
+//! every wallet's clean-up. Whatever has that name already stays, as the copy that a wallet got when it was loaded within the same second, and the new one gets a
+//! number, "-2.dat". Nothing for a wallet that is in no folder or was loaded by its full path, and nothing if the folder is there, as the copy has failed for
+//! another reason then.
 static std::optional<fs::path> BackupWithoutFolder(const fs::path& failed, const fs::path& backups, const std::string& wallet_name, const std::string& time)
 {
     const fs::path path{fs::PathFromString(wallet_name)};
@@ -6737,7 +6738,11 @@ static std::optional<fs::path> BackupWithoutFolder(const fs::path& failed, const
             name += c;
         }
     }
-    return backups / fs::PathFromString(name + time + ".dat");
+    fs::path place{backups / fs::PathFromString(name + time + ".dat")};
+    for (int n{2}; n < 10 && fs::symlink_status(place, error).type() != fs::file_type::not_found; ++n) {
+        place = backups / fs::PathFromString(strprintf("%s%s-%d.dat", name, time, n));
+    }
+    return place;
 }
 
 bool CWallet::AutoBackupWallet(const fs::path& wallet_path, bilingual_str& error_string, std::vector<bilingual_str>& warnings, bool* made_out, bool* in_use, bool early)

@@ -1079,7 +1079,8 @@ BOOST_AUTO_TEST_CASE(backups_of_wallets_in_folders_do_not_meet)
 }
 
 // The backup of a wallet in a folder overwrites nothing: a file, a link that leads nowhere, or the folder of another wallet, that has its very name stays as
-// it is, and the copy fails, as it did. One whose name would get too long is no failed one, either, as long as the database is in use: it is left for later.
+// it is, and the copy gets a number. So does every other one of the same second. Only where all names are taken it fails, as it did.
+// One whose name would get too long is no failed one, either, as long as the database is in use: it is left for later.
 BOOST_AUTO_TEST_CASE(the_backup_of_a_wallet_in_a_folder_overwrites_nothing)
 {
     const fs::path dir = gArgs.GetDataDirNet() / "folder_place";
@@ -1111,12 +1112,25 @@ BOOST_AUTO_TEST_CASE(the_backup_of_a_wallet_in_a_folder_overwrites_nothing)
                 const std::string wallet_dir{there + (loading ? "_loading" : "_open")};
                 const auto wallet{wallet_of("a/one", wallet_dir)};
                 const fs::path wallet_path{loading ? fs::path{dir / "wallets" / fs::PathFromString(wallet_dir) / FILE_NAME} : fs::path{}};
-                BOOST_CHECK_EQUAL(wallet->AutoBackupWallet(wallet_path, error, warnings), there == "nothing");
-                BOOST_CHECK_EQUAL(nWalletBackups, there == "nothing" ? 2 : -1);
+                const auto numbered = [&](int n) -> fs::path { return backups / fs::PathFromString(strprintf("a%%2Fone.2026-01-01-00-00-00-%d.dat", n)); };
+                size_t copies{0};
+                for (int n{there == "nothing" ? 1 : 2}; n < 10; ++n) {
+                    BOOST_CHECK(wallet->AutoBackupWallet(wallet_path, error, warnings));
+                    BOOST_CHECK_EQUAL(nWalletBackups, 2);
+                    const fs::path copy{n == 1 ? place : numbered(n)};
+                    BOOST_CHECK(fs::is_regular_file(copy) && FileBytes(copy).size() > 4096);
+                    BOOST_CHECK_EQUAL(NamesIn(backups).size(), ++copies + (there == "nothing" ? 0 : 1));
+                }
+                BOOST_CHECK(warnings.empty());
+                std::ofstream{numbered(9)} << "taken";
+                BOOST_CHECK(!wallet->AutoBackupWallet(wallet_path, error, warnings));
+                BOOST_CHECK_EQUAL(nWalletBackups, -1);
+                BOOST_CHECK_EQUAL(warnings.size(), 1U);
+                warnings.clear();
+                BOOST_CHECK_EQUAL(FileBytes(numbered(9)), "taken");
                 if (there == "file" || there == "folder") BOOST_CHECK_EQUAL(FileBytes(data), "another");
-                if (there == "nothing") BOOST_CHECK(fs::is_regular_file(place) && FileBytes(place) != "another");
                 BOOST_CHECK(!fs::exists(nowhere));
-                BOOST_CHECK_EQUAL(NamesIn(backups).size(), 1U);
+                BOOST_CHECK_EQUAL(NamesIn(backups).size(), 9U);
             }
         }
     }
