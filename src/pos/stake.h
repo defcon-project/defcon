@@ -96,6 +96,13 @@ struct CoinstakePlan
  */
 bool EnsureCoinstakeDescriptors(CWallet& wallet);
 
+/**
+ * Whether the wallet knows the script that a coinstake with this kernel pays to as its own. If not, the stake would leave its balance, as a
+ * payment to somebody else. A descriptor wallet gets these scripts when its staking is switched on, for the keys that it has then; those of the
+ * addresses that it has given out since are added here.
+ */
+bool KnowsCoinstakeScript(CWallet& wallet, const CScript& kernel_script, const CScript& coinstake_script) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet);
+
 /** Why a coin is, or is not, available to the staking loop. */
 enum class StakeEligibility {
     Eligible,

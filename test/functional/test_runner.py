@@ -176,6 +176,7 @@ BASE_SCRIPTS = [
     'feature_pos_stake_combine.py --descriptors',
     'feature_pos_stake_combine.py --legacy-wallet',
     'feature_pos_stake_combine.py --legacy-wallet --key-only',
+    'feature_pos_staking_late_keys.py --descriptors',
     'feature_pos_fee_source.py --descriptors',
     'feature_pos_fee_source.py --legacy-wallet',
     'feature_pos_staking_exclusion.py --descriptors',

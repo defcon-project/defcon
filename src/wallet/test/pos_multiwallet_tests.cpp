@@ -5,6 +5,7 @@
 #include <chainparams.h>
 #include <context.h>
 #include <interfaces/wallet.h>
+#include <key_io.h>
 #include <logging.h>
 #include <pos/minter.h>
 #include <pos/stake.h>
@@ -558,6 +559,82 @@ BOOST_AUTO_TEST_CASE(coinstake_descriptors_refuse_a_wallet_that_cannot_provide_t
 
         BOOST_CHECK(EnsureCoinstakeDescriptors(*wallet));
     }
+}
+
+// Switching staking on teaches a descriptor wallet what its coinstakes pay to, for the keys that it has then. It gives out more addresses afterwards than it
+// had made, and a coin at one of them wins: the scripts follow, for addresses that are given out and for change, and no address comes twice. Before, the
+// stake left the balance. A key whose descriptor came since then, by an import or with the encryption of the wallet, waits until staking is switched on again.
+BOOST_AUTO_TEST_CASE(coinstake_scripts_follow_the_addresses)
+{
+    struct ForcedKeyPool {
+        ForcedKeyPool() { gArgs.ForceSetArg("-keypool", "5"); }
+        ~ForcedKeyPool() { gArgs.ForceRemoveArg("keypool"); }
+    } forced_key_pool;
+    CWallet wallet(m_node.chain.get(), m_node.coinjoin_loader.get(), "pos-late-keys", CreateDummyWalletDatabase());
+    wallet.SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    LOCK(wallet.cs_wallet);
+    wallet.SetupDescriptorScriptPubKeyMans();
+
+    using Scripts = std::pair<CScript, CScript>; // of the coin, and of what its coinstake pays to
+    const auto next = [&](bool change) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet) {
+        CTxDestination destination;
+        bilingual_str error;
+        BOOST_REQUIRE(change ? wallet.GetNewChangeDestination(destination, error) : wallet.GetNewDestination("", destination, error));
+        const CScript script{GetScriptForDestination(destination)};
+        CPubKey key;
+        BOOST_REQUIRE(wallet.GetSolvingProvider(script)->GetPubKey(ToKeyID(std::get<PKHash>(destination)), key));
+        return Scripts{script, GetScriptForRawPubKey(key)};
+    };
+    const auto knows = [&](const Scripts& scripts) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet) { return KnowsCoinstakeScript(wallet, scripts.first, scripts.second); };
+    const auto is_mine = [&](const Scripts& scripts) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet) { return (wallet.IsMine(scripts.second) & ISMINE_SPENDABLE) != 0; };
+    const auto managers = [&]() EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet) { return wallet.GetAllScriptPubKeyMans().size(); };
+
+    // Staking was never switched on: asking adds nothing
+    std::vector<Scripts> coins{next(/*change=*/false), next(/*change=*/true)};
+    for (const Scripts& coin : coins) BOOST_CHECK(!knows(coin));
+    BOOST_CHECK_EQUAL(managers(), 2U);
+
+    BOOST_REQUIRE(EnsureCoinstakeDescriptors(wallet));
+    BOOST_CHECK_EQUAL(managers(), 4U);
+    for (const Scripts& coin : coins) BOOST_CHECK(is_mine(coin) && knows(coin));
+    for (const bool change : {false, true}) {
+        for (int i{0}; i < 12; ++i) coins.push_back(next(change));
+        BOOST_CHECK(!is_mine(coins.back()));
+        BOOST_CHECK(knows(coins.back()));
+        for (const Scripts& coin : coins) BOOST_CHECK(is_mine(coin));
+        const Scripts fresh{next(change)};
+        BOOST_CHECK(std::find(coins.begin(), coins.end(), fresh) == coins.end());
+        coins.push_back(fresh);
+    }
+    BOOST_CHECK_EQUAL(managers(), 4U);
+
+    // A key that is imported while staking is on
+    CKey key;
+    key.MakeNewKey(/*fCompressed=*/true);
+    const Scripts imported{GetScriptForDestination(PKHash(key.GetPubKey())), GetScriptForRawPubKey(key.GetPubKey())};
+    BOOST_CHECK(!knows(imported)); // somebody else's
+    FlatSigningProvider keys;
+    std::string error;
+    WalletDescriptor descriptor(Parse("pkh(" + EncodeSecret(key) + ")", keys, error, /*require_checksum=*/false), /*creation_time=*/0, 0, 0, 0);
+    BOOST_REQUIRE(wallet.AddWalletDescriptor(descriptor, keys, /*label=*/"", /*internal=*/false) != nullptr);
+    BOOST_CHECK(!knows(imported));
+    BOOST_CHECK_EQUAL(managers(), 5U);
+    BOOST_REQUIRE(EnsureCoinstakeDescriptors(wallet));
+    BOOST_CHECK(knows(imported));
+    BOOST_CHECK_EQUAL(managers(), 6U);
+
+    // Encryption gives the wallet new keys, and the old ones stay
+    BOOST_REQUIRE(wallet.EncryptWallet("pos-late-keys"));
+    BOOST_REQUIRE(wallet.Unlock("pos-late-keys", /*fForMixingOnly=*/true));
+    BOOST_CHECK_EQUAL(managers(), 8U);
+    const Scripts encrypted{next(/*change=*/false)};
+    BOOST_CHECK(!knows(encrypted));
+    BOOST_CHECK_EQUAL(managers(), 8U);
+    BOOST_REQUIRE(EnsureCoinstakeDescriptors(wallet));
+    BOOST_CHECK(knows(encrypted));
+    BOOST_CHECK_EQUAL(managers(), 10U);
+    for (const Scripts& coin : coins) BOOST_CHECK(knows(coin));
+    BOOST_CHECK(knows(imported));
 }
 
 // A wallet unlocked for mixing only holds its keys, so whatever asks it to sign a spend -- the send

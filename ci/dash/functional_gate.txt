@@ -145,6 +145,7 @@
 39   wallet_import_rescan.py                # importaddress, importpubkey, importprivkey and importmulti, with and without rescan, and a key timestamp past the rescan window
 35   rpc_blockchain.py                      # the chain calls: chain info, transaction statistics, the UTXO set summary, headers, block verbosity, the hash rate
 35   wallet_staking_info_multiwallet.py     # getstakinginfo with seven wallets: each row stays its wallet's while the staking list is rebuilt; both wallets
+40   feature_pos_staking_late_keys.py       # a descriptor wallet stakes a coin only if it will know what comes back: addresses past the key pool stake, keys from an import or the encryption only after staking is switched on again
 35   p2p_coinjoin_dfcn_mix.py               # two wallets mix a DFCN-scale amount through a masternode from U, each new coin one round; a 70243 peer is offered and sent the DSTX, a 70242 (v23.0.0) peer neither, and its request for it is not found
 40   p2p_coinjoin_dfcn_old_mix.py           # between H and U two wallets mix 1.00001 through a masternode while each holds a free and a user-locked 1000.01 candidate, both untouched; a 70243 and a 70242 (v23.0.0) peer both get the old DSTX; a second old session accepted before U still mixes 1.00001 above U
 40   p2p_coinjoin_collateral_release.py     # a mixing wallet that cannot reach the masternode it picked frees its collateral, but not a lock the user set on it meanwhile
