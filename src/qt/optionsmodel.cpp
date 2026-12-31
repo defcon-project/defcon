@@ -50,6 +50,18 @@ static int SavedCoinJoinAmount(const QSettings& settings)
 }
 #endif
 
+#ifdef ENABLE_WALLET
+//! Whether mixing starts by itself. A value that is no truth value, as a number in settings.json, ends the start only where the wallet reads it.
+static bool MixingStartsByItself()
+{
+    try {
+        return gArgs.GetBoolArg("-coinjoinautostart", DEFAULT_COINJOIN_AUTOSTART);
+    } catch (const std::runtime_error&) {
+        return false;
+    }
+}
+#endif
+
 OptionsModel::OptionsModel(QObject *parent, bool resetSettings) :
     QAbstractListModel(parent)
 {
@@ -296,6 +308,9 @@ void OptionsModel::Init(bool resetSettings)
 
     if (!settings.contains("nCoinJoinAmount"))
         settings.setValue("nCoinJoinAmount", DEFAULT_COINJOIN_AMOUNT);
+    // Mixing that starts by itself asks nobody: a target of 1000 that has no mark at all, as no one has chosen any, is kept as if the user had set it.
+    if (!settings.contains("fCoinJoinAmountSet") && settings.value("nCoinJoinAmount").toInt() == DEFAULT_COINJOIN_AMOUNT &&
+        !gArgs.IsArgSet("-coinjoinamount") && MixingStartsByItself()) settings.setValue("fCoinJoinAmountSet", true);
     if (!gArgs.SoftSetArg("-coinjoinamount", ToString(SavedCoinJoinAmount(settings))))
         addOverriddenOption("-coinjoinamount");
 
@@ -932,12 +947,14 @@ void OptionsModel::emitCoinJoinEnabledChanged()
 #ifdef ENABLE_WALLET
 void OptionsModel::saveCoinJoinAmount(int amount)
 {
-    if (QSettings settings; SavedCoinJoinAmount(settings) != amount) {
+    QSettings settings;
+    const bool changed = SavedCoinJoinAmount(settings) != amount;
+    if (changed || !settings.contains("fCoinJoinAmountSet")) { // the user has chosen this one now, also where it is what was saved
         const bool automatic = amount == AUTOMATIC_COINJOIN_AMOUNT;
         settings.setValue("nCoinJoinAmount", automatic ? DEFAULT_COINJOIN_AMOUNT : amount);
         settings.setValue("fCoinJoinAmountSet", !automatic);
-        Q_EMIT coinJoinAmountChanged();
     }
+    if (changed) Q_EMIT coinJoinAmountChanged();
     Q_EMIT dataChanged(index(CoinJoinAmount), index(CoinJoinAmount));
 }
 #endif

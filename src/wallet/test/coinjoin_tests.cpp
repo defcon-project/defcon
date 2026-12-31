@@ -1799,6 +1799,22 @@ BOOST_FIXTURE_TEST_CASE(coinjoin_loader_applies_enable_option, CTransactionBuild
     BOOST_CHECK_EQUAL(gArgs.GetArg("-enablecoinjoin", ""), old_arg);
 }
 
+// Nothing is mixed by itself unless -coinjoinautostart says so.
+BOOST_FIXTURE_TEST_CASE(coinjoin_does_not_start_by_itself, CTransactionBuilderTestSetup)
+{
+    const bool enabled_before = CCoinJoinClientOptions::IsEnabled();
+    CCoinJoinClientOptions::SetEnabled(true);
+    BOOST_REQUIRE(!gArgs.IsArgSet("-coinjoinautostart"));
+    auto added_wallet = std::make_shared<CWallet>(m_node.chain.get(), m_node.coinjoin_loader.get(),
+                                                  "coinjoin-added", CreateDummyWalletDatabase());
+    BOOST_REQUIRE(AddWallet(added_wallet));
+    BOOST_CHECK(WithCoinJoinForTest(*m_node.coinjoin_loader, added_wallet->GetName(), [](auto& client) {
+        BOOST_CHECK(!client.isMixing());
+    }));
+    BOOST_CHECK(RemoveWallet(added_wallet, std::nullopt));
+    CCoinJoinClientOptions::SetEnabled(enabled_before);
+}
+
 BOOST_FIXTURE_TEST_CASE(coinjoin_autostart_only_initializes_added_wallet, CTransactionBuilderTestSetup)
 {
     const bool had_arg = gArgs.IsArgSet("-coinjoinautostart");
