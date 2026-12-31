@@ -6,6 +6,7 @@
 
 #include <clientversion.h>
 #include <fs.h>
+#include <interfaces/wallet.h>
 #include <logging.h>
 #include <streams.h>
 #include <test/util/logging.h>
@@ -981,6 +982,24 @@ BOOST_AUTO_TEST_CASE(the_files_of_a_rewrite_are_not_backups)
         BOOST_CHECK_EQUAL(kept, 2U);
         BOOST_CHECK(fs::exists(backups / fs::PathFromString(CopyName(1))));
     }
+}
+
+// The window's backup says that it failed whatever is wrong with the path. One that cannot even be looked at, as its name is too long, used to leave an
+// exception to the window, which ended the program; on Windows, so could a path with letters outside of ASCII. A name with such letters is no error.
+BOOST_AUTO_TEST_CASE(the_backup_of_the_window_fails_without_an_exception)
+{
+    const fs::path dir = gArgs.GetDataDirNet() / "window_backup";
+    auto database{std::make_unique<BerkeleyDatabase>(GetBerkeleyEnv(dir / "wallets" / "one"), FILE_NAME)};
+    WriteFourRecords(*database);
+    const auto wallet{std::make_shared<CWallet>(/*chain=*/nullptr, /*coinjoin_loader=*/nullptr, "one", std::move(database))};
+    const auto window{interfaces::MakeWallet(wallet)};
+    const fs::path accented{dir / "copies" / fs::PathFromString("t\xc3\xa1rca.dat")}; // UTF-8
+    fs::create_directories(dir / "copies");
+    BOOST_CHECK(window->backupWallet(fs::PathToString(accented)));
+    BOOST_CHECK(fs::exists(accented)); // the name itself can come back in another form of Unicode on macOS
+    BOOST_CHECK(!window->backupWallet(fs::PathToString(dir / "missing" / "copy.dat")));
+    BOOST_CHECK(!window->backupWallet(fs::PathToString(dir / "copies" / fs::PathFromString(std::string(300, 'a')))));
+    BOOST_CHECK_EQUAL(NamesIn(dir / "copies").size(), 1U);
 }
 
 // A wallet in a folder of the wallets directory has its backups in the folder of that name among the backups, if there is one. Without it they go to the
